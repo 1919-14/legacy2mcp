@@ -125,6 +125,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   be read is no longer saved by the next call either. A connection that was lost,
   for example because the server restarted, is replaced on the next call. The
   call that failed is not repeated.
+- **`analyze` sees more Elixir writes**: `Repo.insert_or_update`, `transact` and
+  `query_many`, `File.rm_rf`, `rmdir`, `cp_r`, `copy`, `ln_s`, `chgrp`, `write_stat`
+  and `open` for writing, and the `!` forms of `File` calls such as `rename!`.
+  Before, a `GET` route that made only such a call was shown as read-only and
+  selected as a tool. `Repo.delete!` is now high risk, like `Repo.delete`.
 - **`analyze` reports more SQL writes that start with a read keyword** (#342):
   `EXPLAIN ANALYZE` of a write, `SELECT ... INTO` a table or file, and a string
   with several statements, such as `SELECT 1; DELETE FROM orders`, are no longer
