@@ -326,6 +326,12 @@ NO_URL_TODO = (
     "but its WSDL URL wasn't a literal string, so it couldn't be read statically."
 )
 
+POLICY_TODO = (
+    "operation_policy is heuristic because this WSDL's operations were not listed during init. "
+    "Run `legacy2mcp inspect --config <this file>`, then switch to the commented "
+    "operation_policy: allowlist block listing exactly the operations to expose."
+)
+
 
 @pytest.mark.parametrize(
     ("import_line", "client_line"),
@@ -371,7 +377,7 @@ def test_scan_soap_client_without_a_literal_url_reports_no_url(tmp_path):
     config, todos = build_config(result)
     assert config["adapters"][0]["config"]["wsdl_url"] == "REPLACE_ME_WSDL_URL"
     assert config["adapters"][0]["config"]["allow_write_operations"] is False
-    assert todos == [NO_URL_TODO]
+    assert todos == [NO_URL_TODO, POLICY_TODO]
 
 
 def test_scan_ignores_an_imported_client_call_without_a_literal_url(tmp_path):
@@ -390,7 +396,7 @@ def test_scan_soap_client_keeps_a_local_wsdl_path_and_gets_the_review_todo(tmp_p
     result = scan_repo(source)
 
     assert result.soap.wsdl_url == "./service.wsdl"
-    assert build_config(result)[1] == [REVIEW_TODO]
+    assert build_config(result)[1] == [REVIEW_TODO, POLICY_TODO]
 
 
 def test_scan_soap_review_todo_is_the_same_with_and_without_userinfo(tmp_path):
@@ -411,6 +417,14 @@ def test_scan_soap_review_todo_is_the_same_with_and_without_userinfo(tmp_path):
     assert clean == credentialed
     assert clean[0]["adapters"][0]["config"] == {
         "wsdl_url": "https://example.test/Service?wsdl",
+        "operation_policy": "heuristic",
+        "_commented_allowlist_operations": [],
+        "_soap_policy_warning": (
+            "the WSDL's operations could not be listed, so the generated config "
+            "uses operation_policy: heuristic with a commented allowlist block. "
+            "Run `legacy2mcp inspect` and switch to operation_policy: allowlist "
+            "listing exactly the operations to expose."
+        ),
         "allow_write_operations": False,
     }
-    assert clean[1] == [REVIEW_TODO]
+    assert clean[1] == [REVIEW_TODO, POLICY_TODO]
