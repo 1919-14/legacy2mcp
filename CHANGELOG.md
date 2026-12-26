@@ -36,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Plain `http://` and local paths are refused; use `--local-path` for a checkout.
 
 ### Added
+- **Keyboard navigation for flow cards in the HTML report** (#367): `j` and `k`
+  move focus through the visible flows (respecting risk and search filters),
+  skipping the hidden ones, and `Enter` expands or collapses the focused flow.
+  The shortcuts do nothing while typing in the search box or when Ctrl, Alt or
+  Cmd is held.
 - **More email SDKs in the Python analyzer** (#329): Amazon SES through boto3
   (`send_raw_email`, `send_templated_email` and the bulk sends, besides
   `send_email`), Postmark (`postmarker` and `postmark-python`) and Mailgun
