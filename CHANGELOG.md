@@ -106,6 +106,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   re-export selections after re-running `analyze`.
 
 ### Fixed
+- **`describe_capabilities` reports DB inserts and SOAP write operations as writes**
+  (#364). DB insert tools now set `write: true` in their metadata, and SOAP tools
+  set `write` from the same write-operation check that decides whether they are
+  exposed, so both `describe_capabilities` and the web UI's read-only badge label
+  them correctly. REST, queries, and procedures already carried the flag.
 - **`analyze` reports SQL writes that follow a statement it doesn't recognise**
   (follow-up to #343): `BEGIN; DELETE FROM orders; COMMIT` and
   `SET ...; UPDATE orders ...` are now database writes, as is a write inside a

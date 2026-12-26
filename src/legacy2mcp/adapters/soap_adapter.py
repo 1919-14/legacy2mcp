@@ -769,6 +769,7 @@ class SoapAdapter(BaseAdapter):
                                 "wsdl_port": port_name,
                                 "service_address": self._effective_service_address(port),
                                 "single_output_field": single_output_field,
+                                "write": _looks_like_write(op_name),
                             },
                         )
                     )

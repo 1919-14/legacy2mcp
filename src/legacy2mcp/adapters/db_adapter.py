@@ -222,6 +222,7 @@ class DbAdapter(BaseAdapter):
                 "adapter_id": self.adapter_id,
                 "db_table": table.name,
                 "db_operation": "insert",
+                "write": True,
             },
         )
 

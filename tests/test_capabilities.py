@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from legacy2mcp.adapters.base import ToolDefinition
 from legacy2mcp.adapters.rest_adapter import RestAdapter
+from legacy2mcp.adapters.soap_adapter import SoapAdapter
 from legacy2mcp.capabilities import META_TOOL_NAME, build_describe_capabilities_entry, summarize_capabilities
-from legacy2mcp.config import RestAdapterSettings
+from legacy2mcp.config import RestAdapterSettings, SoapAdapterSettings
+from tests import mock_soap_service
 
 
 def _build_rest_tools() -> dict:
@@ -88,3 +90,25 @@ def test_build_describe_capabilities_entry_reflects_live_tools_dict():
     summary = summarize_capabilities(tools)
     assert summary["tool_count"] == 1
     assert summary["tools"][0]["name"] == "legacy_new_tool"
+
+def test_describe_capabilities_marks_soap_writes(tmp_path):
+    wsdl = mock_soap_service.WSDL.replace("Add", "Update").replace(
+        "{ENDPOINT}", "http://127.0.0.1:9/calculator"
+    )
+    path = tmp_path / "calculator.wsdl"
+    path.write_text(wsdl, encoding="utf-8")
+    adapter = SoapAdapter(
+        "calc",
+        SoapAdapterSettings(wsdl_url=str(path), allow_write_operations=True),
+    )
+    try:
+        tools = {tool.name: (adapter, tool) for tool in adapter.discover_tools()}
+        summary = summarize_capabilities(tools)
+        ops = {op["name"]: op for op in summary["tools"]}
+        assert ops["calc_Update"]["side_effect"] == "write"
+        assert ops["calc_Subtract"]["side_effect"] == "read"
+        assert tools["calc_Update"][1].metadata["write"] is True
+        assert tools["calc_Subtract"][1].metadata["write"] is False
+    finally:
+        adapter.close()
+

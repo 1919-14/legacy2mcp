@@ -5,6 +5,7 @@ import sqlite3
 import pytest
 
 from legacy2mcp.adapters.base import AdapterError
+from legacy2mcp.capabilities import summarize_capabilities
 from legacy2mcp.config import DbAdapterSettings, DbQuerySettings, DbTableSettings
 from legacy2mcp.adapters.db_adapter import DbAdapter
 from legacy2mcp.adapters.db_dialects import AccessDialect
@@ -212,6 +213,23 @@ async def test_insert_allowed_with_allow_write_operations(db_path):
     rows = await adapter.invoke("db_select_orders", {"status": "open"})
     assert {r["id"] for r in rows} == {1, 3, 4}
     adapter.close()
+
+
+def test_insert_tool_metadata_marks_write(db_path):
+    table = DbTableSettings.model_validate({"name": "orders", "operations": ["select", "insert"]})
+    settings = _settings(db_path, tables=[table], allow_write_operations=True)
+    adapter = DbAdapter("db", settings, dialect=SqliteTestDialect())
+    try:
+        tools = adapter.discover_tools()
+        by_name = {tool.name: tool for tool in tools}
+        assert by_name["db_insert_orders"].metadata["write"] is True
+
+        summary = summarize_capabilities({tool.name: (adapter, tool) for tool in tools})
+        ops = {op["name"]: op for op in summary["tools"]}
+        assert ops["db_insert_orders"]["side_effect"] == "write"
+        assert ops["db_select_orders"]["side_effect"] == "read"
+    finally:
+        adapter.close()
 
 
 def test_insert_required_fields_exclude_nullable_columns(db_path):
