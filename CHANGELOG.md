@@ -106,6 +106,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   re-export selections after re-running `analyze`.
 
 ### Fixed
+- **EDIFACT values that contain an escaped delimiter are read whole** (#386): the `edi`
+  adapter unescaped the release character while it was still splitting the
+  message, so `PO?+42` came back as the document number `PO`, and the elements
+  after it moved one place to the right. `?+`, `?:` and `??` now stay in the
+  value they belong to. A space in the release position of `UNA` now means that
+  no release character is used, so spaces are no longer dropped from the text.
 - **`analyze` reports SQL writes that follow a statement it doesn't recognise**
   (follow-up to #343): `BEGIN; DELETE FROM orders; COMMIT` and
   `SET ...; UPDATE orders ...` are now database writes, as is a write inside a
