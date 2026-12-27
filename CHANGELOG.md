@@ -36,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Plain `http://` and local paths are refused; use `--local-path` for a checkout.
 
 ### Added
+- **Table view for the codebase map** (#373): added a Graph / Table toggle to
+  the Codebase map toolbar in `legacy2mcp analyze` / `legacy2mcp report`,
+  offering an accessible table of analyzed modules (language, line count,
+  function count, and side effects) that honors language filters, global
+  search, and the module detail side panel.
 - **More email SDKs in the Python analyzer** (#329): Amazon SES through boto3
   (`send_raw_email`, `send_templated_email` and the bulk sends, besides
   `send_email`), Postmark (`postmarker` and `postmark-python`) and Mailgun
