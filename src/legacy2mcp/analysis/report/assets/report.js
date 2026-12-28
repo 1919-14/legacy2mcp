@@ -780,7 +780,8 @@
     const ai = meta.ai_usage;
     const reasons = { default_excluded_dir: "Built-in non-code directory (node_modules, venv, build, …)", gitignore: ".gitignore",
       legacy2mcpignore: ".legacy2mcpignore", exclude_flag: "--exclude pattern", tests: "Tests (use --include-tests)",
-      migrations: "Migrations", too_large: "Larger than 1 MB", symlink: "Symbolic link", type_declarations: "TypeScript .d.ts declarations" };
+      migrations: "Migrations", too_large: "Larger than 1 MB", symlink: "Symbolic link", type_declarations: "TypeScript .d.ts declarations",
+      sql_dialect: "SQL that isn't recognised as Oracle PL/SQL or T-SQL" };
     return section("appendix", "Appendix: methodology and scope",
       null,
       [

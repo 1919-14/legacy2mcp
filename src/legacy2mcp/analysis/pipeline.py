@@ -96,6 +96,7 @@ def run_analysis(
         [guard for result in results for guard in result.cfml_application_guard],
     )
     resolver = Resolver(modules)
+    _drop_visible_procedure_calls(modules, resolver)
     entry_points = _resolve_handlers(entry_points, resolver)
     entry_points = [_locate_params(e) for e in entry_points]
     entry_points.sort(key=lambda e: (e.kind, e.path or "", e.method or "", e.name, e.file, e.line))
@@ -609,6 +610,20 @@ def _apply_nestjs_global_prefixes(
         )
 
     return result
+
+
+def _drop_visible_procedure_calls(modules: list[Module], resolver: Resolver) -> None:
+    """The T-SQL analyzer reports every EXEC as an effect that can't be seen. Where the
+    procedure is in the repo, its own effects are traced instead."""
+    for module in modules:
+        if module.language != "tsql":
+            continue
+        for function in module.functions:
+            function.side_effects = [
+                effect for effect in function.side_effects
+                if effect.verb != "stored procedure"
+                or resolver.function(effect.detail, module, function.qualname) is None
+            ]
 
 
 def _resolve_handlers(entry_points: list[EntryPoint], resolver: Resolver) -> list[EntryPoint]:

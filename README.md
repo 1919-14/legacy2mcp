@@ -79,7 +79,7 @@
   <img alt="C++" title="C++" src="https://cdn.simpleicons.org/cplusplus" width="32">
   <img alt="Fortran" title="Fortran" src="https://cdn.simpleicons.org/fortran" width="32">
 </div>
-<p align="center"><sub>…plus ColdFusion (CFML), Oracle PL/SQL and Classic ASP.</sub></p>
+<p align="center"><sub>…plus ColdFusion (CFML), Oracle PL/SQL, T-SQL (SQL Server) and Classic ASP.</sub></p>
 
 <p align="center"><strong>With your favorite AI client:</strong></p>
 <div class="flex" align="center">
@@ -177,6 +177,7 @@ The full walkthrough is in the [analyze guide](docs/analyze.md) and the [CLI gui
 | **Fortran** | `program` units and public module procedures as batch jobs, embedded SQL, file I/O, `system`/`execute_command_line` |
 | **ColdFusion (CFML)** | `.cfm` pages, remote CFC methods, ColdBox, FW/1 |
 | **Oracle PL/SQL** | Packages, ORDS REST handlers, Oracle Scheduler, `DBMS_JOB` |
+| **T-SQL (SQL Server)** | Stored procedures, functions, triggers, SQL Server Agent jobs |
 | **Classic ASP** | `.asp` pages and `#include`d modules, ADO, CDO, `MSXML2` |
 
 Every flag, the side effects detected per language, and optional AI enrichment (bring your own key) are in the [analyze guide](docs/analyze.md). Each adapter's settings are in [Configuration](docs/configuration.md).

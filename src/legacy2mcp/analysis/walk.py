@@ -11,13 +11,14 @@ and wasn't scanned.
 
 from __future__ import annotations
 
+import codecs
 import os
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from legacy2mcp.analysis.asp_detection import include_targets, is_asp_include_text
-from legacy2mcp.analysis.sql_detection import is_oracle_sql
+from legacy2mcp.analysis.sql_detection import sql_language
 
 try:
     import pathspec
@@ -37,7 +38,7 @@ LANGUAGE_BY_EXT = {
     ".kts": "kotlin",
     ".pks": "plsql",
     ".pkb": "plsql",
-    ".sql": "plsql",
+    ".sql": "sql",  # plsql or tsql, by content (sql_detection.py)
     ".prc": "plsql",
     ".fnc": "plsql",
     ".ex": "elixir",
@@ -83,7 +84,7 @@ MAX_FILE_BYTES = 1_000_000
 # UTF-8: a ColdFusion page or component authored on a Windows box is usually
 # Windows-1252, and read as UTF-8 its accented text comes out as replacement
 # characters, which hides the path or table it was written in.
-WINDOWS_1252_LANGUAGES = {"cfml"}
+WINDOWS_1252_LANGUAGES = {"cfml", "tsql"}
 
 
 def read_source_text(path: Path, language: str) -> str:
@@ -95,6 +96,9 @@ def read_source_text(path: Path, language: str) -> str:
     replacement characters, so one odd byte cannot lose the rest of the file.
     """
     raw = path.read_bytes()
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        # SQL Server Management Studio scripts a database as UTF-16.
+        return raw.decode("utf-16", errors="replace")
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -301,14 +305,14 @@ def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = Fal
                 continue
             if full.suffix.lower() == ".sql":
                 try:
-                    text = full.read_text(
-                        encoding="utf-8", errors="replace"
-                    )
+                    text = read_source_text(full, language)
                 except OSError:
                     bump("unreadable")
                     continue
 
-                if not is_oracle_sql(text):
+                language = sql_language(text)
+                if language is None:
+                    bump("sql_dialect")
                     continue
 
             if full.suffix.lower() == ".inc":
