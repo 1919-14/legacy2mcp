@@ -36,8 +36,9 @@ adapters:
           timestamp_ttl_seconds: 300
           require_response_timestamp: false
           response_timestamp_clock_skew_seconds: 60
-      allow_write_operations: false        # Create*/Update*/Delete*/… stay hidden
+      operation_policy: allowlist          # only the operations listed below
       include_operations: ["GetRecord", "GetRecordDetails", "SearchRecords"]
+      allow_write_operations: false        # Create*/Update*/Delete*/… stay hidden
 
 security:
   audit:
@@ -138,6 +139,42 @@ bounded fault reason instead of the less useful generic signature failure.
 When any WS-Security plugin is configured, non-SOAP WSDL bindings are not
 exposed because Zeep's HTTP bindings bypass WS-Security. Calls are dispatched
 through the exact SOAP service and port recorded during tool discovery.
+
+### Which SOAP operations are exposed: `operation_policy`
+
+`operation_policy` decides which operations are candidates for exposure:
+
+- `heuristic` (the default when the key is omitted) considers every
+  operation in the WSDL. A non-empty `include_operations` list narrows that
+  set, as it always has.
+- `allowlist` considers only the exact, case-sensitive names in
+  `include_operations`. A missing or empty list is a config error at load,
+  and a listed name that matches no operation in the WSDL (including one
+  that differs only by case) is warned about by name in `inspect` and at
+  startup; it exposes nothing.
+
+The allowlist only ever narrows. In both modes `exclude_operations` is a
+veto, and an operation whose name looks like a write (`Create*`, `send*`,
+`reset*`, …) still needs `allow_write_operations: true` even when it is
+listed. Listing an operation is never, by itself, permission to write. Operation
+names carrying control or format characters are malformed and fail closed:
+they are refused in `include_operations`/`exclude_operations`, dropped from
+generated configs, and never exposed as tools.
+
+`legacy2mcp init --wsdl-url ...` reads the WSDL and generates
+`operation_policy: allowlist` with `include_operations` pre-filled with the
+operations that do not look like writes; write-looking operations are left
+commented out under a TODO for review. When no operation looks like a read,
+or the WSDL's operations cannot be listed, the generated config stays on
+`heuristic` with the allowlist block commented out and a console warning,
+rather than emitting an empty allowlist that would fail to load.
+
+`legacy2mcp inspect` prints the exposed tools as JSON and, on stderr, each
+SOAP adapter's exposed operations plus the hidden ones grouped by reason
+(not in allowlist, write-looking with writes off, excluded). Inspect
+succeeds even when an adapter exposes nothing. At `run` startup a SOAP
+adapter with no tools is a warning naming the adapter; only a server with
+no tools at all refuses to start.
 
 ## Point it at your own database
 

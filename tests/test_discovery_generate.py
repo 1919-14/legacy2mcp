@@ -137,7 +137,10 @@ def test_scan_yaml_omits_wsdl_url_userinfo(tmp_path):
     assert adapter["type"] == "soap"
     assert adapter["config"]["wsdl_url"] == "https://example.test/Service?wsdl"
     assert adapter["config"]["allow_write_operations"] is False
-    assert set(adapter["config"]) == {"wsdl_url", "allow_write_operations"}
+    # The WSDL could not be read in the scan, so init falls back to the
+    # heuristic policy with a commented allowlist block (#241).
+    assert adapter["config"]["operation_policy"] == "heuristic"
+    assert set(adapter["config"]) == {"wsdl_url", "allow_write_operations", "operation_policy"}
     assert "example-user" not in yaml_text
     assert "FAKE_PASSWORD" not in yaml_text
     assert "[REDACTED]" not in yaml_text
@@ -153,4 +156,7 @@ def test_scan_yaml_keeps_a_credential_free_wsdl_url(tmp_path):
     assert adapter["type"] == "soap"
     assert adapter["config"]["wsdl_url"] == "https://example.test/Service?wsdl"
     assert adapter["config"]["allow_write_operations"] is False
-    assert set(adapter["config"]) == {"wsdl_url", "allow_write_operations"}
+    # The WSDL could not be read in the scan, so init falls back to the
+    # heuristic policy with a commented allowlist block (#241).
+    assert adapter["config"]["operation_policy"] == "heuristic"
+    assert set(adapter["config"]) == {"wsdl_url", "allow_write_operations", "operation_policy"}

@@ -18,8 +18,10 @@ be turned on.
 
 from __future__ import annotations
 
+import logging
 from urllib.parse import urlsplit
 
+from legacy2mcp.config import has_malformed_operation_name_characters
 from legacy2mcp.discovery.contract import ContractError, ContractOperation, LegacyInterfaceContract
 from legacy2mcp.discovery.heuristics import looks_like_write
 from legacy2mcp.discovery.llm import OpenAiLlmClient
@@ -32,6 +34,8 @@ from legacy2mcp.discovery.scan import DbFinding, RouteFinding, ScanResult, SoapF
 # silently dropped.
 _INVOCABLE_SOURCE_KINDS = {"rest", "queue"}
 
+logger = logging.getLogger(__name__)
+
 # What a queue contract's side_effect says about the queue's direction.
 # "unknown" (the contract's spelling of `direction: both`) gets both tools.
 _SIDE_EFFECT_TO_QUEUE_DIRECTION = {"read": "read", "write": "write"}
@@ -43,19 +47,37 @@ def build_config(
     scan: ScanResult,
     llm: OpenAiLlmClient | None = None,
     base_url: str | None = None,
+    soap_operations: list[str] | None = None,
 ) -> tuple[dict, list[str]]:
     """`base_url` is only meaningful for the REST fallback -- pass it when
     the caller already knows where the API is deployed (e.g. the user gave
     a REST API URL directly) so the generated config doesn't need a
-    placeholder + TODO for something that's already known."""
+    placeholder + TODO for something that's already known.
+    `soap_operations` is the operation-name list read from the WSDL when
+    the caller introspected it (`init --wsdl-url`); None means the
+    operations are unknown, e.g. a repo scan that only found the URL."""
     if scan.soap is not None:
-        return _soap_config(scan.soap)
+        return _soap_config(scan.soap, soap_operations)
     if scan.db is not None:
         return _db_config(scan.db)
     return _rest_config(scan.routes, llm, base_url=base_url)
 
 
-def _soap_config(soap: SoapFinding) -> tuple[dict, list[str]]:
+def _soap_config(
+    soap: SoapFinding, operation_names: list[str] | None = None
+) -> tuple[dict, list[str]]:
+    """A generated SOAP config defaults to `operation_policy: allowlist`
+    (#241), pre-filled with the operations the write heuristic classifies
+    as reads, so what an agent can call is exactly what the file lists.
+    Write-looking operations are left as commented-out TODO lines (the
+    `_commented_*` keys below are render hints for generate.render_yaml,
+    stripped before the YAML is written -- never config keys).
+
+    Two fallbacks keep `operation_policy: heuristic` with the allowlist
+    block commented out instead, because an allowlist with no names is a
+    config error and must never be generated: the WSDL has no
+    read-looking operations, or its operations are unknown (not
+    introspected, or introspection failed)."""
     todos: list[str] = []
     wsdl_url = soap.wsdl_url
     if not wsdl_url:
@@ -72,16 +94,84 @@ def _soap_config(soap: SoapFinding) -> tuple[dict, list[str]]:
             "environment variable. Use HTTPS and keep credentials out of `wsdl_url`."
         )
 
+    adapter_config: dict = {"wsdl_url": wsdl_url}
+    if operation_names is not None:
+        # Deduplicate, keeping WSDL order.
+        names = list(dict.fromkeys(operation_names))
+        # A WSDL is untrusted input, and write-looking names are spliced
+        # into the generated YAML as comment lines: a name containing a
+        # newline could break out of its comment and inject config keys
+        # (service_address, allow_write_operations). Drop any name with
+        # control/format characters outright, read- or write-looking alike --
+        # no real operation name contains one. The warning counts them
+        # without echoing a name, since TODOs are written into the YAML
+        # header as comments too.
+        dropped = [name for name in names if has_malformed_operation_name_characters(name)]
+        if dropped:
+            names = [name for name in names if not has_malformed_operation_name_characters(name)]
+            logger.warning(
+                "Dropping %d SOAP operation name(s) containing control "
+                "or format characters from the generated config: %r",
+                len(dropped),
+                dropped,
+            )
+            todos.append(
+                f"Dropped {len(dropped)} SOAP operation name(s) containing "
+                "control or format characters -- they are not listed in this config. "
+                "Check the WSDL for malformed operation names."
+            )
+        reads = [name for name in names if not looks_like_write(name)]
+        writes = [name for name in names if looks_like_write(name)]
+        if reads:
+            adapter_config["operation_policy"] = "allowlist"
+            adapter_config["include_operations"] = reads
+            if writes:
+                adapter_config["_commented_write_operations"] = writes
+            todos.append(
+                "Review include_operations -- it lists every operation that does not "
+                "look like a write; delete any an agent should not call. "
+                "Write-looking operations are commented out below it: uncommenting "
+                "one also needs allow_write_operations: true."
+            )
+        else:
+            adapter_config["operation_policy"] = "heuristic"
+            adapter_config["_commented_allowlist_operations"] = writes
+            adapter_config["_soap_policy_warning"] = (
+                "no read-looking SOAP operations were found in the WSDL, so the "
+                "generated config uses operation_policy: heuristic with the "
+                "allowlist block commented out instead of an empty allowlist. "
+                "Review the commented operations before exposing any of them."
+            )
+            todos.append(
+                "No read-looking operations were found, so operation_policy stays "
+                "heuristic and the allowlist block is commented out. Review the "
+                "commented operations; exposing a write-looking one needs it "
+                "listed under include_operations and allow_write_operations: true."
+            )
+    else:
+        adapter_config["operation_policy"] = "heuristic"
+        adapter_config["_commented_allowlist_operations"] = []
+        adapter_config["_soap_policy_warning"] = (
+            "the WSDL's operations could not be listed, so the generated config "
+            "uses operation_policy: heuristic with a commented allowlist block. "
+            "Run `legacy2mcp inspect` and switch to operation_policy: allowlist "
+            "listing exactly the operations to expose."
+        )
+        todos.append(
+            "operation_policy is heuristic because this WSDL's operations were not "
+            "listed during init. Run `legacy2mcp inspect --config <this file>`, "
+            "then switch to the commented operation_policy: allowlist block "
+            "listing exactly the operations to expose."
+        )
+    adapter_config["allow_write_operations"] = False
+
     config = {
         "server": {"name": "legacy-mcp"},
         "adapters": [
             {
                 "id": "legacy",
                 "type": "soap",
-                "config": {
-                    "wsdl_url": wsdl_url,
-                    "allow_write_operations": False,
-                },
+                "config": adapter_config,
             }
         ],
         "security": {"audit": {"enabled": True, "path": "./legacy2mcp-audit.log"}},

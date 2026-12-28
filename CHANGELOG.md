@@ -53,6 +53,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `IN 'file'` or SQL Server's `ON filegroup`. Text in brackets is now read both
   as a name and as a PostgreSQL array, so a quote or semicolon in a name such as
   `[Bob's orders]` doesn't hide a write after it.
+### Added
+- **SOAP `operation_policy: allowlist`** (#241): a SOAP adapter can now name
+  exactly the operations it may expose. `operation_policy: heuristic` (the
+  default, and the previous behaviour) considers every WSDL operation,
+  narrowed by a non-empty `include_operations`; `allowlist` considers only
+  the exact, case-sensitive `include_operations` names, and a missing or
+  empty list is a config error at load. The allowlist only narrows:
+  `exclude_operations` is a veto in both modes, and a listed write-looking
+  operation still needs `allow_write_operations: true`. Listed names that
+  match no operation are warned about by name in `inspect` and at startup.
+  `init --wsdl-url` now reads the WSDL and generates an allowlist pre-filled
+  with the operations that do not look like writes, write-looking ones
+  commented out under a TODO; with no read-looking operations (or an
+  unreadable WSDL) it generates `heuristic` with the allowlist block
+  commented out and a console warning instead of an empty allowlist.
+  `inspect` reports each SOAP adapter's exposed operations and the hidden
+  ones grouped by reason, and succeeds with zero tools; at startup one SOAP
+  adapter with no tools is a warning naming it, and only a server with no
+  tools at all refuses to start. Operation names carrying control or format
+  characters are malformed and fail closed: refused in
+  `include_operations`/`exclude_operations`, dropped from generated
+  configs (a newline in a WSDL operation name cannot break out of a YAML
+  comment and inject config keys), and never exposed as tools.
 
 ## [0.12.0] - 2026-12-27
 
