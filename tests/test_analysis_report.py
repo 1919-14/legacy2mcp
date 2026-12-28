@@ -116,6 +116,16 @@ def test_report_has_copy_as_markdown(html):
     assert "navigator.clipboard.writeText" in js
 
 
+def test_report_has_flow_keyboard_navigation(html):
+    js = _app_js(html)
+    assert "function initFlowKeyboard" in js
+    assert 'document.addEventListener("keydown"' in js
+    assert "event.ctrlKey || event.altKey || event.metaKey" in js
+    assert "target.isContentEditable" in js
+    assert '"#flows .flow:not(.hidden)"' in js
+    assert "summary.focus()" in js
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_codebase_map_table_view_renders_and_filters(html, tmp_path):
     js = _app_js(html)

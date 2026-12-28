@@ -865,6 +865,23 @@
       });
     }
   }
+  function initFlowKeyboard() {
+    document.addEventListener("keydown", (event) => {
+      if (event.ctrlKey || event.altKey || event.metaKey) return;
+      const target = event.target;
+      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
+      if (event.key !== "j" && event.key !== "k") return;
+      const flows = $$("#flows .flow:not(.hidden)");
+      if (!flows.length) return;
+      let index = flows.findIndex((flow) => flow.contains(document.activeElement));
+      if (index === -1) index = event.key === "j" ? 0 : flows.length - 1;
+      else index = Math.min(flows.length - 1, Math.max(0, index + (event.key === "j" ? 1 : -1)));
+      const summary = $("summary", flows[index]) || flows[index];
+      summary.focus();
+      event.preventDefault();
+    });
+  }
+
   function initPrint() {
     let opened = [];
     $("#print").addEventListener("click", () => window.print());
@@ -902,6 +919,7 @@
     $$("section.card").forEach((s) => obs.observe(s));
     initTheme();
     initPrint();
+    initFlowKeyboard();
     // Deep link: #flow=<id> opens that flow and draws its graph.
     const m = /^#flow=(.+)$/.exec(location.hash);
     if (m) {
