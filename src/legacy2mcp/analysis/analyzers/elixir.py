@@ -144,6 +144,9 @@ def _owner_at(node, ranges: list[tuple[int, int, str]]) -> str:
     return min(owners)[1] if owners else ""
 
 
+_SQL_WRITES = {"INSERT", "UPDATE", "DELETE", "SELECT INTO"}
+
+
 def _sql_verb(node) -> str:
     """Classify SQL operations, including data-modifying PostgreSQL CTEs."""
     args = next((c for c in node.named_children if c.type == "arguments"), None)
@@ -156,8 +159,17 @@ def _sql_verb(node) -> str:
         return ""
     # A line break written as `\n` ends a comment; `\\n` is no line break.
     sql = re.sub(r"\\(.)", lambda m: {"n": "\n", "r": "\n", "t": " "}.get(m[1], m[0]), sql, flags=re.S)
+    verb = _sql_code_verb(sql_code(sql))
+    if "[" in sql and verb not in _SQL_WRITES:  # with brackets, the text has two readings
+        named = _sql_code_verb(sql_code(sql, bracket_names=True))
+        if named in _SQL_WRITES or verb in {"", "SELECT"}:
+            return named or verb
+    return verb
+
+
+def _sql_code_verb(whole: str) -> str:
     first = ""
-    for code in sql_code(sql).split(";"):  # `query_many` runs several statements
+    for code in whole.split(";"):  # `query_many` runs several statements
         verb = sql_statement_verb(code)[0]
         if verb == "SELECT" and sql_select_into(code) >= 0:
             verb = "SELECT INTO"
@@ -173,7 +185,7 @@ def _sql_effect(callee: str, node) -> SideEffect:
         "read"
         if verb == "SELECT"
         else "write"
-        if verb in {"INSERT", "UPDATE", "DELETE", "SELECT INTO"}
+        if verb in _SQL_WRITES
         else "unknown"
     )
     return SideEffect("db", op, callee, node.start_point[0] + 1, detail=verb, verb=verb)

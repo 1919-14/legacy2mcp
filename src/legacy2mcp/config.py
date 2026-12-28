@@ -41,6 +41,27 @@ from pydantic import (
 # can express .inf/.nan, and gt=0 alone still admits infinity.
 PositiveFiniteFloat = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 
+# Unicode categories that must never appear in a SOAP operation name:
+# control (Cc, incl. the YAML line breaks CR/LF/NEL), format (Cf, incl.
+# bidi marks/overrides, zero-width characters and BOM), surrogates
+# (Cs), and the line/paragraph separators (Zl/Zp). A WSDL is untrusted
+# input and an XML attribute can smuggle e.g. a newline in as &#10;;
+# no real operation name (an XML NCName) contains any of these, so a
+# name carrying one is malformed and must fail closed everywhere:
+# dropped from generated configs, refused in include/exclude lists,
+# and never exposed as a tool. Broader than has_control_characters()
+# below, which deliberately tolerates Cf in e.g. folder names.
+_MALFORMED_OPERATION_NAME_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+
+
+def has_malformed_operation_name_characters(text: str) -> bool:
+    """True if a SOAP operation name carries a control/format character
+    (see _MALFORMED_OPERATION_NAME_CATEGORIES)."""
+    return any(
+        unicodedata.category(char) in _MALFORMED_OPERATION_NAME_CATEGORIES
+        for char in text
+    )
+
 
 class ConfigError(Exception):
     """Raised when a config file is missing, unreadable, not valid YAML, or
@@ -282,12 +303,50 @@ class SoapAdapterSettings(BaseModel):
     auth: SoapAuthConfig = Field(default_factory=NoAuthConfig)
     tls: SoapTlsSettings | None = None
     wsse: SoapWsseSettings = Field(default_factory=SoapWsseSettings)
+    # Which operations are candidates for exposure at all (#241):
+    # "heuristic" (the default, and the behaviour before this setting
+    # existed) considers every operation in the WSDL, narrowed by
+    # include_operations when that list is non-empty; "allowlist"
+    # considers only the exact, case-sensitive names in
+    # include_operations. Either way the allowlist only narrows:
+    # exclude_operations is a veto, and a write-looking operation still
+    # needs allow_write_operations below.
+    operation_policy: Literal["heuristic", "allowlist"] = "heuristic"
     include_operations: list[str] | None = None
     exclude_operations: list[str] = Field(default_factory=list)
     # Safety default: SOAP operations that look like writes (Create/Update/
     # Delete/Cancel/...) require this flag before they're exposed at all.
     allow_write_operations: bool = False
     timeout_seconds: PositiveFiniteFloat = 15.0
+
+    @model_validator(mode="after")
+    def _allowlist_needs_include_operations(self) -> SoapAdapterSettings:
+        if self.operation_policy == "allowlist" and not self.include_operations:
+            raise ValueError(
+                "operation_policy: allowlist requires a non-empty include_operations "
+                "list naming exactly the operations to expose; add the operation "
+                "names, or use operation_policy: heuristic."
+            )
+        return self
+
+    @field_validator("include_operations", "exclude_operations")
+    @classmethod
+    def _operation_names_are_well_formed(
+        cls, value: list[str] | None
+    ) -> list[str] | None:
+        # Fail closed at load: a blank name matches nothing (an
+        # allowlist of blanks would silently expose zero tools), and a
+        # name with control/format characters is malformed -- it must
+        # never be listed, let alone matched against the WSDL. The
+        # offending name is not echoed: it may carry terminal escapes.
+        for name in value or []:
+            if not name.strip() or has_malformed_operation_name_characters(name):
+                raise ValueError(
+                    "include_operations/exclude_operations entries must be "
+                    "non-blank operation names without control or format "
+                    "characters."
+                )
+        return value
 
     @field_validator("service_address")
     @classmethod
@@ -762,7 +821,27 @@ class QueueSettings(BaseModel):
     # maxReceiveCount, so a peek can move messages to its dead-letter queue.
     # False leaves peeks refused on a queue that has a redrive policy.
     allow_redrive_peek: bool = False
+    # MSMQ only: explicit queue allowlist entry via Windows COM FormatName
+    # (e.g. "DIRECT=OS:host\\private$\\orders") or PathName (e.g. ".\\private$\\orders").
+    format_name: str | None = None
+    path_name: str | None = None
     fields: list[QueueFieldSettings] = Field(default_factory=list)
+
+    @field_validator("format_name", "path_name")
+    @classmethod
+    def _valid_msmq_target(cls, value: str | None, info: Any) -> str | None:
+        if value is None:
+            return value
+        if not value.strip() or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+            raise ValueError(
+                f"{info.field_name} must be a non-empty string without control characters"
+            )
+        if info.field_name == "format_name" and value.lower().startswith("formatname:"):
+            stripped = value[len("formatname:") :].strip()
+            if not stripped:
+                raise ValueError("format_name must include a queue address after 'FormatName:'")
+            return stripped
+        return value.strip()
 
     @field_validator("url")
     @classmethod
@@ -797,10 +876,12 @@ class QueueAdapterSettings(BaseModel):
     # `rabbitmq` speaks AMQP through pika; `ibmmq` speaks MQI through pymqi;
     # `kafka` speaks the Kafka protocol through confluent-kafka, with each
     # queue `name` being a topic; `sqs` speaks Amazon SQS through boto3, with
-    # each queue `name` carrying its own allowlisted `url`. Each broker reads
-    # its own connection keys (below); mixing them is a config error rather
-    # than a silently ignored key.
-    broker: Literal["rabbitmq", "ibmmq", "kafka", "sqs"] = "rabbitmq"
+    # each queue `name` carrying its own allowlisted `url`; `msmq` speaks
+    # Microsoft Message Queuing through COM (win32com.client) on Windows,
+    # with each queue `name` carrying its own `format_name` or `path_name`.
+    # Each broker reads its own connection keys (below); mixing them is a
+    # config error rather than a silently ignored key.
+    broker: Literal["rabbitmq", "ibmmq", "kafka", "sqs", "msmq"] = "rabbitmq"
     # RabbitMQ: names the environment variable holding the broker URL
     # (amqp(s)://user:pass@host/vhost). Kafka: names the environment variable
     # holding the bootstrap servers (host:9092[,host2:9092]). Never the value
@@ -903,6 +984,27 @@ class QueueAdapterSettings(BaseModel):
                 if queue.allow_redrive_peek:
                     raise ValueError(
                         f"queue '{queue.name}': allow_redrive_peek only applies to broker 'sqs'"
+                    )
+        if self.broker == "msmq":
+            if self.url_env:
+                raise ValueError("url_env only applies to broker 'rabbitmq' or 'kafka'")
+            if found := stray((*_IBMMQ_KEYS, *_KAFKA_KEYS, *_CREDENTIAL_KEYS)):
+                raise ValueError(f"{', '.join(found)} does not apply to broker 'msmq'")
+            for queue in self.queues:
+                if bool(queue.format_name) == bool(queue.path_name):
+                    raise ValueError(
+                        f"queue '{queue.name}': set either format_name or path_name "
+                        "(and not both) for broker 'msmq'"
+                    )
+        else:
+            for queue in self.queues:
+                if queue.format_name:
+                    raise ValueError(
+                        f"queue '{queue.name}': format_name only applies to broker 'msmq'"
+                    )
+                if queue.path_name:
+                    raise ValueError(
+                        f"queue '{queue.name}': path_name only applies to broker 'msmq'"
                     )
         return self
 
@@ -2567,6 +2669,18 @@ class AdapterConfig(BaseModel):
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict)
     authorization: AdapterAuthorizationConfig | None = None
+
+    @model_validator(mode="after")
+    def _soap_config_is_valid_at_load(self) -> AdapterConfig:
+        # A SOAP adapter's settings are pure config (secrets are *_env
+        # names, resolved later), so validate them when the config loads
+        # rather than when the adapter is built: an
+        # `operation_policy: allowlist` with no include_operations (#241)
+        # is a config error the operator should see from `inspect`/`run`
+        # immediately, not a server that starts with no tools.
+        if self.type == "soap":
+            SoapAdapterSettings.model_validate(self.config)
+        return self
 
     def soap_settings(self) -> SoapAdapterSettings:
         if self.type != "soap":

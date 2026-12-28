@@ -36,8 +36,9 @@ adapters:
           timestamp_ttl_seconds: 300
           require_response_timestamp: false
           response_timestamp_clock_skew_seconds: 60
-      allow_write_operations: false        # Create*/Update*/Delete*/… stay hidden
+      operation_policy: allowlist          # only the operations listed below
       include_operations: ["GetRecord", "GetRecordDetails", "SearchRecords"]
+      allow_write_operations: false        # Create*/Update*/Delete*/… stay hidden
 
 security:
   audit:
@@ -138,6 +139,42 @@ bounded fault reason instead of the less useful generic signature failure.
 When any WS-Security plugin is configured, non-SOAP WSDL bindings are not
 exposed because Zeep's HTTP bindings bypass WS-Security. Calls are dispatched
 through the exact SOAP service and port recorded during tool discovery.
+
+### Which SOAP operations are exposed: `operation_policy`
+
+`operation_policy` decides which operations are candidates for exposure:
+
+- `heuristic` (the default when the key is omitted) considers every
+  operation in the WSDL. A non-empty `include_operations` list narrows that
+  set, as it always has.
+- `allowlist` considers only the exact, case-sensitive names in
+  `include_operations`. A missing or empty list is a config error at load,
+  and a listed name that matches no operation in the WSDL (including one
+  that differs only by case) is warned about by name in `inspect` and at
+  startup; it exposes nothing.
+
+The allowlist only ever narrows. In both modes `exclude_operations` is a
+veto, and an operation whose name looks like a write (`Create*`, `send*`,
+`reset*`, …) still needs `allow_write_operations: true` even when it is
+listed. Listing an operation is never, by itself, permission to write. Operation
+names carrying control or format characters are malformed and fail closed:
+they are refused in `include_operations`/`exclude_operations`, dropped from
+generated configs, and never exposed as tools.
+
+`legacy2mcp init --wsdl-url ...` reads the WSDL and generates
+`operation_policy: allowlist` with `include_operations` pre-filled with the
+operations that do not look like writes; write-looking operations are left
+commented out under a TODO for review. When no operation looks like a read,
+or the WSDL's operations cannot be listed, the generated config stays on
+`heuristic` with the allowlist block commented out and a console warning,
+rather than emitting an empty allowlist that would fail to load.
+
+`legacy2mcp inspect` prints the exposed tools as JSON and, on stderr, each
+SOAP adapter's exposed operations plus the hidden ones grouped by reason
+(not in allowlist, write-looking with writes off, excluded). Inspect
+succeeds even when an adapter exposes nothing. At `run` startup a SOAP
+adapter with no tools is a warning naming the adapter; only a server with
+no tools at all refuses to start.
 
 ## Point it at your own database
 
@@ -907,6 +944,59 @@ For `authorization`, its tools are `depth_<queue>`, `peek_<queue>` and
 `publish_<queue>` without the adapter prefix. See
 [security.md](security.md#queue-adapter-amazon-sqs) for what a peek and a
 publish do to a live queue.
+
+## Point it at a Microsoft Message Queuing (MSMQ) queue
+
+The same `queue` adapter reads and writes Microsoft Message Queuing (MSMQ)
+on Windows through COM (`pywin32` / `win32com.client`), with `broker: msmq`.
+Each queue `name` carries its own allowlisted `format_name` or `path_name`,
+and the tools are `peek_<queue>` and `send_<queue>`.
+
+```bash
+pip install "legacy2mcp[msmq]"   # Windows only; adds pywin32
+```
+
+```yaml
+# config.yaml
+adapters:
+  - id: orders_msmq
+    type: queue
+    config:
+      broker: msmq
+      allow_write_operations: false
+      timeout_seconds: 5
+      max_body_bytes: 65536
+      queues:                         # same queue fields as RabbitMQ, plus format_name or path_name
+        - name: order-events
+          format_name: DIRECT=OS:queuehost.internal\private$\order-events
+          direction: both             # read -> peek, write -> send, both -> both
+          max_messages: 10
+          peek: true                  # false: no peek tool for this queue
+          fields:
+            - { name: orderId, type: integer, required: true }
+            - { name: status, type: string }
+```
+
+Each queue gets fixed tools; no tool takes a queue format name or path, and
+queues are allowlisted individually with either `format_name` or `path_name`:
+
+- **`orders_msmq_peek_order_events`** (read-only, for `read` and `both` queues)
+  opens the queue with `MQ_PEEK_ACCESS` and walks `PeekCurrent` / `PeekNext`.
+  It never opens the queue for receive or calls `Receive` / `ReceiveCurrent`,
+  so every message stays in place and nothing is removed. Message `id`,
+  `label`, `correlation_id`, `sent_time` and `app_specific` come back in
+  `headers`, and a body over `max_body_bytes` is cut short and flagged
+  `"body_truncated": true`.
+- **`orders_msmq_send_order_events`** (a write, for `write` and `both` queues)
+  only exists with `allow_write_operations: true`. Its arguments are the
+  queue's `fields`, sent as one UTF-8 JSON message outside a transaction
+  (`MQ_NO_TRANSACTION`).
+
+An MSMQ config is written by hand from
+[`examples/msmq/config.template.yaml`](../examples/msmq/config.template.yaml).
+For `authorization`, its tools are `peek_<queue>` and `send_<queue>` without
+the adapter prefix. See
+[security.md](security.md#queue-adapter-msmq) for the safety rules.
 
 ## Point it at a Redis key space
 
@@ -1824,7 +1914,7 @@ to use `auth` and environment variables, independently of this media type.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `adapters[].config.broker` | `rabbitmq` | `rabbitmq` (AMQP, through pika), `ibmmq` (MQI, through pymqi), `kafka` (through confluent-kafka; each queue `name` is a topic) or `sqs` (through boto3; each queue `name` carries its own allowlisted `url`). Each reads only its own connection keys below |
+| `adapters[].config.broker` | `rabbitmq` | `rabbitmq` (AMQP, through pika), `ibmmq` (MQI, through pymqi), `kafka` (through confluent-kafka; each queue `name` is a topic), `sqs` (through boto3; each queue `name` carries its own allowlisted `url`) or `msmq` (MSMQ through pywin32 COM on Windows; each queue `name` carries its own allowlisted `format_name` or `path_name`). Each reads only its own connection keys below |
 | `adapters[].config.url_env` | — | RabbitMQ and Kafka, required: env var holding the broker URL (`amqp(s)://user:pass@host/vhost`) or the Kafka bootstrap servers (`host:9092[,host2:9092]`) |
 | `adapters[].config.region` | unset | SQS only: region; when unset, `AWS_REGION` / the AWS chain decides |
 | `adapters[].config.access_key_id_env` / `.secret_access_key_env` | unset | SQS only: env vars for explicit credentials; must be set together. Omit to use the standard AWS chain |
@@ -1843,6 +1933,7 @@ to use `auth` and environment variables, independently of this media type.
 | `adapters[].config.max_body_bytes` | `65536` | largest body a write sends; longer read bodies are cut short |
 | `adapters[].config.queues[].name` / `.description` | — | one allowlisted queue (on Kafka, a topic) |
 | `adapters[].config.queues[].url` | — | SQS only, required: the queue URL (`https://`; `http://` only for localhost; no credentials). No `ListQueues` |
+| `adapters[].config.queues[].format_name` / `.path_name` | — | MSMQ only, set one: allowlisted COM `FormatName` (e.g. `DIRECT=OS:host\private$\q`) or `PathName` (e.g. `.\private$\q`) |
 | `adapters[].config.queues[].direction` | `both` | `read` (depth/peek/browse tools), `write` (publish/put tool), or `both` |
 | `adapters[].config.queues[].max_messages` | `10` | most messages one peek or browse returns; at most 10 for SQS |
 | `adapters[].config.queues[].peek` | `true` | `false` drops this queue's read tool (on RabbitMQ a peek requeues, which sets `redelivered` and counts toward a quorum queue's `delivery-limit`; an IBM MQ browse and a Kafka peek change nothing; SQS counts the receive toward `maxReceiveCount`) |

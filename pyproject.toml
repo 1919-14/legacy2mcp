@@ -130,6 +130,9 @@ ibmmq = ["pymqi>=1.12,<2"]
 # Queue adapter broker client (Kafka), imported lazily when a queue tool is
 # called. The wheels bundle librdkafka.
 kafka = ["confluent-kafka>=2.3,<3"]
+# Queue adapter broker client (Microsoft Message Queuing), Windows-only and
+# imported lazily when a queue tool is called.
+msmq = ["pywin32>=306; sys_platform == 'win32'"]
 # Redis adapter client, imported lazily when a Redis tool is called.
 redis = ["redis>=5.0,<9"]
 # MQTT adapter client, imported lazily when an MQTT tool is called.

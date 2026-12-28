@@ -100,10 +100,14 @@ def build_adapter(adapter_config: AdapterConfig) -> BaseAdapter:
     raise ValueError(f"Unknown adapter type: '{adapter_config.type}'")
 
 
+class NoToolsError(ValueError):
+    """The whole server would expose no tools at all (#241)."""
+
+
 class Legacy2McpApp:
     """Wires config -> adapters -> discovered tools -> MCP Server handlers."""
 
-    def __init__(self, config: Legacy2McpConfig):
+    def __init__(self, config: Legacy2McpConfig, require_tools: bool = True):
         self.config = config
         self.audit = AuditLogger(
             path=config.security.audit.path, enabled=config.security.audit.enabled
@@ -116,8 +120,17 @@ class Legacy2McpApp:
         # against the caller's role on every request.
         self._role_rules: dict[str, tuple[ToolPolicy, str]] = {}
 
-        self._load_adapters()
-        self._register_capabilities_tool()
+        try:
+            self._load_adapters()
+            self._check_tool_count(require_tools)
+            self._register_capabilities_tool()
+        except Exception:
+            # Construction failed (duplicate tool, no tools, an adapter
+            # that could not connect): don't leak the adapters that did
+            # load, with their sessions/connections, to a caller that
+            # never receives an app to close.
+            self.close()
+            raise
 
         # Bound methods, not closures defined after construction -- mcp>=2.0
         # wires on_list_tools/on_call_tool in via the constructor rather than
@@ -153,6 +166,45 @@ class Legacy2McpApp:
                 adapter_config.type,
                 len(tool_defs),
             )
+            if adapter_config.type == "soap" and not tool_defs:
+                # One SOAP adapter exposing nothing is a warning, not a
+                # startup failure (#241): other adapters may still serve
+                # tools. Only a whole server with no tools fails, in
+                # _check_tool_count below.
+                logger.warning(
+                    "SOAP adapter '%s' exposed no tools. Run "
+                    "`legacy2mcp inspect --config <config.yaml>` to see which "
+                    "operations are hidden and why (allowlist, exclude_operations, "
+                    "or write-looking with allow_write_operations: false).",
+                    adapter_config.id,
+                )
+
+    def _check_tool_count(self, require_tools: bool) -> None:
+        """Whole-server zero tools (#241): fail startup when a SOAP
+        adapter is configured -- an allowlist/exclude/write gate that
+        hides everything is almost certainly a config mistake, and a
+        server serving only describe_capabilities helps nobody.
+        `inspect` passes require_tools=False so it can still report
+        exactly that state. Without a SOAP adapter the previous
+        warn-and-start behaviour is kept."""
+        if self._tools:
+            return
+        has_soap = any(
+            adapter_config.type == "soap" and adapter_config.enabled
+            for adapter_config in self.config.adapters
+        )
+        if has_soap and require_tools:
+            raise NoToolsError(
+                "No tools were discovered from any adapter, so there is nothing "
+                "to serve. Run `legacy2mcp inspect --config <config.yaml>` to see "
+                "which SOAP operations are hidden and why, then fix "
+                "include_operations / exclude_operations / "
+                "allow_write_operations in the config."
+            )
+        logger.warning(
+            "No tools were discovered from any adapter. Check that adapters are "
+            "enabled and reachable, and that operations aren't all filtered out."
+        )
 
     @staticmethod
     def _authorized_tools(
@@ -272,12 +324,6 @@ class Legacy2McpApp:
             )
         self._adapters[adapter.adapter_id] = adapter
         self._tools[tool_def.name] = (adapter, tool_def)
-
-        if not self._tools:
-            logger.warning(
-                "No tools were discovered from any adapter. Check that adapters are "
-                "enabled and reachable, and that operations aren't all filtered out."
-            )
 
     async def _on_list_tools(self, ctx: Any, params: Any) -> types.ListToolsResult:
         _, role = self._caller(ctx)

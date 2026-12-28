@@ -152,11 +152,12 @@ returned as-is), no pagination state between calls, and no write support at all.
 
 What it does *not* do yet: named exchanges, message
 properties beyond `content_type`, `message_id` and persistence, and TLS
-options beyond what an `amqps://` URL gives pika by default. IBM MQ, Kafka and
-Amazon SQS are the other brokers the adapter speaks: see
+options beyond what an `amqps://` URL gives pika by default. IBM MQ, Kafka,
+Amazon SQS and MSMQ are the other brokers the adapter speaks: see
 [Queue adapter (IBM MQ)](#queue-adapter-ibm-mq),
-[Queue adapter (Kafka)](#queue-adapter-kafka) and
-[Queue adapter (Amazon SQS)](#queue-adapter-amazon-sqs).
+[Queue adapter (Kafka)](#queue-adapter-kafka),
+[Queue adapter (Amazon SQS)](#queue-adapter-amazon-sqs) and
+[Queue adapter (MSMQ)](#queue-adapter-msmq).
 
 ## Queue adapter (IBM MQ)
 
@@ -288,6 +289,30 @@ RabbitMQ ones:
 6. **Every call is bounded.** One client per call, with connect/read timeouts
    from `timeout_seconds` and no retries beyond one attempt. Consuming for
    real (deleting a message off the queue) is not offered.
+
+## Queue adapter (MSMQ)
+
+The same `queue` adapter reads and writes Microsoft Message Queuing (MSMQ) on
+Windows through `win32com.client` (`broker: msmq`,
+`pip install "legacy2mcp[msmq]"`). Each queue `name` is an allowlisted queue
+carrying either its `format_name` or `path_name`:
+
+1. **Queue addresses are allowlisted in config.** Each queue entry requires
+   either `format_name` or `path_name` (not both), without control
+   characters. No tool takes a queue address or enumerates queues, and all
+   tool inputs use `additionalProperties: false`.
+2. **Peek never receives or consumes.** `peek_<queue>` opens the queue with
+   `MQ_PEEK_ACCESS` (`32`, never `MQ_RECEIVE_ACCESS`) and walks `PeekCurrent`
+   / `PeekNext`. Nothing is deleted, dequeued or marked redelivered. Bodies
+   are decoded as UTF-8, cut at `max_body_bytes` and flagged `body_truncated`.
+3. **Sending is opt-in and non-transactional.** `send_<queue>` exists only
+   when `allow_write_operations: true` and the queue's direction is `write`
+   or `both`. Arguments are serialized as one UTF-8 JSON object bounded by
+   `max_body_bytes` and sent with `MQ_NO_TRANSACTION`.
+4. **Windows-only lazy import.** `win32com.client` (from the optional `msmq`
+   extra) is imported only when a tool runs; non-Windows hosts raise a clean
+   `AdapterError`, while `inspect` and tool listing work anywhere. Consuming
+   for real (`Receive` / `ReceiveCurrent`) is not offered.
 
 ## JMS adapter
 

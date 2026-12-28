@@ -15,6 +15,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   write, with a reason that says the rest is unverified, and its tool starts
   unselected with a note to check the route. Re-run `analyze`, then `generate`:
   an existing `config.yaml` or saved selections file keeps the old choice.
+### Added
+- **Microsoft Message Queuing (MSMQ) broker for the `queue` adapter.** Set
+  `broker: msmq` in `QueueAdapterSettings` with per-queue `format_name` or
+  `path_name` allowlist entries (`pip install "legacy2mcp[msmq]"` on Windows)
+  to expose read-only `peek_<queue>` tools (`MQ_PEEK_ACCESS` via
+  `PeekCurrent`/`PeekNext`, never consuming messages) and write-gated
+  `send_<queue>` tools (`MQ_NO_TRANSACTION`).
+### Changed
+- **`analyze` reads more of a Rails route table.** Routes inside
+  `constraints`, `authenticate` or `defaults` blocks, `scope` and `namespace`
+  inside `resources`, `resources :a, :b`, `root to:`, and
+  `get "about" => "pages#about"` without a leading slash were left out.
+  `namespace :api, path: nil`, `scope path:`, `param:` and a route verb
+  straight inside `resources` (`/orders/{order_id}/...`) now give the path Rails
+  gives, so some flow ids change. An `only:` or `except:` on a `scope` or
+  `namespace` applies to the resources in it, and their `to:`, `controller:`
+  and `action:` to all routes in it. Every `elsif` and `when` branch is read. Nested
+  parameters use Rails' singular (`/people/{person_id}/photos`).
+- **`analyze` reads the `before_action` lines of a Rails controller more exactly**, so
+  fewer actions look protected by a login that doesn't run for them.
+  `only: %w[create]` counted for every action, and `skip_before_action
+  :verify_authenticity_token, :authenticate_user!` only for the first name. A filter
+  with `if:`, `unless:` or options that can't be read no longer counts, and one declared
+  twice counts as its last declaration, as in Rails. `resources :posts,
+  only: %w[index show]` no longer gives all eight routes.
+- **`analyze` sees a T-SQL write that follows a `SET` or `DECLARE` with no
+  semicolon**: `SET NOCOUNT ON DELETE FROM orders` was not classified, so a
+  JavaScript route that ran it was read-only and its tool was selected by default.
+### Changed
+- **`analyze` sees `SELECT ... INTO` a table whose name has spaces or several
+  quoted parts**: `SELECT * INTO [Order Archive] FROM orders` and
+  `INTO [dbo].[Order Archive]` were reads, so the tool of such a route could be
+  selected as read-only. They are now database writes, as are
+  `"dbo"."Order Archive"`, a name with `$`, `#` or non-English letters, a name
+  filled in at run time (`[%s]`, `${name}`), and a name followed by Access's
+  `IN 'file'` or SQL Server's `ON filegroup`. Text in brackets is now read both
+  as a name and as a PostgreSQL array, so a quote or semicolon in a name such as
+  `[Bob's orders]` doesn't hide a write after it.
+### Added
+- **SOAP `operation_policy: allowlist`** (#241): a SOAP adapter can now name
+  exactly the operations it may expose. `operation_policy: heuristic` (the
+  default, and the previous behaviour) considers every WSDL operation,
+  narrowed by a non-empty `include_operations`; `allowlist` considers only
+  the exact, case-sensitive `include_operations` names, and a missing or
+  empty list is a config error at load. The allowlist only narrows:
+  `exclude_operations` is a veto in both modes, and a listed write-looking
+  operation still needs `allow_write_operations: true`. Listed names that
+  match no operation are warned about by name in `inspect` and at startup.
+  `init --wsdl-url` now reads the WSDL and generates an allowlist pre-filled
+  with the operations that do not look like writes, write-looking ones
+  commented out under a TODO; with no read-looking operations (or an
+  unreadable WSDL) it generates `heuristic` with the allowlist block
+  commented out and a console warning instead of an empty allowlist.
+  `inspect` reports each SOAP adapter's exposed operations and the hidden
+  ones grouped by reason, and succeeds with zero tools; at startup one SOAP
+  adapter with no tools is a warning naming it, and only a server with no
+  tools at all refuses to start. Operation names carrying control or format
+  characters are malformed and fail closed: refused in
+  `include_operations`/`exclude_operations`, dropped from generated
+  configs (a newline in a WSDL operation name cannot break out of a YAML
+  comment and inject config keys), and never exposed as tools.
 
 ## [0.12.0] - 2026-12-27
 
