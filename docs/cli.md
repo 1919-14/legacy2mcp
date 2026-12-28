@@ -82,6 +82,11 @@ no OpenAPI document at all. See
 produces from a Salesforce WSDL, the session URL and auth handling, and a
 reviewed read-only allowlist.
 
+Microsoft Dataverse, which stores Dynamics 365 CRM data, describes its Web API in
+OData CSDL rather than OpenAPI. See
+[Connect Microsoft Dynamics 365](connecting/dynamics.md) for converting it, the
+access token, and a tested read-only allowlist.
+
 A live database has a flag of its own (no menu entry): `--db-dialect`
 (`postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql`, `db2`, `teradata`, `firebird`, `sqlanywhere`, `openedge`, `sybase`, or `informix`) with `--db-dsn-env`, the environment
 variable that holds the DSN -- see
