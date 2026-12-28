@@ -284,6 +284,9 @@ def sql_effect(sql: str) -> tuple[str, str, str] | None:
     it is still reported. A read is not, as the first statement could do anything."""
     stripped = sql.strip()
     code = sql_code(stripped)
+    lead = len(code) - len(code.lstrip())
+    stripped = stripped[lead:]
+    code = code[lead:]
     if ";" not in code or _SQL_ROUTINE_RE.match(code):
         first = _sql_statement_effect(stripped)
         if first:
