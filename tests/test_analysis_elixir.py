@@ -742,10 +742,18 @@ def test_select_into_a_table_is_a_write(tmp_path):
         '''defmodule Backup do
   def copy, do: Repo.query("SELECT * INTO backup FROM orders")
   def list, do: Repo.query("SELECT * FROM orders")
+  def copy2, do: Repo.query("SELECT [it's] INTO [dbo].[Order Archive] FROM orders")
+  def purge, do: Repo.query_many("SELECT ARRAY [']']; DELETE FROM orders")
+  def column, do: Repo.query("SELECT [a;b] INTO backup FROM orders")
+  def tags, do: Repo.query("SELECT tags[1] FROM orders")
 end
 ''',
     )
-    assert [e.op for f in result.module.functions for e in f.side_effects] == ["write", "read"]
+    ops = {f.qualname.rpartition(".")[2]: [e.op for e in f.side_effects] for f in result.module.functions}
+    assert ops == {
+        "copy": ["write"], "list": ["read"], "copy2": ["write"], "purge": ["write"],
+        "column": ["write"], "tags": ["read"],
+    }
 
 
 @pytest.mark.skipif(not elixir.available(), reason="tree-sitter-elixir is not installed")
