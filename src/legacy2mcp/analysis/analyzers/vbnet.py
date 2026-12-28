@@ -816,6 +816,25 @@ def _classify_effect(
     command_text = explicit_command_text or (state.command_text.get(key, "") if key else "")
     queue_path = explicit_queue_path or (state.queue_path.get(key, "") if key else "")
 
+    # Running another program: Process.Start, a ProcessStartInfo started
+    # through a Process, and VB's Shell(). Any argument that isn't a string
+    # literal makes the command dynamic, so high-risk.
+    is_process_start = method_low == "start" and (
+        last_seg == "process" or rtype in {"process", "system.diagnostics.process"}
+    )
+    is_shell = method_low == "shell" and last_seg in {"", "interaction", "microsoft.visualbasic.interaction"}
+    if is_process_start or is_shell:
+        # Only an argument that is a single string literal counts: `"/c " & cmd`
+        # has a literal part but is built at run time.
+        command = [
+            args[i][0].value if len(args[i]) == 1 and args[i][0].kind == "string" else None
+            for i in range(min(len(args), 1 if is_shell else 2))
+        ]
+        literal = bool(command) and None not in command
+        return SideEffect("process", "write", call, line,
+                          detail=" ".join(command)[:120] if literal else "",
+                          verb=method_low if literal else "dynamic")
+
     # ADO.NET commands
     if rtype.endswith("command") or (key and state.var_types.get(key, "").lower().endswith("command")):
         if method_low == "executenonquery":

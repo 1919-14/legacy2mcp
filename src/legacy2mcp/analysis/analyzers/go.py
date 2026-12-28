@@ -691,6 +691,20 @@ class GoAnalyzer:
                     effect = SideEffect("db", "read", callee, line, "", last)
                 elif is_gorm_receiver and last in {"Create", "Save", "Updates", "Delete"}:
                     effect = SideEffect("db", "write", callee, line, "", last)
+                elif callee in {"os/exec.Command", "os/exec.CommandContext", "syscall.Exec", "os.StartProcess"}:
+                    # Running another program. Any argument that isn't a string
+                    # literal makes the command dynamic, so high-risk.
+                    skip = 1 if callee.endswith("Context") else 0
+                    command = [_string(a) for a in arg_nodes[skip:]]
+                    literal = bool(command) and callee.startswith("os/exec.") and None not in command
+                    effect = SideEffect(
+                        "process",
+                        "write",
+                        callee,
+                        line,
+                        " ".join(command)[:120] if literal else "",
+                        last if literal else "dynamic",
+                    )
                 elif payment_mutation and not payment_read and payment_evidence:
                     effect = SideEffect("payment", "write", callee, line, "payment", last)
                 elif callee.startswith("net/http.") and last in {"Get", "Post"}:
