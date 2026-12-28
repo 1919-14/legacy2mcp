@@ -10,6 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - **Python 3.13 is tested and declared as supported** (#430): CI runs the full
   suite on 3.13 alongside 3.10-3.12, and the package classifiers list it.
+- **legacy2mcp is now an agent plugin.** `plugins/legacy2mcp/` follows the
+  open Agent Plugins format (Codex, Cursor, Grok Build) and also carries a
+  Claude Code manifest; the repository root has a Claude Code marketplace
+  (`claude plugin marketplace add OWASP/legacy2mcp`), a Codex marketplace and
+  a Gemini CLI / Antigravity extension manifest. Next to the existing
+  walkthrough skill there are three short ones: `legacy2mcp-connect` (point at
+  a WSDL, REST API, website or database), `legacy2mcp-analyze` (analyze a
+  codebase and generate a config from approved flows) and `legacy2mcp-wire`
+  (add the server to Claude Code, Claude Desktop, Cursor, VS Code, Codex or
+  Gemini). The skills keep writes hidden and secrets in environment
+  variables. The skill moved from `skill/legacy2mcp/` to
+  `plugins/legacy2mcp/skills/legacy2mcp/`; a test keeps every manifest's
+  version equal to `pyproject.toml`'s.
 
 ## [0.13.0] - 2026-12-28
 

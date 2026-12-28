@@ -30,9 +30,15 @@ from PyPI once a release from `OWASP/legacy2mcp` has succeeded.
 
 ## Cutting a release
 
-1. Bump the version in **three** places (they must all match):
+1. Bump the version everywhere it appears (they must all match --
+   `tests/test_plugin_manifests.py` fails CI if one is missed):
    - `pyproject.toml` → `[project] version`
    - `server.json` → `version` **and** `packages[0].version`
+   - `CITATION.cff` → `version`
+   - `plugins/legacy2mcp/plugin.json` and
+     `plugins/legacy2mcp/.claude-plugin/plugin.json` → `version`
+   - `.claude-plugin/marketplace.json` → `plugins[0].version`
+   - `gemini-extension.json` → `version`
 2. Commit, then tag and push:
 
    ```bash
