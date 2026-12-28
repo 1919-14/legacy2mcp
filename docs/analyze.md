@@ -539,18 +539,20 @@ being guessed, and `before_action` filters declared in `ApplicationController`
 are invisible from a subclass, so a route can be flagged "no authentication
 detected" when its parent applies the filter -- check that note against the
 parent before acting on it. `devise_for`, `mount`, `redirect` routes and
-`concern`/`concerns` route declarations produce no entry point, and
-`shallow: true` nested resources keep their full nested path. A route verb
-inside a `resources` block is read as a member route, which is Rails' default,
-and `on: :collection` is honoured. A strong-params helper method's inputs are
-recorded on the helper, not merged into the action that calls it. An
+`concern`/`concerns` route declarations, `with_options` blocks and route files
+loaded with `draw :admin` produce no entry point, and
+`shallow: true` nested resources keep their full nested path. A route with
+`format: true` is shown without its extension. As in Rails, a
+route verb straight inside `resources :orders` is at `/orders/:order_id/...`,
+and `on: :member` or `on: :collection` changes that. A strong-params helper
+method's inputs are recorded on the helper, not merged into the action that calls it. An
 ActiveRecord write on an instance variable (`@order.update!`) is reported as a
 database write without a table name, because Ruby gives the analyzer no type
 for the variable; only a constant receiver (`Order.find`) names its table.
 Side effects inside a `before_action` filter are not traced into the actions it
-wraps. `resource` pluralization covers the regular cases, so an irregular noun
-(`person`, `status`) lands on a controller that does not exist and shows up as
-an unresolved handler. As everywhere else, "read-only" means no write was
+wraps. A login filter with `if:` or `unless:` doesn't count as
+protection, because it may not run. `resource :person` finds `PeopleController`
+with Rails' default inflections, not with ones the app adds. As everywhere else, "read-only" means no write was
 found.
 
 Perl has limits of its own. A route is only reported where the framework

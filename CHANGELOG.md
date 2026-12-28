@@ -22,6 +22,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   to expose read-only `peek_<queue>` tools (`MQ_PEEK_ACCESS` via
   `PeekCurrent`/`PeekNext`, never consuming messages) and write-gated
   `send_<queue>` tools (`MQ_NO_TRANSACTION`).
+### Changed
+- **`analyze` reads more of a Rails route table.** Routes inside
+  `constraints`, `authenticate` or `defaults` blocks, `scope` and `namespace`
+  inside `resources`, `resources :a, :b`, `root to:`, and
+  `get "about" => "pages#about"` without a leading slash were left out.
+  `namespace :api, path: nil`, `scope path:`, `param:` and a route verb
+  straight inside `resources` (`/orders/{order_id}/...`) now give the path Rails
+  gives, so some flow ids change. An `only:` or `except:` on a `scope` or
+  `namespace` applies to the resources in it, and their `to:`, `controller:`
+  and `action:` to all routes in it. Every `elsif` and `when` branch is read. Nested
+  parameters use Rails' singular (`/people/{person_id}/photos`).
+- **`analyze` reads the `before_action` lines of a Rails controller more exactly**, so
+  fewer actions look protected by a login that doesn't run for them.
+  `only: %w[create]` counted for every action, and `skip_before_action
+  :verify_authenticity_token, :authenticate_user!` only for the first name. A filter
+  with `if:`, `unless:` or options that can't be read no longer counts, and one declared
+  twice counts as its last declaration, as in Rails. `resources :posts,
+  only: %w[index show]` no longer gives all eight routes.
 
 ## [0.12.0] - 2026-12-27
 

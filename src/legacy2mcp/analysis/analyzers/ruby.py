@@ -9,8 +9,9 @@ and the entry points:
 
 - Rails `config/routes.rb`: `get`/`post`/`put`/`patch`/`delete`, `match` and
   `root`; `resources`/`resource` expanded to their standard actions
-  (honouring `only:`/`except:`); `namespace` and `scope` prefixes, nested
-  resources, and `member`/`collection` blocks. A route's handler is the
+  (honouring `only:`/`except:`); `namespace` and `scope` prefixes, also inside
+  a resource, nested resources, `member`/`collection` and `constraints`
+  blocks. A route's handler is the
   controller constant the route names (`Admin::OrdersController.index`),
   and the class is found in whichever file defines it: Ruby has no imports,
   and Rails links routes to controllers by naming convention rather than by
@@ -38,6 +39,8 @@ from __future__ import annotations
 
 import posixpath
 import re
+from collections.abc import Iterator
+from dataclasses import dataclass, field, replace
 
 from legacy2mcp.analysis.analyzers.base import FileResult
 from legacy2mcp.analysis.analyzers.common import sql_effect
@@ -73,6 +76,12 @@ _SINGULAR_RESOURCE_ACTIONS = {
     "update": (("PATCH", ""), ("PUT", "")),
     "destroy": (("DELETE", ""),),
 }
+# Blocks around routes that only say when they apply.
+_TRANSPARENT_ROUTE_BLOCKS = {
+    "constraints", "defaults", "shallow", "authenticate", "authenticated", "unauthenticated", "devise_scope", "as",
+}
+_MAX_ROUTE_BLOCKS = 10_000
+_MAX_ROUTE_DEPTH = 128
 _RESOURCE_ACTION_ORDER = ("index", "create", "new", "edit", "show", "update", "destroy")
 
 _PAYMENT_ROOTS = {"Stripe", "Braintree", "Paypal", "PayPal", "Razorpay", "Adyen", "Square"}
@@ -111,6 +120,30 @@ _NOT_MODELS = {
     "Math", "Process", "Thread", "GC", "Object", "ApplicationRecord", "ActiveRecord",
 }
 _PATH_PARAM_RE = re.compile(r":([A-Za-z_]\w*)")
+_CANONICAL_ACTIONS = frozenset({"index", "create", "new", "show", "update", "destroy"})
+# Rails' own rules (active_support/inflections.rb). The first that matches is used.
+_UNCOUNTABLE_RE = re.compile(r"\b(?:equipment|information|rice|money|species|series|fish|sheep|jeans|police)$")
+_PLURAL_RULES = [(re.compile(singular), plural) for singular, plural in (
+    (r"zombies?$", "zombies"), (r"moves?$", "moves"), (r"sex(es)?$", "sexes"), (r"child(ren)?$", "children"),
+    (r"m[ae]n$", "men"), (r"(person|people)$", "people"),
+    (r"(quiz)$", r"\1zes"), (r"^(oxen)$", r"\1"), (r"^(ox)$", r"\1en"), (r"^(m|l)(ouse|ice)$", r"\1ice"),
+    (r"(matr|vert|ind)(?:ix|ex)$", r"\1ices"), (r"(x|ch|ss|sh)$", r"\1es"), (r"([^aeiouy]|qu)y$", r"\1ies"),
+    (r"(hive)$", r"\1s"), (r"([^f])fe$", r"\1ves"), (r"([lr])f$", r"\1ves"), (r"sis$", "ses"), (r"([ti])(a|um)$", r"\1a"),
+    (r"(buffal|tomat)o$", r"\1oes"), (r"(bu)s$", r"\1ses"), (r"(alias|status)$", r"\1es"),
+    (r"(octop|vir)(i|us)$", r"\1i"), (r"^(ax|test)is$", r"\1es"), (r"s$", "s"), (r"$", "s"),
+)]
+_SINGULAR_RULES = [(re.compile(plural), singular) for plural, singular in (
+    (r"zombies$", "zombie"), (r"moves$", "move"), (r"sexes$", "sex"), (r"children$", "child"),
+    (r"men$", "man"), (r"people$", "person"),
+    (r"(database)s$", r"\1"), (r"(quiz)zes$", r"\1"), (r"(matr)ices$", r"\1ix"), (r"(vert|ind)ices$", r"\1ex"),
+    (r"^(ox)en", r"\1"), (r"(alias|status)(es)?$", r"\1"), (r"(octop|vir)(us|i)$", r"\1us"),
+    (r"^(a)x[ie]s$", r"\1xis"), (r"(cris|test)(is|es)$", r"\1is"), (r"(shoe)s$", r"\1"), (r"(o)es$", r"\1"),
+    (r"(bus)(es)?$", r"\1"), (r"^(m|l)ice$", r"\1ouse"), (r"(x|ch|ss|sh)es$", r"\1"), (r"(m)ovies$", r"\1ovie"),
+    (r"(s)eries$", r"\1eries"), (r"([^aeiouy]|qu)ies$", r"\1y"), (r"([lr])ves$", r"\1f"), (r"(tive)s$", r"\1"),
+    (r"(hive)s$", r"\1"), (r"([^f])ves$", r"\1fe"), (r"(^analy)(sis|ses)$", r"\1sis"),
+    (r"(analy|ba|diagno|parenthe|progno|synop|the)(sis|ses)$", r"\1sis"), (r"([ti])a$", r"\1um"),
+    (r"(n)ews$", r"\1ews"), (r"(ss)$", r"\1"), (r"s$", ""),
+)]
 _FORMAT_SUFFIX_RE = re.compile(r"\(\.:format\)$")
 # Sinatra writes an optional trailing slash as `/?`; it is not part of the path.
 _TRAILING_SLASH_OPTIONAL_RE = re.compile(r"/\?$")
@@ -247,12 +280,16 @@ def _conditional_bodies(node) -> list:
     someone can call."""
     if node is None:
         return []
-    if node.type in ("if", "unless", "elsif"):
-        bodies = [node.child_by_field_name("consequence"), node.child_by_field_name("alternative")]
-        return [body for body in bodies if body is not None]
+    bodies = []
     if node.type == "case":
-        return [child for child in node.named_children if child.type in ("when", "else")]
-    return []
+        bodies = [child.child_by_field_name("body") if child.type == "when" else child
+                  for child in node.named_children if child.type in ("when", "else")]
+    while node is not None and node.type in ("if", "unless", "elsif"):
+        bodies.append(node.child_by_field_name("consequence"))
+        node = node.child_by_field_name("alternative")
+        if node is not None and node.type != "elsif":
+            bodies.append(node)
+    return [body for body in bodies if body is not None]
 
 
 def _block_statements(block) -> list:
@@ -295,12 +332,23 @@ def _split_args(args) -> tuple:
     return first, _options(args)
 
 
+def _literal(node, interpolated: bool = False) -> str | None:
+    """A string or symbol, but not a variable. `"#{x}/a"` only counts with interpolated."""
+    if node is None or node.type not in ("string", "simple_symbol", "bare_symbol"):
+        return None
+    if not interpolated and any(c.type == "interpolation" for c in node.named_children):
+        return None
+    return _symbol_value(node)
+
+
 def _name_list(node) -> list[str] | None:
-    """`:show` / `[:show, :edit]` / `%i[show edit]` -> names, or None if absent."""
+    """`:show` / `[:show, :edit]` / `%i[show edit]` / `%w[show edit]` -> names, or None if absent."""
     if node is None:
         return None
     if node.type == "array":
         return [n for n in (_symbol_value(c) for c in node.named_children) if n]
+    if node.type == "string_array":
+        return [_text(c) for c in node.named_children]
     if node.type == "symbol_array":
         names = [_text(c).lstrip(":") for c in node.named_children if c.type in ("bare_symbol", "simple_symbol")]
         if names:
@@ -485,28 +533,75 @@ def classify_ruby_call(call, name: str, ctx: _Context) -> SideEffect | None:
 
 _FILTER_CALLS = {"before_action", "prepend_before_action", "append_before_action",
                  "before_filter", "prepend_before_filter"}
+_ANY_FILTER = "*"  # skipped by a name that can't be read
 _SKIP_FILTERS = {"skip_before_action", "skip_before_filter", "skip_filter"}
 
 
-def _filter_rules(class_calls: list) -> tuple[list, list]:
+def _filter_rules(stmts: list) -> tuple[list, list]:
     """(applied, skipped) filters declared on the class body, as
-    (name, only names or None, except names or None)."""
+    (name, only names or None, except names or None).
+
+    A login filter that may not run must not make an action look protected, so one with
+    `if:`, `unless:` or options that can't be read is left out. A skip counts even inside
+    an `if`, and for every action when it has a condition or can't be read."""
     applied: list[tuple[str, list[str] | None, list[str] | None]] = []
     skipped: list[tuple[str, list[str] | None, list[str] | None]] = []
-    for call in class_calls:
+    for call, conditional in _class_calls(stmts):
         method = _method_name(call)
-        if method not in _FILTER_CALLS and method not in _SKIP_FILTERS:
-            continue
         args = _args(call)
+        if method == "skip_callback" and [_symbol_value(arg) for arg in args[:2]] == ["process_action", "before"]:
+            # it doesn't know `only:`
+            method, args = "skip_before_action", [arg for arg in args[2:] if arg.type not in ("pair", "hash")]
+        if method not in _SKIP_FILTERS and method not in _FILTER_CALLS:
+            continue
         if not args:
             continue
-        name = _symbol_value(args[0])
-        if not name:
-            continue  # a block filter has no name to record
-        opts = _options(args[1:])
-        rule = (name, _name_list(opts.get("only")), _name_list(opts.get("except")))
-        (applied if method in _FILTER_CALLS else skipped).append(rule)
+        # a block filter has no name to record
+        names = [name for arg in args if arg.type not in ("pair", "hash") and (name := _symbol_value(arg))]
+        opts = _options(args)
+        only, except_ = _name_list(opts.get("only")), _name_list(opts.get("except"))
+        # `*NAMES`, `**OPTIONS` or `:login, OPTIONS`; a class alone is a filter object
+        unknown = [arg for arg in args if arg.type not in ("simple_symbol", "string", "pair", "hash", "comment")
+                   and not (arg is args[0] and arg.type in ("constant", "scope_resolution"))]
+        may_change = bool({"if", "unless"} & opts.keys() or unknown)
+        if method in _SKIP_FILTERS:
+            if any(arg.type != "hash_splat_argument" for arg in unknown):
+                names.append(_ANY_FILTER)
+            if may_change or only is not None and except_ is not None or not _is_readable(opts, "only"):
+                only = except_ = None
+            skipped += [(name, only, except_) for name in names]
+            continue
+        # As in Rails, a filter declared again replaces the first one.
+        applied = [rule for rule in applied if rule[0] not in names]
+        unreadable = not _is_readable(opts, "except") or not _is_readable(opts, "only")
+        if not (conditional or may_change or unreadable):
+            applied += [(name, only, except_) for name in names]
     return applied, skipped
+
+
+def _class_calls(stmts: list, conditional: bool = False) -> Iterator[tuple]:
+    """The calls in a class body, and whether each is inside an `if` or `case`."""
+    for stmt in stmts:
+        if stmt.type in _CALL_TYPES:
+            yield stmt, conditional
+        elif stmt.type in ("if_modifier", "unless_modifier"):
+            yield from _class_calls([stmt.child_by_field_name("body")], True)
+        else:
+            for body in _conditional_bodies(stmt):
+                yield from _class_calls(_statements(body), True)
+
+
+def _is_readable(opts: dict, key: str) -> bool:
+    """Whether `_name_list` sees all names of an option: not for a constant, `only:` without
+    a value, or a list with a constant or `#{...}` in it."""
+    if key not in opts:
+        return True
+    node = opts[key]
+    if node is None or node.type not in ("nil", "simple_symbol", "string", "symbol_array", "string_array", "array"):
+        return False
+    if node.type == "array" and any(c.type not in ("simple_symbol", "string") for c in node.named_children):
+        return False
+    return not any(n.type == "interpolation" for n in _walk(node))
 
 
 def _filter_applies(action: str, only: list[str] | None, except_: list[str] | None) -> bool:
@@ -521,7 +616,7 @@ def _filters_for(action: str, applied: list, skipped: list) -> list[str]:
     removed = {name for name, only, except_ in skipped if _filter_applies(action, only, except_)}
     out: list[str] = []
     for name, only, except_ in applied:
-        if name in removed or not _filter_applies(action, only, except_):
+        if name in removed or _ANY_FILTER in removed or not _filter_applies(action, only, except_):
             continue
         if name not in out:
             out.append(name)
@@ -557,21 +652,19 @@ def _scopes(root) -> list[tuple[str, object, str]]:
     """(kind, node, constant path) for every class and module, outermost first."""
     out: list[tuple[str, object, str]] = []
 
-    def visit(node, prefix: str) -> None:
-        for child in node.named_children:
-            if child.type in ("class", "module"):
-                name = _text(child.child_by_field_name("name")).strip()
-                path = f"{prefix}::{name}" if prefix and name else (prefix or name)
-                out.append((child.type, child, path))
-                body = child.child_by_field_name("body")
-                if body is not None:
-                    visit(body, path)
-            elif child.type in ("method", "singleton_method"):
-                continue  # a class defined inside a method body is not a constant we can follow
-            else:
-                visit(child, prefix)
-
-    visit(root, "")
+    stack = [(root, "")]
+    while stack:
+        node, prefix = stack.pop()
+        if node.type in ("method", "singleton_method"):
+            continue  # a class defined inside a method body is not a constant we can follow
+        if node.type in ("class", "module"):
+            name = _text(node.child_by_field_name("name")).strip()
+            prefix = f"{prefix}::{name}" if prefix and name else (prefix or name)
+            out.append((node.type, node, prefix))
+            node = node.child_by_field_name("body")
+            if node is None:
+                continue
+        stack.extend((child, prefix) for child in reversed(node.named_children))
     return out
 
 
@@ -702,6 +795,200 @@ class _BodyScanner:
                 self.params.setdefault(key, Param(name=key, required=False, location="body"))
 
 
+@dataclass(frozen=True)
+class _Resource:
+    """The `resources :posts, param: :slug` that a route is declared in."""
+
+    path: str
+    param: str
+    name: str
+    singular: bool
+
+    @property
+    def nested_param(self) -> str:
+        return f"{_singular(self.name)}_{self.param}"
+
+
+@dataclass(frozen=True)
+class _RouteScope:
+    """What the blocks around a route add to it, as in Rails' own mapper. The path of
+    `resource` isn't part of `path` yet: it depends on how the route uses the resource."""
+
+    path: str = ""
+    module: str = ""
+    controller: str | None = None
+    action: str | None = None
+    to: str | None = None  # "" for a `redirect(...)` or a Rack app
+    via: tuple[str, ...] | None = None
+    resource: _Resource | None = None
+    # Inside `member`, `collection` or `new`, where `get :show` adds nothing to the path.
+    in_method_block: bool = False
+    depth: int = 0
+    path_names: dict[str, str] = field(default_factory=dict)
+    only: tuple[str, ...] | None = None  # for `resources` that don't say it themselves
+    except_: tuple[str, ...] = ()
+    # Shared by all scopes of a route table: `resources :a, :b do` walks its block twice,
+    # so a few nested ones would take far too long.
+    budget: Iterator[int] = field(default_factory=lambda: iter(range(_MAX_ROUTE_BLOCKS)))
+
+    def _in_resource(self, param: str | None) -> _RouteScope:
+        if self.resource is None:
+            return self
+        path = _join_path(self.path, self.resource.path)
+        if param and not self.resource.singular:
+            path = _join_path(path, f":{param}")
+        return replace(self, path=path, resource=None, in_method_block=False)
+
+    def collection(self) -> _RouteScope:
+        return replace(self._in_resource(None), in_method_block=True)
+
+    def member(self) -> _RouteScope:
+        return replace(self._in_resource(self.resource and self.resource.param), in_method_block=True)
+
+    def nested(self) -> _RouteScope:
+        return self._in_resource(self.resource and self.resource.nested_param)
+
+    def with_path_names(self, opts: dict) -> _RouteScope:
+        names = opts.get("path_names")
+        if names is None or names.type != "hash":
+            return self
+        paths = self.path_names.copy()
+        for pair in names.named_children:
+            # Rails looks for a symbol: `new: "neu"` counts, `"new" => "neu"` doesn't
+            if pair.type != "pair" or _text(pair).startswith(("'", '"')) and any(c.type == "=>" for c in pair.children):
+                continue
+            path = _literal(pair.child_by_field_name("value"))
+            if path is not None:
+                paths[_key_name(pair.child_by_field_name("key"))] = path
+        return replace(self, path_names=paths)
+
+    def new(self) -> _RouteScope:
+        scope = self.collection()
+        return replace(scope, path=_join_path(scope.path, scope.path_names.get("new", "new")))
+
+    def action_path(self, action: str) -> str:
+        """The path that `get :preview` adds."""
+        if self.in_method_block and action in _CANONICAL_ACTIONS:
+            return ""
+        return self.path_names.get(action, action)
+
+    def handler(self, target: str) -> str:
+        """`orders#index` -> `Admin::OrdersController.index`; `/orders#index` ignores the module."""
+        controller, _, action = target.partition("#")
+        module = "" if controller.startswith("/") else self.module
+        return f"{_controller_constant(_join_segment(module, controller))}.{action}"
+
+    def handler_of(self, path: str, to: str | None, controller: str | None, action: str | None) -> str | None:
+        """The action of a route, found in the order Rails uses: its own `to:`, that of the
+        blocks around it, and their `controller:` and `action:`. A route that names none of
+        these says it with its path: `get "orders/list"` is `orders#list`, and `get :recent`
+        belongs to the controller around it, or is `settings#recent` in `namespace :settings`."""
+        if to is None:
+            to = self.to
+        if to is None and self.controller and self.action:
+            to = f"{self.controller}#{self.action}"
+        if to is not None and (not to or "#" in to):
+            return self.handler(to) if to else None
+        path = _FORMAT_SUFFIX_RE.sub("", path).strip("/")
+        before, _, last = path.rpartition("/")
+        if not to and not action and re.fullmatch(r"[\w-]+(/[\w-]+)+", path):
+            return self.handler(f"{before}#{last}".replace("-", "_"))
+        action = to or action or self.action or last.replace("-", "_")
+        controller = controller or self.controller
+        if not re.fullmatch(r"\w+", action) or not (controller or self.module):
+            return None
+        return self.handler(f"{controller or ''}#{action}")
+
+
+def _action_filter(opts: dict) -> dict:
+    """The `only:` or `except:` of a call. One of them replaces what the scope around it says."""
+    only, except_ = _name_list(opts.get("only")), _name_list(opts.get("except"))
+    if only is None and except_ is None:
+        return {}
+    return {"only": None if only is None else tuple(only), "except_": tuple(except_ or ())}
+
+
+def _scoped_action_filter(opts: dict) -> dict:
+    """The same for `scope` and `namespace`, where Rails only knows symbols: `except: ["show"]`
+    does nothing and `only: ["show"]` leaves no action. A constant isn't followed."""
+    known = {}
+    for key in ("only", "except"):
+        node = opts.get(key)
+        if node is not None and node.type == "nil":
+            known[key] = None  # lifts what the scope around it says
+            continue
+        if node is None or node.type not in ("simple_symbol", "string", "array", "symbol_array", "string_array"):
+            continue
+        items = node.named_children if node.type in ("array", "symbol_array") else [node]
+        known[key] = tuple(name for c in items if c.type in ("simple_symbol", "bare_symbol") and (name := _symbol_value(c)))
+    return {"only": known.get("only"), "except_": known.get("except") or ()} if known else {}
+
+
+def _set_by(opts: dict, key: str, around, unknown=None):
+    """An option of a scope: its own value, None for `nil`, or else that of the scope around it."""
+    if key not in opts:
+        return around
+    if opts[key] is not None and opts[key].type == "nil":
+        return None
+    return _symbol_value(opts[key]) or unknown
+
+
+def _inner_scope(call, scope: _RouteScope) -> _RouteScope | None:
+    """The scope inside a block of the route table, or None for a block that holds no routes."""
+    name = _method_name(call)
+    first, opts = _split_args(_args(call))
+    if name in _TRANSPARENT_ROUTE_BLOCKS:
+        return scope
+    if name in ("member", "collection", "nested", "new"):
+        return getattr(scope, name)()
+    if name == "controller":
+        return replace(scope, controller=_symbol_value(first))
+    if name not in ("namespace", "scope"):
+        return None
+    names = [part for arg in _args(call) if arg.type not in ("pair", "hash") for part in _name_list(arg) or [""]]
+    module = _symbol_value(opts.get("module"))
+    path = opts.get("path")
+    literal = "" if path is not None and path.type == "nil" else _literal(path, interpolated=True)
+    if name == "namespace":
+        scope = scope.nested()
+        segment = (names[0] if names else "") if literal is None else literal
+        if module is None and (opts.get("module") is None or opts["module"].type != "nil"):
+            module = names[0] if names else ""
+    else:  # `scope :api, :v1`
+        segment = "/".join(filter(None, names)) if names else literal or ""
+    scope = scope.with_path_names(opts)
+    via = _name_list(opts.get("via"))
+    return replace(scope, path=_join_path(scope.path, segment), module=_join_segment(scope.module, module or ""),
+                   controller=_set_by(opts, "controller", scope.controller),
+                   action=_set_by(opts, "action", scope.action), to=_set_by(opts, "to", scope.to, unknown=""),
+                   via=scope.via if "via" not in opts else tuple(via) if via else None,
+                   **_scoped_action_filter(opts))
+
+
+def _route_names(args: list) -> list[str]:
+    """The names or paths a route call starts with. A variable is left out."""
+    return [name for arg in args if arg.type in ("string", "simple_symbol") and (name := _symbol_value(arg)) is not None]
+
+
+def _rocket(call) -> tuple[str | None, str | None]:
+    """`get "about" => "pages#about"` or `get "about" => :about` -> its path, and its target or action."""
+    for arg in _args(call):
+        for pair in arg.named_children if arg.type == "hash" else [arg]:
+            if pair.type != "pair":
+                continue
+            key, value = pair.child_by_field_name("key"), pair.child_by_field_name("value")
+            target = _string_value(value)
+            if target and "#" in target and _key_name(key) != "to":
+                return _key_name(key), target
+            if value is not None and value.type == "simple_symbol" and key.type == "string":
+                return _key_name(key), _symbol_value(value)
+    return None, None
+
+
+def _verbs(via: list[str] | tuple[str, ...] | None) -> list[str]:
+    return ["ANY"] if not via or "all" in via else [verb.upper() for verb in via]
+
+
 class RubyAnalyzer:
     languages = ("ruby",)
 
@@ -760,7 +1047,7 @@ class RubyAnalyzer:
             secure_password="has_secure_password" in bare
             or any(_method_name(c) == "has_secure_password" for c in class_calls),
         )
-        applied, skipped = _filter_rules(class_calls)
+        applied, skipped = _filter_rules(stmts)
         methods: list[str] = []
         for stmt in stmts:
             if stmt.type not in ("method", "singleton_method"):
@@ -1005,188 +1292,111 @@ class RubyAnalyzer:
             block = node.child_by_field_name("block")
             if block is None:
                 continue
-            self._route_scope(_statements(block), rel, "", "", eps)
+            self._routes(_statements(block), _RouteScope(), rel, eps)
         return eps
 
-    def _route_scope(self, statements: list, rel: str, path_prefix: str, controller_prefix: str,
-                     eps: list[EntryPoint]) -> None:
+    def _routes(self, statements: list, scope: _RouteScope, rel: str, eps: list[EntryPoint]) -> None:
+        if scope.depth >= _MAX_ROUTE_DEPTH or next(scope.budget, None) is None:
+            return
+        scope = replace(scope, depth=scope.depth + 1)
         for stmt in statements:
             if stmt.type not in _CALL_TYPES:
+                if stmt.type in ("if_modifier", "unless_modifier"):
+                    self._routes([stmt.child_by_field_name("body")], scope, rel, eps)
                 for body in _conditional_bodies(stmt):
-                    self._route_scope(_statements(body), rel, path_prefix, controller_prefix, eps)
+                    self._routes(_statements(body), scope, rel, eps)
                 continue
             name = _method_name(stmt)
-            if name in ("namespace", "scope"):
-                self._nested_scope(stmt, rel, path_prefix, controller_prefix, eps)
-            elif name in ("resources", "resource"):
-                self._resource(stmt, rel, path_prefix, controller_prefix, eps,
-                               singular=(name == "resource"))
+            if name in ("resources", "resource"):
+                self._resources(stmt, scope.nested(), rel, eps)
             elif name in _ROUTE_VERBS or name == "match":
-                self._single_route(stmt, rel, path_prefix, controller_prefix, eps)
+                self._verb_routes(stmt, scope, rel, eps)
             elif name == "root":
-                args = _args(stmt)
-                target = _string_value(args[0]) if args else None
-                if target and "#" in target:
-                    self._emit(eps, rel, stmt, "GET", "/", target, controller_prefix)
+                first, opts = _split_args(_args(stmt))
+                target = _string_value(first) or _string_value(opts.get("to")) or _rocket(stmt)[1]
+                handler = scope.handler(target) if target and "#" in target else None
+                if first is None and "to" not in opts and not target:
+                    handler = scope.handler_of("", None, _symbol_value(opts.get("controller")),
+                                               _symbol_value(opts.get("action")))
+                for verb in _verbs(_name_list(opts.get("via"))) if "via" in opts else ["GET"]:
+                    if handler:
+                        self._emit(eps, rel, stmt, verb, scope.collection().path, handler)
+            elif (block := stmt.child_by_field_name("block")) is not None and (inner := _inner_scope(stmt, scope)):
+                self._routes(_statements(block), inner, rel, eps)
 
-    def _nested_scope(self, stmt, rel: str, path_prefix: str, controller_prefix: str,
-                      eps: list[EntryPoint]) -> None:
-        block = stmt.child_by_field_name("block")
-        if block is None:
-            return
-        name = _method_name(stmt)
-        first, opts = _split_args(_args(stmt))
-        path = path_prefix
-        controllers = controller_prefix
-        segment = _symbol_value(first)
-        if segment:
-            path = _join_path(path, segment)
-            if name == "namespace":
-                controllers = _join_segment(controller_prefix, segment)
-        # `namespace :admin, path: "backoffice"` / `scope "/api", module: "v1"`
-        explicit_path = _symbol_value(opts.get("path"))
-        if explicit_path and name == "namespace":
-            path = _join_path(path_prefix, explicit_path)
-        module_opt = _symbol_value(opts.get("module"))
-        if module_opt:
-            controllers = _join_segment(controller_prefix, module_opt)
-        self._route_scope(_statements(block), rel, path, controllers, eps)
-
-    def _single_route(self, stmt, rel: str, path_prefix: str, controller_prefix: str,
-                      eps: list[EntryPoint]) -> None:
-        name = _method_name(stmt)
-        args = _args(stmt)
-        first, opts = _split_args(args)
-        raw_path = _string_value(first) if first is not None else None
-        if raw_path is None and first is not None and first.type in ("simple_symbol", "hash_key_symbol"):
-            raw_path = "/" + (_symbol_value(first) or "")  # `get :health, to: "health#check"`
-        target = _symbol_value(opts.get("to"))
-        if raw_path is None:
-            # `get "/health" => "health#check"` (hash-rocket form)
-            for arg in args:
-                if arg.type != "pair":
-                    continue
-                key = _key_name(arg.child_by_field_name("key"))
-                value = _symbol_value(arg.child_by_field_name("value"))
-                if key and key.startswith("/") and value and "#" in value:
-                    raw_path, target = key, value
-                    break
-        if raw_path is None or not target or "#" not in target:
-            # A redirect or a Rack app has no controller action to point at.
-            return
-        path = _join_path(path_prefix, raw_path)
-        if name == "match":
-            via = _name_list(opts.get("via"))
-            verbs = [verb.upper() for verb in via] if via else ["ANY"]
-        else:
-            verbs = [name.upper()]
-        for verb in verbs:
-            self._emit(eps, rel, stmt, verb, path, target, controller_prefix)
-
-    def _emit(self, eps: list[EntryPoint], rel: str, node, method: str, path: str, target: str,
-              controller_prefix: str) -> None:
-        controller, _, action = target.partition("#")
-        if not action:
-            return
-        constant = _controller_constant(_join_segment(controller_prefix, controller))
-        braced = _braced(path)
-        eps.append(EntryPoint(kind="http_route", framework="rails", handler=f"{constant}.{action}",
-                              file=rel, line=_line(node), name=f"{method} {braced}", method=method,
-                              path=braced))
-
-    def _resource(self, stmt, rel: str, path_prefix: str, controller_prefix: str,
-                  eps: list[EntryPoint], singular: bool = False) -> None:
-        first, opts = _split_args(_args(stmt))
-        name = _symbol_value(first)
-        if not name:
-            return
-        controller = _symbol_value(opts.get("controller")) or (_plural(name) if singular else name)
-        path_name = _symbol_value(opts.get("path")) or name
-        param = _symbol_value(opts.get("param")) or "id"
-        only = _name_list(opts.get("only"))
-        except_ = _name_list(opts.get("except"))
-        actions = _SINGULAR_RESOURCE_ACTIONS if singular else _RESOURCE_ACTIONS
-        controller_path = _join_segment(controller_prefix, controller)
-        constant = _controller_constant(controller_path)
-        base = _join_path(path_prefix, path_name)
-        for action in _RESOURCE_ACTION_ORDER:
-            if action not in actions:
-                continue
-            if only is not None and action not in only:
-                continue
-            if except_ is not None and action in except_:
-                continue
-            for verb, suffix in actions[action]:
-                path = _braced(base + suffix.replace("{id}", "{%s}" % param))
-                eps.append(EntryPoint(kind="http_route", framework="rails",
-                                      handler=f"{constant}.{action}", file=rel, line=_line(stmt),
-                                      name=f"{verb} {path}", method=verb, path=path))
-
-        block = stmt.child_by_field_name("block")
-        if block is None:
-            return
-        member_prefix = base if singular else f"{base}/{{{param}}}"
-        self._resource_children(_statements(block), rel, base, member_prefix, controller_prefix,
-                                constant, singular, name, eps)
-
-    def _resource_children(self, statements: list, rel: str, base: str, member_prefix: str,
-                           controller_prefix: str, constant: str, singular: bool, name: str,
-                           eps: list[EntryPoint]) -> None:
-        for inner in statements:
-            if inner.type not in _CALL_TYPES:
-                for body in _conditional_bodies(inner):
-                    self._resource_children(_statements(body), rel, base, member_prefix,
-                                            controller_prefix, constant, singular, name, eps)
-                continue
-            inner_name = _method_name(inner)
-            if inner_name in ("member", "collection"):
-                prefix = base if inner_name == "collection" else member_prefix
-                for route in _statements(inner.child_by_field_name("block")):
-                    if route.type in _CALL_TYPES and _method_name(route) in _ROUTE_VERBS:
-                        self._verb_route(route, rel, prefix, controller_prefix, constant, eps)
-            elif inner_name in ("resources", "resource"):
-                child_prefix = base if singular else f"{base}/:{_singular(name)}_id"
-                # A nested resource keeps its own controller: Rails gives
-                # `resources :comments` inside `resources :posts` the path
-                # /posts/:post_id/comments but still CommentsController.
-                self._resource(inner, rel, child_prefix, controller_prefix, eps,
-                               singular=(inner_name == "resource"))
-            elif inner_name in _ROUTE_VERBS:
-                # A route declared inside a `resources` block is a member route
-                # unless it says `on: :collection`.
-                on = _symbol_value(_options(_args(inner)[1:]).get("on"))
-                prefix = base if on == "collection" else member_prefix
-                self._verb_route(inner, rel, prefix, controller_prefix, constant, eps)
-
-    def _verb_route(self, call, rel: str, prefix: str, controller_prefix: str, constant: str,
-                    eps: list[EntryPoint]) -> None:
-        """`post :upvote` and `post "hide", to: "hidden_stories#create"`."""
+    def _verb_routes(self, call, scope: _RouteScope, rel: str, eps: list[EntryPoint]) -> None:
+        """`post :upvote`, `post "hide", to: "hidden#create"`, `get "/health" => "health#check"`."""
+        name = _method_name(call)
         args = _args(call)
-        first, opts = _split_args(args)
-        raw = _string_value(first)
-        action = _symbol_value(first) if raw is None else None
-        to_node = opts.get("to")
-        handler_constant = constant
-        handler_action = _symbol_value(opts.get("action")) or action
-        if to_node is not None:
-            target = _symbol_value(to_node)
-            if not target or "#" not in target:
-                return  # `to: redirect(...)` and other Rack endpoints have no action
-            controller, _, handler_action = target.partition("#")
-            handler_constant = _controller_constant(_join_segment(controller_prefix, controller))
-        segment = raw or action
-        if not segment:
-            return
-        if not handler_action:
-            # `post "upvote"` inside `resources :stories`: the action is the
-            # last segment of the path.
-            handler_action = segment.strip("/").rsplit("/", 1)[-1].lstrip(":")
-        verb = _method_name(call)
-        path = _braced(_join_path(prefix, segment))
-        eps.append(EntryPoint(kind="http_route", framework="rails",
-                              handler=f"{handler_constant}.{handler_action}", file=rel,
-                              line=_line(call), name=f"{verb.upper()} {path}",
-                              method=verb.upper(), path=path))
+        opts = _options(args)
+        target_node = opts.get("to")
+        target = _symbol_value(target_node)
+        action = _symbol_value(opts.get("action"))
+        paths = _route_names(args)
+        symbols = {_symbol_value(arg) for arg in args if arg.type == "simple_symbol"}
+        if not paths:
+            path, target = _rocket(call)
+            if path is None or not target:
+                return
+            paths = [path]
+            if "#" not in target:
+                target, action = None, target
+        elif target_node is not None and target_node.type not in ("string", "simple_symbol"):
+            return  # `to: redirect(...)` and other Rack endpoints have no action
+        on = _symbol_value(opts.get("on"))
+        if on in ("collection", "new"):
+            scope = scope.collection() if on == "collection" else scope.new()
+        elif on == "member" or scope.resource and scope.resource.singular:
+            scope = scope.member()
+        else:
+            scope = scope.nested()
+        controller = _symbol_value(opts.get("controller"))
+        verbs = [name.upper()]
+        if name == "match":
+            verbs = _verbs(_name_list(opts["via"]) if "via" in opts else scope.via)
+        for path in paths:
+            handler = scope.handler_of(path, target, controller, action)
+            if path in symbols:  # `get :preview, path: "preview-image"`
+                own_path = _literal(opts.get("path"), interpolated=True)
+                path = scope.action_path(path) if own_path is None else own_path
+            if handler:
+                for verb in verbs:
+                    self._emit(eps, rel, call, verb, _join_path(scope.path, path), handler)
+
+    @staticmethod
+    def _emit(eps: list[EntryPoint], rel: str, node, method: str, path: str, handler: str) -> None:
+        path = _braced(path)
+        eps.append(EntryPoint(kind="http_route", framework="rails", handler=handler, file=rel, line=_line(node),
+                              name=f"{method} {path}", method=method, path=path))
+
+    def _resources(self, stmt, scope: _RouteScope, rel: str, eps: list[EntryPoint]) -> None:
+        args = _args(stmt)
+        opts = _options(args)
+        singular = _method_name(stmt) == "resource"
+        scope = scope.with_path_names(opts)
+        chosen = replace(scope, **_action_filter(opts))
+        actions = _SINGULAR_RESOURCE_ACTIONS if singular else _RESOURCE_ACTIONS
+        param = _symbol_value(opts.get("param")) or "id"
+        if module := _symbol_value(opts.get("module")):
+            scope = replace(scope, module=_join_segment(scope.module, module))
+        for name in _route_names(args):
+            path = _symbol_value(opts.get("path"))
+            resource = _Resource(path=name if path is None else path, param=param, singular=singular,
+                                 name=_symbol_value(opts.get("as")) or name)
+            controller = _symbol_value(opts.get("controller")) or (_plural(name) if singular else name)
+            inside = replace(scope, controller=controller, resource=resource, in_method_block=False)
+            collection = inside.collection().path
+            for action in _RESOURCE_ACTION_ORDER:
+                if action not in actions or action in chosen.except_ or chosen.only is not None and action not in chosen.only:
+                    continue
+                handler = inside.handler_of(action, None, None, inside.action or action)
+                for verb, suffix in actions[action] if handler else ():
+                    path = _join_path(collection, suffix.replace("{id}", f":{param}"))
+                    if action in ("new", "edit") and action in inside.path_names:
+                        path = _join_path(path.rpartition("/")[0], inside.path_names[action])
+                    self._emit(eps, rel, stmt, verb, path, handler)
+            self._routes(_statements(stmt.child_by_field_name("block")), inside, rel, eps)
+
 
 # -- path and constant helpers ----------------------------------------------
 
@@ -1227,28 +1437,19 @@ def _braced(path: str) -> str:
 
 
 def _plural(name: str) -> str:
-    """The controller name Rails gives a singular `resource :profile`.
-
-    Rails runs a full inflector; this covers the regular cases and leaves an
-    already-plural name alone (`resource :notification_subscriptions`). An
-    irregular noun (`person`, `status`) lands on a controller that does not
-    exist, which the report shows as an unresolved handler rather than
-    guessing a file."""
-    if name.endswith(("ss", "x", "z", "ch", "sh")):
-        return name + "es"
-    if name.endswith("s"):
-        return name
-    if name.endswith("y") and name[-2:-1] not in "aeiou":
-        return name[:-1] + "ies"
-    return name + "s"
+    """The controller name Rails gives a singular `resource :profile`."""
+    return _inflect(name, _PLURAL_RULES)
 
 
 def _singular(name: str) -> str:
     """The parameter name Rails gives a nested resource (`posts` -> `post_id`)."""
-    if name.endswith("ies") and len(name) > 3:
-        return name[:-3] + "y"
-    if name.endswith(("ses", "xes", "zes", "ches", "shes")):
-        return name[:-2]
-    if name.endswith("s") and not name.endswith("ss"):
-        return name[:-1]
+    return _inflect(name, _SINGULAR_RULES)
+
+
+def _inflect(name: str, rules: list[tuple[re.Pattern[str], str]]) -> str:
+    if _UNCOUNTABLE_RE.search(name):
+        return name
+    for pattern, replacement in rules:
+        if pattern.search(name):
+            return pattern.sub(replacement, name, count=1)
     return name
