@@ -18,7 +18,10 @@ _ASYNC_SUFFIXES = (".delay", ".apply_async", ".send_task")
 class Resolver:
     def __init__(self, modules: list[Module]):
         self.modules = modules
+        self.modules_by_path = {m.path: m for m in modules}
         self.plsql_functions: dict[str, list[str]] = {}
+        self.fortran_modules: dict[str, str] = {}
+        self.fortran_functions: dict[str, str] = {}
         self.elixir_by_base: dict[str, list[tuple[str, str, int]]] = {}
         # Scala: `OrderRepository.insert` -> every file::qualname that declares
         # it. Scala names no file in a wildcard import (`import models._`), so
@@ -37,6 +40,18 @@ class Resolver:
                     self.plsql_functions.setdefault(
                         f.qualname, []
                     ).append(f"{m.path}::{f.qualname}")
+                if m.language == "fortran":
+                    # Fortran names are case-insensitive; keep the source
+                    # spelling for display and index lowercase keys for lookup.
+                    key = f"{m.path}::{f.qualname}"
+                    self.fortran_functions[key.lower()] = key
+                    # Module procedures are qualified by their module unit
+                    # name, which can differ from the file stem.
+                    if "." in f.qualname:
+                        unit = f.qualname.split(".", 1)[0]
+                        self.fortran_modules.setdefault(unit.lower(), m.path)
+                    if m.name:
+                        self.fortran_modules.setdefault(m.name.lower(), m.path)
                 if m.language == "elixir":
                     # `Mod.fun/2` is filed under `Mod.fun`, so a call resolves
                     # by one lookup instead of a scan of every function.
@@ -66,6 +81,10 @@ class Resolver:
         found = self.by_name.get(spec)
         if found is not None:
             return found
+        if self.fortran_modules:
+            path = self.fortran_modules.get(spec.lower())
+            if path is not None:
+                return self.modules_by_path.get(path)
         for prefix in ("@/", "~/"):
             if spec.startswith(prefix):
                 rest = spec[len(prefix) :]
@@ -117,6 +136,8 @@ class Resolver:
             # file part, so it falls through to the normal resolution below.
         if "()" in name or "[]" in name:
             return None
+        if caller_module is not None and caller_module.language == "fortran":
+            return self._fortran_function(name, caller_module, caller_qualname)
         if name.startswith("plsql:"):
             matches = self.plsql_functions.get(name[6:], [])
             return matches[0] if len(matches) == 1 else None
@@ -212,6 +233,73 @@ class Resolver:
             return None
         mod, attr = found
         return self._in_module(mod, attr)
+
+    def _fortran_module_function(self, module_name: str, procedure: str) -> str | None:
+        path = self.fortran_modules.get(module_name.lower())
+        if path is None:
+            return None
+        target_module = self.modules_by_path.get(path)
+        if target_module is None or not target_module.exports:
+            return None
+        local = next(
+            (
+                qualname
+                for name, qualname in target_module.exports.items()
+                if name.lower() == procedure.lower()
+            ),
+            None,
+        )
+        if local is None:
+            return None
+        key = f"{path}::{local}".lower()
+        return self.fortran_functions.get(key)
+
+    def _fortran_function(
+        self, name: str, caller_module: Module, caller_qualname: str
+    ) -> str | None:
+        """Resolve a Fortran call through local procedures and `use` imports."""
+        if "%" in name or "(" in name:
+            return None
+        local_prefix = f"{caller_module.path}::"
+
+        def lookup(candidate: str) -> str | None:
+            return self.fortran_functions.get(candidate.lower())
+
+        for candidate in (
+            f"{local_prefix}{caller_qualname}.{name}",
+            f"{local_prefix}{name}",
+        ):
+            found = lookup(candidate)
+            if found is not None:
+                return found
+        owner, separator, _rest = caller_qualname.rpartition(".")
+        if separator:
+            found = lookup(f"{local_prefix}{owner}.{name}")
+            if found is not None:
+                return found
+
+        imported = next(
+            (
+                target
+                for local, target in caller_module.imports.items()
+                if local.lower() == name.lower()
+            ),
+            None,
+        )
+        if imported is not None:
+            if "." in imported:
+                module_name, _, procedure = imported.partition(".")
+                return self._fortran_module_function(module_name, procedure)
+            return self._fortran_module_function(imported, name)
+
+        matches: list[str] = []
+        for target in set(caller_module.imports.values()):
+            if "." in target:
+                continue
+            found = self._fortran_module_function(target, name)
+            if found is not None and found not in matches:
+                matches.append(found)
+        return matches[0] if len(matches) == 1 else None
 
     def async_target(self, name: str, caller_module: Module | None = None) -> str | None:
         """`sync_inventory.delay` -> the `sync_inventory` function (enqueued, not called)."""

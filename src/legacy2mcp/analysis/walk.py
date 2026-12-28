@@ -57,6 +57,9 @@ LANGUAGE_BY_EXT = {
     ".cc": "cpp",
     ".cxx": "cpp",
     ".hpp": "cpp",
+    ".f": "fortran",
+    ".f90": "fortran",
+    ".for": "fortran",
 }
 
 # Files with no extension that are still source: Play's route table lives at
