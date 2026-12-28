@@ -43,6 +43,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **`analyze` sees a T-SQL write that follows a `SET` or `DECLARE` with no
   semicolon**: `SET NOCOUNT ON DELETE FROM orders` was not classified, so a
   JavaScript route that ran it was read-only and its tool was selected by default.
+### Changed
+- **`analyze` sees `SELECT ... INTO` a table whose name has spaces or several
+  quoted parts**: `SELECT * INTO [Order Archive] FROM orders` and
+  `INTO [dbo].[Order Archive]` were reads, so the tool of such a route could be
+  selected as read-only. They are now database writes, as are
+  `"dbo"."Order Archive"`, a name with `$`, `#` or non-English letters, a name
+  filled in at run time (`[%s]`, `${name}`), and a name followed by Access's
+  `IN 'file'` or SQL Server's `ON filegroup`. Text in brackets is now read both
+  as a name and as a PostgreSQL array, so a quote or semicolon in a name such as
+  `[Bob's orders]` doesn't hide a write after it.
 
 ## [0.12.0] - 2026-12-27
 

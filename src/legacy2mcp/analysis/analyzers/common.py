@@ -17,13 +17,32 @@ _CTE_RE = re.compile(r"\bAS\s+(?:NOT\s+)?(?:MATERIALIZED\s+)?\(", re.IGNORECASE)
 # EXPLAIN only plans a statement; with ANALYZE, PostgreSQL also runs it.
 _EXPLAIN_RE = re.compile(r"EXPLAIN\s+(?:\(([^)]*)\)|((?:(?:ANALY[ZS]E|VERBOSE)\b\s*)+))", re.IGNORECASE)
 _EXPLAIN_ANALYZE_RE = re.compile(r"\bANALY[ZS]E\b(?!\s+(?:FALSE|OFF|0)\b)", re.IGNORECASE)
+_SQL_BRACKETED_RE = re.compile(r"\[((?:[^\]]|\]\])+)\]")
+# One part of a name in `sql_code` output: orders, [Order Archive], archive_{year},
+# %s or $(year). No character may fit in two ways, or a long text takes very long.
+_SQL_PART = (
+    r"(?:\[(?!\#)[^\[\]]*\]|(?!\$?\d|[@#])"
+    r"(?:[\w$#@?]|(?![\w\s])[^\x00-\x7f]|\{+[^{}]*\}+|%(?:\([^()]*\))?s|\$\([^()]*\)|U&(?=Q))+)"
+)
 # `SELECT ... INTO backup FROM orders` creates a table. A temporary table
 # (`INTO TEMP t`, `INTO #t`) and variables (`INTO @x`, `INTO a, b`) don't count.
+# Between the name and FROM, Access allows `IN 'file'` and SQL Server `ON filegroup`.
+# `sql_code` turns INTO"x"FROM"y" into INTOQ  FROMQ.
 _SELECT_INTO_RE = re.compile(
-    r"\bINTO\s+(?!TEMP\b|TEMPORARY\b)(?:UNLOGGED\s+)?(?:TABLE\s+)?"
-    r"(?P<target>(?:OUTFILE|DUMPFILE)\b|(?:[A-Za-z_\[{][\w.\[\]{}]*)\s+FROM\b)",
+    r"\bINTO(?:\s+|(?=\[|Q\s))(?!(?:TEMP|TEMPORARY)\s)(?:UNLOGGED\s+)?(?:TABLE(?:\s+|(?=\[|Q\s)))?"
+    # the last form is for a name that is cut off or built in pieces: [orders
+    rf"(?P<target>(?:OUTFILE|DUMPFILE)\b"
+    rf"|(?:{_SQL_PART}(?:\s*\.[\s.]*{_SQL_PART}){{0,8}}|(?<=\s)[A-Za-z_\[{{][\w.\[\]{{}}]*)"
+    r"(?:\s*\bIN\b(?:\s*Q)?(?:\s*\[[^\[\]]*\])?"
+    rf"|\s*\bON(?:\s+|(?=\[))(?:\[[^\[\]]*\]|{_SQL_PART}))?\s*\bFROMQ?\b)",
     re.IGNORECASE,
 )
+_SQL_NAME_PART_RE = re.compile(
+    r"""\[((?:[^\]]|\]\])+)\]|"((?:[^"]|"")+)"|`((?:[^`]|``)+)`|([^\s.\[\]"`]+)"""
+)
+_SQL_DOTS_RE = re.compile(r"\s*(\.[\s.]*)?")
+# Anything else in a name, such as a connection string, stays out of the report.
+_SQL_PLAIN_NAME_RE = re.compile(r"[\w $#@&'().\]\x80-\U0010ffff-]+")
 # A routine's body isn't run by the statement that creates it.
 _SQL_ROUTINE_RE = re.compile(
     r"\s*(?:CREATE|ALTER)\b[^;(]*?\b(?:TRIGGER|PROCEDURE|PROC|FUNCTION)\b", re.IGNORECASE
@@ -61,8 +80,12 @@ _TSQL_NEXT_RE = re.compile(
 )
 
 
-def sql_code(sql: str) -> str:
-    """Remove SQL comments and quoted content while keeping token boundaries."""
+def sql_code(sql: str, bracket_names: bool = False) -> str:
+    """Remove SQL comments and quoted content while keeping token boundaries.
+
+    In SQL Server and Access, brackets quote a name: [Bob's orders; old]. In
+    PostgreSQL they hold an array: ARRAY[']']. The text doesn't say which it is, so
+    a caller has to read it both ways. bracket_names picks the first one."""
     clean = list(sql)
     i = 0
     size = len(sql)
@@ -118,6 +141,13 @@ def sql_code(sql: str) -> str:
                 i += 1
             clean[start:i] = "Q" + " " * (i - start - 1)
             continue
+        if bracket_names and sql[i] == "[":
+            name = _SQL_BRACKETED_RE.match(sql, i)
+            if name:
+                clean[i + 1:name.end() - 1] = re.sub(r"[^\w#{}]", "_", name.group(1))
+                i = name.end()
+                continue
+            bracket_names = False  # no `]` in the rest
         if sql[i] == "$":
             delimiter = re.match(r"\$[A-Za-z_0-9]*\$", sql[i:])
             if delimiter:
@@ -229,26 +259,47 @@ def sql_select_into(code: str) -> int:
     return match.start("target") if match else -1
 
 
-def _select_kind(statement: str, verb: str) -> tuple[str, str]:
+def _sql_name(sql: str, code: str, position: int) -> str:
+    """The name at position without its quotes, or as much as is safe to show.
+    code is the `sql_code` of sql, where comments are blank."""
+    parts, start, dots = [], position, "."
+    while dots:
+        position += 2 * code.startswith(("U&Q", "u&Q"), position)  # PostgreSQL: U&"orders"
+        quoted = position < len(sql) and sql[position] in '["`'
+        part = _SQL_NAME_PART_RE.match(sql if quoted else code, position)
+        text = next(filter(None, part.groups())).replace("]]", "]") if part else ""
+        if part and not quoted:
+            text = re.split('["`]', sql[position:part.end()])[0]
+        if not part or not _SQL_PLAIN_NAME_RE.fullmatch(text) or not text.isprintable():
+            m = _SQL_NAME_RE.match(sql, start)
+            return m.group(1) if m else ""
+        gap = _SQL_DOTS_RE.match(code, part.end())
+        dots = "".join((gap.group(1) or "").split())
+        parts += [text, dots]
+        position = gap.end()
+    return "".join(parts)
+
+
+def _select_kind(statement: str, verb: str, bracket_names: bool) -> tuple[str, str]:
     """(verb, op) of a query, which writes when it is a SELECT ... INTO."""
-    if sql_select_into(sql_code(statement)) >= 0:
+    if sql_select_into(sql_code(statement, bracket_names)) >= 0:
         return "SELECT INTO", "write"
     return verb, "read"
 
 
-def _sql_statement_effect(stripped: str) -> tuple[str, str, str] | None:
+def _sql_statement_effect(stripped: str, bracket_names: bool) -> tuple[str, str, str] | None:
     """`sql_effect` for one statement with no surrounding whitespace."""
     if not stripped:
         return None
     verb = stripped.split(None, 1)[0].upper()
     if verb == "WITH":
         # The CTEs or the statement after them can write.
-        main_verb, end = sql_statement_verb(sql_code(stripped))
+        main_verb, end = sql_statement_verb(sql_code(stripped, bracket_names))
         if main_verb in SQL_WRITE_VERBS:
             m = _SQL_TABLE_RE.search(stripped, end - len(main_verb))
             return "write", (m.group(1) if m else main_verb), main_verb
         if main_verb in {"SELECT", "VALUES", "TABLE"}:
-            verb, op = _select_kind(stripped, verb)
+            verb, op = _select_kind(stripped, verb, bracket_names)
         elif _CTE_RE.search(stripped):
             op = "unknown"
         else:
@@ -256,19 +307,19 @@ def _sql_statement_effect(stripped: str) -> tuple[str, str, str] | None:
     elif verb in SQL_WRITE_VERBS:
         op = "write"
     elif verb == "SELECT":
-        verb, op = _select_kind(stripped, verb)
+        verb, op = _select_kind(stripped, verb, bracket_names)
     elif verb in SQL_READ_VERBS:
-        explain = _EXPLAIN_RE.match(sql_code(stripped)) if verb == "EXPLAIN" else None
+        explain = _EXPLAIN_RE.match(sql_code(stripped, bracket_names)) if verb == "EXPLAIN" else None
         if explain and _EXPLAIN_ANALYZE_RE.search(explain.group(0)):
-            explained = _sql_statement_effect(stripped[explain.end():].strip())
+            explained = _sql_statement_effect(stripped[explain.end():].strip(), bracket_names)
             if explained and explained[0] != "read":
                 return explained
         op = "read"
     else:
         return None
     if verb == "SELECT INTO":
-        m = _SQL_NAME_RE.match(stripped, sql_select_into(sql_code(stripped)))
-        return op, (m.group(1) if m else verb), verb
+        code = sql_code(stripped, bracket_names)
+        return op, _sql_name(stripped, code, sql_select_into(code)) or verb, verb
     m = _SQL_TABLE_RE.search(stripped)
     return op, (m.group(1) if m else verb), verb
 
@@ -316,20 +367,31 @@ def sql_effect(sql: str) -> tuple[str, str, str] | None:
     When the first statement isn't recognised (`BEGIN`, `SET ...`), a write after
     it is still reported, also when T-SQL leaves out the `;` between them. A read is
     not, as the first statement could do anything."""
+    effect = _sql_effect(sql, bracket_names=False)
+    if "[" not in sql:
+        return effect
+    named = _sql_effect(sql, bracket_names=True)
+    if effect is None or (named and _sql_danger(named) > _sql_danger(effect)):
+        return named
+    return effect
+
+
+def _sql_effect(sql: str, bracket_names: bool) -> tuple[str, str, str] | None:
+    """`sql_effect` for one of the two ways to read brackets, see `sql_code`."""
     stripped = sql.strip()
-    code = sql_code(stripped)
+    code = sql_code(stripped, bracket_names)
     lead = len(code) - len(code.lstrip())
     stripped = stripped[lead:]
     code = code[lead:]
     if ";" not in code or _SQL_ROUTINE_RE.match(code):
-        first = _sql_statement_effect(stripped)
+        first = _sql_statement_effect(stripped, bracket_names)
         if first:
             return first
     else:
-        first = _sql_statement_effect(stripped[:code.index(";")].strip())
+        first = _sql_statement_effect(stripped[:code.index(";")].strip(), bracket_names)
     worst = first
     for statement, statement_code in _sql_statements(stripped, code):
-        effect = _sql_statement_effect(statement)
+        effect = _sql_statement_effect(statement, bracket_names)
         if effect is None:
             continue
         if first is None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import textwrap
+import time
 
 import pytest
 
@@ -108,6 +109,124 @@ def test_explain_is_a_write_only_when_it_runs_one(sql, expected):
 ])
 def test_select_into_a_table_or_file_is_a_write(sql, expected):
     assert sql_effect(sql) == expected
+
+
+TABLE_NAMES = [
+    # as written, as reported
+    ("[Order Archive]", "Order Archive"),
+    ("dbo.[Order Archive]", "dbo.Order Archive"),
+    ("[dbo].[Order Archive]", "dbo.Order Archive"),
+    ("[dbo] . [Order Archive]", "dbo.Order Archive"),
+    ("[srv].[shop]..[Order Archive]", "srv.shop..Order Archive"),
+    ("[dbo].backup", "dbo.backup"),
+    ("shop..backup", "shop..backup"),
+    ('"Order Archive"', "Order Archive"),
+    ('"dbo"."Order Archive"', "dbo.Order Archive"),
+    ("`shop`.`Order Archive`", "shop.Order Archive"),
+    ('UNLOGGED TABLE "Order Archive"', "Order Archive"),
+    ("[Order-Archive]", "Order-Archive"),
+    ("[2024 Orders]", "2024 Orders"),
+    ("[Sheet1$]", "Sheet1$"),
+    ("[Bob's orders]", "Bob's orders"),
+    ("[Orders (old)]", "Orders (old)"),
+    ("[a(b]", "a(b"),
+    ("[a--b]", "a--b"),
+    ("Übersicht", "Übersicht"),
+    ("backup$1", "backup$1"),
+    # Access, and a SQL Server filegroup
+    ("backup IN 'C:\\b.mdb'", "backup"),
+    ("[Order Archive] IN 'C:\\b.mdb'", "Order Archive"),
+    ('[Order Archive] IN "C:\\b.mdb"', "Order Archive"),
+    ("[Order Archive] IN '' [ODBC;DSN=x;]", "Order Archive"),
+    ("[Order Archive] ON [Old data]", "Order Archive"),
+    # a name that is filled in when the program runs
+    ("[Order {year}]", "Order"),
+    ("[{name}]", "SELECT INTO"),
+    ("${name}", "SELECT INTO"),
+    ("%s", "SELECT INTO"),
+    ("[?]", "SELECT INTO"),
+    # only the start of a name that could hold a password or HTML
+    ("[Text;DATABASE=C:\\x;PWD=secret].[out.csv]", "Text"),
+    ("[<img src=x>]", "SELECT INTO"),
+    ("{{table}}", "SELECT INTO"),
+    ("data_{{year}}", "data_"),
+    ("%(table)s", "SELECT INTO"),
+    ("archive_%s", "archive_"),
+    ("archive_%(year)s", "archive_"),
+    ("बैकअप", "बैकअप"),
+    ("dbo--x\n.[Order Archive]", "dbo.Order Archive"),
+    ('U&"Order Archive"', "Order Archive"),
+    ('public.U&"Order Archive"', "public.Order Archive"),
+    ("$(db).dbo.backup", "$(db).dbo.backup"),
+    ("archive_$(year)", "archive_$(year)"),
+    ("[a]]b]", "a]b"),
+    ("[dbo].[a.b]", "dbo.a.b"),
+    ("[dbo] /* x */ . /* y */ [Order Archive]", "dbo.Order Archive"),
+    ("[Bob's\norders; old]", "Bob"),
+    ("temp$hist", "temp$hist"),
+    ("[Order Archive]ON[PRIMARY]", "Order Archive"),
+    ("[Order Archive] ON [#old]", "Order Archive"),
+]
+
+
+@pytest.mark.parametrize("statement", [
+    "SELECT * INTO {} FROM orders",
+    "select id, total\n into {}\n from [Order Details] where id = 1;",
+    "SELECT [a;b] INTO {} FROM (SELECT * FROM [x y]) q",
+    "WITH s AS (SELECT id FROM orders) SELECT * INTO {} FROM s",
+    "SELECT 1; SELECT * INTO {} FROM orders",
+    "SELECT * INTO /* old */ {} -- new\nFROM orders",
+])
+@pytest.mark.parametrize("written, reported", TABLE_NAMES)
+def test_select_into_is_a_write_however_the_table_is_written(statement, written, reported):
+    assert sql_effect(statement.replace("{}", written)) == ("write", reported, "SELECT INTO")
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT * INTO [#recent] FROM orders",
+    "SELECT * INTO [#my orders] FROM orders",
+    "SELECT * INTO tempdb..#recent FROM orders",
+    "SELECT * INTO tempdb..[#recent] FROM orders",
+    'SELECT * INTO TEMP TABLE "my orders" FROM orders',
+    "SELECT id INTO :last FROM orders",
+    "SELECT tags[1], ARRAY['; DELETE FROM x'] FROM orders",
+    "SELECT [unfinished INTO FROM orders",
+])
+def test_temporary_tables_and_text_in_brackets_stay_read_only(sql):
+    assert sql_effect(sql)[0] == "read"
+
+
+@pytest.mark.parametrize("sql, expected", [
+    ("SELECT * INTO[Order Archive]FROM[Orders]", ("write", "Order Archive", "SELECT INTO")),
+    ("SELECT [it's] FROM orders; DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("SELECT note['it''s'] FROM orders; DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("SELECT tags[1] FROM orders; DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("SELECT [a\nFROM orders; DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("WITH [a;b] AS (SELECT 1) DELETE FROM orders", ("write", "orders", "DELETE")),
+    ('SELECT * INTO"backup"FROM"orders"', ("write", "backup", "SELECT INTO")),
+    ('SELECT * INTO [Order Archive] ON "PRIMARY" FROM"orders"', ("write", "Order Archive", "SELECT INTO")),
+    ('SELECT * INTO backup"x" FROM orders', ("write", "backup", "SELECT INTO")),
+    ("SELECT * INTO [backup FROM orders", ("write", "backup", "SELECT INTO")),
+    ("SELECT DISTINCT[it's] INTO backup FROM orders", ("write", "backup", "SELECT INTO")),
+    ("SELECT [Bob's\norders] INTO backup FROM orders", ("write", "backup", "SELECT INTO")),
+    # PostgreSQL arrays, where the first `]` can be inside a string
+    ("SELECT ARRAY [']']; DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("SELECT ARRAY[[']']]; DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("SELECT tags [length(']')] FROM orders; DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("SELECT ARRAY [']'] AS a INTO backup FROM orders", ("write", "backup", "SELECT INTO")),
+])
+def test_a_bracket_does_not_hide_a_write(sql, expected):
+    assert sql_effect(sql) == expected
+
+
+@pytest.mark.parametrize("part", ["[", "[a", "[a]", "INTO [a", "INTO [a].", "a.", "{", "{{", "[a\n", "a IN '", "/*x*/", "--x\n", "ü", "\xa0", ".\xa0b", "$(a)", "U&", "INTO[x].", ".INTOQ", "INTOQी"])
+def test_long_broken_sql_is_read_quickly(part):
+    start = time.monotonic()
+    sql_effect("SELECT * INTO " + part * 10_000 + " FROM orders")
+    sql_effect("SELECT * INTO backup " + part * 10_000 + " FROM orders")
+    sql_effect("SELECT * INTO backup" + part * 10_000 + " WHERE x")
+    sql_effect("SELECT * INTO backup IN '" + part * 10_000 + "' WHERE x")
+    assert time.monotonic() - start < 5
 
 
 @pytest.mark.parametrize("sql", [
@@ -267,6 +386,8 @@ def test_a_javascript_route_with_a_write_after_begin_or_set_is_not_exposed_by_de
 @pytest.mark.parametrize("sql", [
     "EXPLAIN ANALYZE DELETE FROM orders",
     "SELECT * INTO backup FROM orders",
+    "SELECT * INTO [Order Archive] FROM orders",
+    "SELECT * INTO [dbo].[Order Archive] FROM orders",
     "SELECT 1; DELETE FROM orders",
 ])
 def test_a_route_with_a_hidden_write_is_not_exposed_by_default(tmp_path, sql):
