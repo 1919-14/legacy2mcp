@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   variables. The skill moved from `skill/legacy2mcp/` to
   `plugins/legacy2mcp/skills/legacy2mcp/`; a test keeps every manifest's
   version equal to `pyproject.toml`'s.
+- **MongoDB `init` sampling** (#97): `legacy2mcp init --mongo-dsn-env VAR`
+  samples up to 100 documents per collection and writes a read-only
+  `type: mongodb` config of field names and inferred types. Sampled values are
+  never written. Fields seen with mixed types are marked `needs_review: true`,
+  and secret-looking or nested fields are left out for review.
 
 ### Fixed
 - **REST tool errors include a short, redacted excerpt of the response body**
