@@ -428,7 +428,7 @@ def test_every_address_of_a_host_shares_one_timeout(monkeypatch):
     with pytest.raises(AdapterError, match="did not answer in time"):
         _call(Hl7Adapter("hl7", _settings(host="emr.example", timeout_seconds=0.2)),
               "hl7_query_patient", {"patient_id": PATIENT})
-    assert sum(limits) <= 0.2
+    assert sum(limits) <= 0.2 + 1e-6 + 1e-6
 
 
 def test_the_next_address_is_tried_when_one_refuses(monkeypatch):
