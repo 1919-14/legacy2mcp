@@ -29,7 +29,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,analyze]"
+          pip install -e ".[dev,analyze,cassandra]"
 
       - name: Lint (ruff)
         run: ruff check .
@@ -65,7 +65,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,analyze]" playwright
+          pip install -e ".[dev,analyze,cassandra]" playwright
           python -m playwright install --with-deps chromium
 
       - name: Browser smoke test of the analyze report
