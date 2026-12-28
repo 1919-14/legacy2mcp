@@ -509,6 +509,26 @@ adapters:
 A production-shaped template lives at
 [`examples/rest/config.template.yaml`](../examples/rest/config.template.yaml).
 
+For APIs requiring a custom API-key header (for example SAP's `APIKey`
+header), set `auth` under the REST adapter's `config`:
+
+```yaml
+auth:
+  type: api_key
+  header_name: APIKey
+  key_env: SAP_API_KEY
+```
+
+Set `SAP_API_KEY` in the environment of the process running legacy2mcp.
+The value is sent verbatim in the configured header on each invocation; it
+is never stored in the YAML or exposed as a tool argument. Missing, empty,
+or invalid keys fail before the request is sent. Use printable ASCII without
+surrounding whitespace and a valid custom HTTP field name, not reserved
+authentication, media-type, routing, or framing headers. Use HTTPS for the
+backend. Redirects are not followed with `api_key` authentication because
+a custom credential header could otherwise be forwarded to another host;
+configure the final endpoint URL instead.
+
 > [!NOTE]
 > Both a non-`GET` method and an LLM-assisted classification are
 > heuristics, not a guarantee the endpoint is actually safe to call
@@ -1785,7 +1805,7 @@ Rhapsody, Cloverleaf or any other). See
 | Key | Default | Meaning |
 |---|---|---|
 | `adapters[].config.base_url` | — | base URL the configured endpoints are relative to |
-| `adapters[].config.auth` | `{type: none}` | `none`, `{type: basic, username, password_env}`, or `{type: bearer, token_env}` |
+| `adapters[].config.auth` | `{type: none}` | `none`, `{type: basic, username, password_env}`, `{type: bearer, token_env}`, or `{type: api_key, header_name, key_env}` |
 | `adapters[].config.accept` | unset | one reviewed `Accept` media type, such as `application/fhir+json` or `application/json; charset=utf-8`; optional parameters use unquoted ASCII values; empty values, CR/LF and media-type lists are rejected |
 | `adapters[].config.allow_write_operations` | `false` | expose endpoints marked `write: true` |
 | `adapters[].config.timeout_seconds` | `15` | per-call HTTP timeout |
