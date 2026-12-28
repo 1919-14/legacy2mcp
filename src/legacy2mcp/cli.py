@@ -278,7 +278,8 @@ def _analyze_ai_step(args: argparse.Namespace, analysis) -> None:
         out = Path(args.out) / "ai-payload.json"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps([{"task": r.task, "system": r.system, "user": json.loads(r.user),
-                                    "max_tokens": r.max_tokens} for r in plan.requests], indent=2) + "\n")
+                                    "max_tokens": r.max_tokens} for r in plan.requests], indent=2) + "\n",
+                       encoding="utf-8")
         print(f"  Dry run: wrote the exact payloads to {out}; nothing was sent.")
         return
     if not args.yes:

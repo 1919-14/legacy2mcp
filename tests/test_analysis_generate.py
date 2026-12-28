@@ -287,12 +287,20 @@ def _free_port() -> int:
 def live_app(tmp_path):
     src = tmp_path / "app"
     src.mkdir()
-    (src / "app.py").write_text(APP)
+    (src / "app.py").write_text(APP, encoding="utf-8")
     namespace: dict = {"__name__": "__main__", "db": type("DB", (), {"session": type("S", (), {"commit": staticmethod(lambda: None)})})}
     exec(compile(APP, "app.py", "exec"), namespace)
     port = _free_port()
     threading.Thread(target=lambda: namespace["app"].run(host="127.0.0.1", port=port, use_reloader=False), daemon=True).start()
-    time.sleep(0.8)
+    deadline = time.monotonic() + 10.0
+    while True:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                break
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
     return src, f"http://127.0.0.1:{port}"
 
 
