@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **REST tool errors include a short, redacted excerpt of the response body**
+  (capped at 200 characters, stripped of control characters, with configured auth
+  secrets redacted before truncation), while keeping response bodies out of the
+  audit log.
 - **`analyze` no longer offers a flow it didn't finish reading as read-only**: a
   flow is cut after 8 levels of functions or 150 steps, but it kept the risk
   found so far. A `GET` route that deleted rows past the limit came out
