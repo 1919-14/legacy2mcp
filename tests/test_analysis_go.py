@@ -330,7 +330,7 @@ def test_real_net_http_calls_and_sql_receiver_remain_detected():
 import "database/sql"
 import "net/http"
 var db *sql.DB
-func Handle() { db.Query("select"); db.Exec("update"); http.Get("https://example.test"); client := &http.Client{}; client.Do(nil) }
+func Handle() { db.Query("SELECT * FROM orders"); db.Exec("UPDATE orders SET active = 1"); http.Get("https://example.test"); client := &http.Client{}; client.Do(nil) }
 """)
     handle = next(function for function in result.module.functions if function.qualname == "Handle")
     assert {(effect.kind, effect.op) for effect in handle.side_effects} == {
@@ -339,6 +339,58 @@ func Handle() { db.Query("select"); db.Exec("update"); http.Get("https://example
         ("http_out", "read"),
         ("http_out", "write"),
     }
+
+
+@pytest.mark.skipif(not available(), reason="tree-sitter-go extra is not installed")
+def test_database_sql_effects_follow_literal_sql_and_context_argument_positions():
+    result = analyze("""package shop
+import "context"
+import "database/sql"
+var db *sql.DB
+func Handle(ctx context.Context, query string) {
+    db.Exec("DELETE FROM orders")
+    db.QueryRow("INSERT INTO orders (status) VALUES ('new') RETURNING id")
+    db.ExecContext(ctx, "UPDATE orders SET status = 'old'")
+    db.QueryRowContext(ctx, "SELECT id FROM orders")
+    db.Exec(query)
+}
+""")
+    handle = next(function for function in result.module.functions if function.qualname == "Handle")
+    assert [(effect.kind, effect.op, effect.detail, effect.verb) for effect in handle.side_effects] == [
+        ("db", "write", "orders", "DELETE"),
+        ("db", "write", "orders", "INSERT"),
+        ("db", "write", "orders", "UPDATE"),
+        ("db", "read", "orders", "SELECT"),
+        ("db", "unknown", "", "Exec"),
+    ]
+
+
+@pytest.mark.skipif(not available(), reason="tree-sitter-go extra is not installed")
+def test_go_delete_sql_makes_gin_flow_high_risk(tmp_path):
+    (tmp_path / "go.mod").write_text("module shop\n\ngo 1.22\n")
+    (tmp_path / "handler.go").write_text("""package shop
+import (
+    "database/sql"
+    "github.com/gin-gonic/gin"
+)
+var db *sql.DB
+func purge(c *gin.Context) {
+    db.Exec("DELETE FROM orders")
+    c.JSON(200, nil)
+}
+func routes(r *gin.Engine) { r.POST("/purge", purge) }
+""")
+    analysis = run_analysis(tmp_path)
+    entry = next(entry for entry in analysis.entry_points if entry.name == "POST /purge")
+    flow = next(flow for flow in analysis.flows if flow.entry_name == entry.name)
+    effect = next(
+        effect
+        for module in analysis.modules
+        for function in module.functions
+        for effect in function.side_effects
+    )
+    assert (effect.kind, effect.op, effect.detail, effect.verb) == ("db", "write", "orders", "DELETE")
+    assert flow.risk == "high_risk"
 
 
 @pytest.mark.skipif(not available(), reason="tree-sitter-go extra is not installed")

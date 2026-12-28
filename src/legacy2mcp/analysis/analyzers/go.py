@@ -10,6 +10,7 @@ import re
 from typing import Any
 
 from legacy2mcp.analysis.analyzers.base import FileResult
+from legacy2mcp.analysis.analyzers.common import sql_effect
 from legacy2mcp.analysis.model import Class, EntryPoint, Function, Module, Param, SideEffect
 from legacy2mcp.analysis.walk import SourceFile
 
@@ -670,14 +671,25 @@ class GoAnalyzer:
                     token in (type_name + " " + type_import + " " + receiver_import).lower()
                     for token in ("payment", "stripe", "billing", "refund", "order")
                 )
-                if (
-                    is_sql_receiver
-                    and last in {"Query", "QueryContext", "QueryRow", "QueryRowContext"}
-                ) or (is_gorm_receiver and last in {"Find", "First"}):
+                if is_sql_receiver and last in {
+                    "Query",
+                    "QueryContext",
+                    "QueryRow",
+                    "QueryRowContext",
+                    "Exec",
+                    "ExecContext",
+                }:
+                    sql_arg_index = 1 if last.endswith("Context") else 0
+                    sql = _string(arg_nodes[sql_arg_index]) if len(arg_nodes) > sql_arg_index else None
+                    parsed_sql = sql_effect(sql) if sql is not None else None
+                    if parsed_sql is None:
+                        effect = SideEffect("db", "unknown", callee, line, "", last)
+                    else:
+                        op, detail, verb = parsed_sql
+                        effect = SideEffect("db", op, callee, line, detail, verb)
+                elif is_gorm_receiver and last in {"Find", "First"}:
                     effect = SideEffect("db", "read", callee, line, "", last)
-                elif (is_sql_receiver and last in {"Exec", "ExecContext"}) or (
-                    is_gorm_receiver and last in {"Create", "Save", "Updates", "Delete"}
-                ):
+                elif is_gorm_receiver and last in {"Create", "Save", "Updates", "Delete"}:
                     effect = SideEffect("db", "write", callee, line, "", last)
                 elif payment_mutation and not payment_read and payment_evidence:
                     effect = SideEffect("payment", "write", callee, line, "payment", last)

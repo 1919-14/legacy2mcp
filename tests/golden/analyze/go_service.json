@@ -405,7 +405,7 @@
           "side_effects": [
             {
               "kind": "db",
-              "op": "write",
+              "op": "unknown",
               "call": "DB.Exec",
               "line": 7,
               "detail": "",
@@ -432,7 +432,7 @@
           "side_effects": [
             {
               "kind": "db",
-              "op": "read",
+              "op": "unknown",
               "call": "DB.Query",
               "line": 8,
               "detail": "",
@@ -469,8 +469,8 @@
               "op": "write",
               "call": "DB.Exec",
               "line": 9,
-              "detail": "",
-              "verb": "Exec"
+              "detail": "UPDATE",
+              "verb": "UPDATE"
             }
           ],
           "docstring": "",
@@ -676,6 +676,11 @@
         "label": "database"
       },
       {
+        "id": "db:UPDATE",
+        "kind": "db",
+        "label": "UPDATE"
+      },
+      {
         "id": "http:shipping.example.test",
         "kind": "http_out",
         "label": "shipping.example.test"
@@ -705,16 +710,16 @@
       {
         "function": "service.go::OrderService.List",
         "resource": "db",
-        "op": "read"
+        "op": "unknown"
       },
       {
         "function": "service.go::OrderService.Refund",
         "resource": "db",
-        "op": "write"
+        "op": "unknown"
       },
       {
         "function": "service.go::OrderService.Update",
-        "resource": "db",
+        "resource": "db:UPDATE",
         "op": "write"
       }
     ],
@@ -816,9 +821,9 @@
           "kind": "effect",
           "function": "service.go::OrderService.Refund",
           "line": 7,
-          "label": "writes database",
+          "label": "queries database",
           "effect_kind": "db",
-          "op": "write",
+          "op": "unknown",
           "resource": "db",
           "risk": "low_risk_write"
         }
@@ -830,7 +835,7 @@
       "resources": [
         {
           "resource": "db",
-          "op": "write"
+          "op": "unknown"
         },
         {
           "resource": "payment:payment",
@@ -846,7 +851,7 @@
         },
         {
           "level": "low_risk_write",
-          "text": "writes database",
+          "text": "runs SQL that couldn't be classified as read or write",
           "where": "service.go:7"
         }
       ],
@@ -960,9 +965,9 @@
           "kind": "effect",
           "function": "service.go::OrderService.Refund",
           "line": 7,
-          "label": "writes database",
+          "label": "queries database",
           "effect_kind": "db",
-          "op": "write",
+          "op": "unknown",
           "resource": "db",
           "risk": "low_risk_write"
         }
@@ -974,7 +979,7 @@
       "resources": [
         {
           "resource": "db",
-          "op": "write"
+          "op": "unknown"
         },
         {
           "resource": "payment:payment",
@@ -990,7 +995,7 @@
         },
         {
           "level": "low_risk_write",
-          "text": "writes database",
+          "text": "runs SQL that couldn't be classified as read or write",
           "where": "service.go:7"
         }
       ],
@@ -1075,10 +1080,10 @@
           "kind": "effect",
           "function": "service.go::OrderService.Update",
           "line": 9,
-          "label": "writes database",
+          "label": "writes UPDATE",
           "effect_kind": "db",
           "op": "write",
-          "resource": "db",
+          "resource": "db:UPDATE",
           "risk": "low_risk_write"
         }
       ],
@@ -1088,7 +1093,7 @@
       ],
       "resources": [
         {
-          "resource": "db",
+          "resource": "db:UPDATE",
           "op": "write"
         }
       ],
@@ -1096,7 +1101,7 @@
       "reasons": [
         {
           "level": "low_risk_write",
-          "text": "writes database",
+          "text": "writes UPDATE",
           "where": "service.go:9"
         },
         {
@@ -1193,7 +1198,7 @@
     {
       "name": "open",
       "flow_id": "post-open",
-      "description": "POST /open. Changes database.",
+      "description": "POST /open. Changes UPDATE.",
       "risk": "low_risk_write",
       "safe": false,
       "include": false,
@@ -1301,7 +1306,7 @@
         "flow_id": "post-open",
         "agent": "open-agent",
         "level": "policy",
-        "reason": "writes database"
+        "reason": "writes UPDATE"
       }
     ],
     "notes": ""
