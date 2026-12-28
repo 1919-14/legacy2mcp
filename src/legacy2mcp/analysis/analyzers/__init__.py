@@ -6,6 +6,7 @@ from legacy2mcp.analysis.analyzers import (
     cpp,
     elixir,
     fortran,
+    go,
     java,
     javascript,
     kotlin,
@@ -19,6 +20,7 @@ from legacy2mcp.analysis.analyzers.base import Analyzer, FileResult, Mount
 from legacy2mcp.analysis.analyzers.cfml import CFMLAnalyzer
 from legacy2mcp.analysis.analyzers.elixir import ElixirAnalyzer
 from legacy2mcp.analysis.analyzers.fortran import FortranAnalyzer
+from legacy2mcp.analysis.analyzers.go import GoAnalyzer
 from legacy2mcp.analysis.analyzers.java import JavaAnalyzer
 from legacy2mcp.analysis.analyzers.kotlin import KotlinAnalyzer
 from legacy2mcp.analysis.analyzers.perl import PerlAnalyzer
@@ -55,6 +57,8 @@ def default_analyzers() -> list[Analyzer]:
         analyzers.append(fortran.FortranAnalyzer())
     if php.available():
         analyzers.append(php.PhpAnalyzer())
+    if go.available():
+        analyzers.append(go.GoAnalyzer())
     return analyzers
 
 
@@ -66,6 +70,7 @@ __all__ = [
     "ElixirAnalyzer",
     "FileResult",
     "FortranAnalyzer",
+    "GoAnalyzer",
     "JavaAnalyzer",
     "KotlinAnalyzer",
     "Mount",

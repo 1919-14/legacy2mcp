@@ -33,6 +33,7 @@ class Resolver:
         # VB projects have no imports in the file header, so calls are resolved
         # through the type read off the receiver (field/parameter) instead.
         self.vbnet_by_type: dict[str, list[str]] = {}
+        self.go_by_type: dict[str, list[str]] = {}
         self.by_name: dict[str, Module] = {}
         self.functions: dict[str, tuple[Module, Function]] = {}
         self.classes: dict[str, tuple[Module, Class]] = {}
@@ -41,6 +42,8 @@ class Resolver:
                 self.by_name.setdefault(alias, m)
             for f in m.functions:
                 self.functions[f"{m.path}::{f.qualname}"] = (m, f)
+                if m.language == "go" and "." in f.qualname:
+                    self.go_by_type.setdefault(f.qualname, []).append(f"{m.path}::{f.qualname}")
                 if m.language == "plsql":
                     self.plsql_functions.setdefault(
                         f.qualname, []
@@ -289,6 +292,14 @@ class Resolver:
                     if len(matches) == 1:
                         return matches[0]
                 matches = self.vbnet_by_type.get(name.lower(), [])
+                return matches[0] if len(matches) == 1 else None
+            if caller_module is not None and caller_module.language == "go":
+                caller_directory = caller_module.path.rpartition("/")[0]
+                matches = [
+                    key
+                    for key in self.go_by_type.get(name, [])
+                    if key.partition("::")[0].rpartition("/")[0] == caller_directory
+                ]
                 return matches[0] if len(matches) == 1 else None
             # A local class used qualified by its own module path is the only other case.
             return None

@@ -86,7 +86,7 @@ dev = [
 # `legacy2mcp analyze` (whole-codebase analysis). Kept out of the core install
 # so the SOAP/DB/REST server path stays as light as it is today. Python is
 # parsed with the standard library; tree-sitter is for JS/TS, Java, Kotlin,
-# Scala, Elixir, Ruby, Perl, C++, Fortran and PHP.
+# Scala, Elixir, Ruby, Perl, C++, Fortran, PHP and Go.
 analyze = [
     "pathspec>=0.12,<2",
     "defusedxml>=0.7.1,<1",
@@ -102,6 +102,7 @@ analyze = [
     "tree-sitter-cpp>=0.23,<1",
     "tree-sitter-fortran>=0.6,<1",
     "tree-sitter-php>=0.26,<1",
+    "tree-sitter-go>=0.23,<1",
 ]
 # DB adapter drivers -- install only the one(s) you need. Core install has
 # no DB driver dependency; the adapter imports these lazily per dialect.

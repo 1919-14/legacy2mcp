@@ -145,6 +145,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   resolution through field and parameter types. Implemented as a built-in
   scanner, so no parser package is required.
 
+### Added
+- **Go static analysis:** syntax-only Tree-sitter parsing detects standard
+  `net/http` routes, Gin routes and groups, and Cobra commands without
+  executing scanned code or invoking the Go toolchain.
 
 ## [0.12.0] - 2026-12-27
 

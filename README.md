@@ -71,6 +71,7 @@
   <img alt="JavaScript" title="JavaScript" src="https://cdn.simpleicons.org/javascript" width="32">
   <img alt="TypeScript" title="TypeScript" src="https://cdn.simpleicons.org/typescript" width="32">
   <img alt="Java" title="Java" src="https://cdn.simpleicons.org/openjdk" width="32">
+  <img alt="Go" title="Go" src="https://cdn.simpleicons.org/go" width="32">
   <img alt="Kotlin" title="Kotlin" src="https://cdn.simpleicons.org/kotlin" width="32">
   <img alt="Scala" title="Scala" src="https://cdn.simpleicons.org/scala" width="32">
   <img alt="Elixir" title="Elixir" src="https://cdn.simpleicons.org/elixir" width="32">
@@ -169,6 +170,7 @@ The full walkthrough is in the [analyze guide](docs/analyze.md) and the [CLI gui
 | **Python** | Flask, FastAPI, Starlette, Django, click/typer, argparse, Celery, APScheduler |
 | **JavaScript / TypeScript** | Express, Fastify, NestJS (controllers and route guards), Next.js API routes, commander, node-cron, BullMQ, amqplib, kafkajs |
 | **Java** | Spring Boot, Java Servlets (`@WebServlet`, `web.xml`), JAX-RS |
+| **Go** | net/http, Gin (routes and groups), Cobra |
 | **Kotlin** | Spring Boot, `@Scheduled` jobs, Ktor routing |
 | **Scala** | Play `conf/routes`, Akka HTTP / Pekko directives |
 | **Elixir** | Phoenix routers, Ecto, Oban, Broadway, Quantum |

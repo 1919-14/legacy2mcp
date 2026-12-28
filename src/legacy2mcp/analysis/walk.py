@@ -34,6 +34,7 @@ LANGUAGE_BY_EXT = {
     ".ts": "typescript",
     ".tsx": "typescript",
     ".java": "java",
+    ".go": "go",
     ".kt": "kotlin",
     ".kts": "kotlin",
     ".pks": "plsql",
