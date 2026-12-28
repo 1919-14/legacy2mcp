@@ -192,6 +192,59 @@ def test_list_and_parse_edifact_documents_with_release_escape(tmp_path):
     }
 
 
+def test_edifact_escaped_delimiters_stay_in_their_element():
+    doc = parse_edi_document(
+        "UNA:+.? '"
+        "UNB+UNOA:2+BUYER1:14+SELLER1:14+261201:1200+42'"
+        "UNH+1+ORDERS:D:96A:UN'"
+        "BGM+220+PO?+42+9'"
+        "NAD+BY+4012345000001::9++Smith ?+ Sons+1 High St'"
+        "FTX+AAI+++Deliver at 10?:30'"
+        "FTX+AAI+++Back door??+EN'"
+        "COM+?+49 30 1234:TE'"
+        "UNT+7+1'"
+        "UNZ+1+42'"
+    )
+    tx = doc["transaction_sets"][0]
+    assert [(seg["tag"], seg["elements"]) for seg in tx["segments"]] == [
+        ("BGM", ["220", "PO+42", "9"]),
+        ("NAD", ["BY", ["4012345000001", "", "9"], "", "Smith + Sons", "1 High St"]),
+        ("FTX", ["AAI", "", "", "Deliver at 10:30"]),
+        ("FTX", ["AAI", "", "", "Back door?", "EN"]),
+        ("COM", [["+49 30 1234", "TE"]]),
+    ]
+    assert tx["summary"]["document_number"] == "PO+42"
+    assert tx["summary"]["parties"][0]["name"] == "Smith + Sons"
+
+
+def test_edifact_escapes_with_delimiters_from_una():
+    doc = parse_edi_document(
+        "UNA|*.\\ ~"
+        "UNB*UNOA|2*BUYER1|14*SELLER1|14*261201|1200*42~"
+        "UNH*1*ORDERS|D|96A|UN~"
+        "BGM*220*PO\\*42?*9~"
+        "FTX*AAI***A\\|B|C\\~D~"
+        "UNT*4*1~"
+        "UNZ*1*42~"
+    )
+    segments = doc["transaction_sets"][0]["segments"]
+    assert segments[0]["elements"] == ["220", "PO*42?", "9"]
+    assert segments[1]["elements"] == ["AAI", "", "", ["A|B", "C~D"]]
+
+
+def test_edifact_space_in_una_means_no_release_character():
+    doc = parse_edi_document(
+        "UNA:+.  '"
+        "UNB+UNOA:2+BUYER1:14+SELLER1:14+261201:1200+42'"
+        "UNH+1+ORDERS:D:96A:UN'"
+        "NAD+BY+4012345000001::9++Smith Ltd +1 High St?'"
+        "UNT+3+1'"
+        "UNZ+1+42'"
+    )
+    segments = doc["transaction_sets"][0]["segments"]
+    assert segments[0]["elements"][3:] == ["Smith Ltd ", "1 High St?"]
+
+
 def test_transaction_set_and_format_allowlists_enforced(tmp_path):
     inbound = _copy_fixtures(tmp_path / "inbound")
     adapter = EdiAdapter(

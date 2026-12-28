@@ -16,7 +16,7 @@ shows where everything lives.
    and `X.as_view("name")`. *File:* `analyzers/python.py`.
 3. **FastAPI `app.include_router(router, prefix="/v1")`** should prefix that
    router's routes, the way Django `include()` already does via `Mount`.
-4. **Koa / koa-router routes** (`router.get("/x", handler)`). *File:* `analyzers/javascript.py`.
+4. ~~**Koa / koa-router routes** (`router.get("/x", handler)`). *File:* `analyzers/javascript.py`.~~ Done (#326).
 5. **NestJS controllers.** `@Controller("orders")` + `@Get(":id")` decorators
    in TypeScript.
 6. ~~**Next.js server actions.** Functions in files starting with `"use server"`
@@ -27,8 +27,8 @@ shows where everything lives.
 7. ~~**More payment SDKs**: Adyen, Mollie, Paddle, Lemon Squeezy (Python and JS).
    *Files:* `_PAYMENT_LIBS` / `_PAYMENT_PACKAGES`.~~ Done (#316; Python
    `paddle` left out — the PyPI name is PaddlePaddle, not the billing SDK).
-8. **More email SDKs**: Postmark (Python), Mailgun's REST client, AWS SES via boto3
-   (`ses.send_email`).
+8. ~~**More email SDKs**: Postmark (Python), Mailgun's REST client, AWS SES via boto3
+   (`ses.send_email`).~~ Done (#329).
 9. ~~**Redis writes** (`redis.set`, `hset`, `lpush`, `publish`) as a `db` or
    `queue` side effect, with a risk rule.~~ Done (#305, Python analyzer).
 10. ~~**Elasticsearch / OpenSearch** `index`, `delete`, `search` calls as a `db`
@@ -40,8 +40,8 @@ shows where everything lives.
 
 12. **Keyboard navigation for the flow list.** `j`/`k` to move, `Enter` to expand.
     *File:* `report/assets/report.js`.
-13. **"Copy as Markdown"** button on a flow card (steps + risk reasons) for
-    pasting into tickets.
+13. ~~**"Copy as Markdown"** button on a flow card (steps + risk reasons) for
+    pasting into tickets.~~ Done (#335).
 14. **Table view for the codebase map** (an accessible alternative to the graph:
     module, lines, functions, side effects), toggled next to the graph.
 

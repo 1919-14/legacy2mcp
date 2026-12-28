@@ -10,7 +10,9 @@ rule-assigned level.
 from __future__ import annotations
 
 import re
+from urllib.parse import urlparse
 
+from legacy2mcp._url_userinfo import strip_url_userinfo
 from legacy2mcp.analysis.model import (
     INTERPOLATED_SQL_SUFFIX,
     RISK_LEVELS,
@@ -47,10 +49,11 @@ DELETE_VERBS = {
     "bulk_delete",
 }
 _AUTH_MIDDLEWARE_RE = re.compile(
-    r"(auth|login|jwt|token|permission|session|protect|guard|require_?user|verify|passport|current_user|admin"
+    r"(auth|login|jwt|token|permission|session|protect|require_?user|verify|passport|current_user|admin"
     r"|secured)",
     re.IGNORECASE,
 )
+_AUTH_GUARD_RE = re.compile(r"(auth|jwt)", re.IGNORECASE)
 # Decorators/middleware that switch authentication *off* or aren't about it:
 # @login_not_required, @permission_classes([AllowAny]), @csrf_exempt, ...
 _NOT_AUTH_MIDDLEWARE_RE = re.compile(
@@ -79,7 +82,14 @@ def is_auth_middleware(qualified: str) -> bool:
         # CFML: Application.cfc's per-request prelude runs before every page, so
         # a login check in onRequestStart/onRequest is the app-wide gate.
         return True
+    if qualified == "starlette.authentication.requires":  # @requires("authenticated")
+        return True
     name = _middleware_name(qualified)
+    guard_name = name.split("(", 1)[0]
+    if guard_name.lower().endswith("guard"):
+        return bool(_AUTH_GUARD_RE.search(guard_name)) and not _NOT_AUTH_MIDDLEWARE_RE.search(
+            guard_name
+        )
     return bool(_AUTH_MIDDLEWARE_RE.search(name)) and not _NOT_AUTH_MIDDLEWARE_RE.search(name)
 
 
@@ -143,6 +153,15 @@ def effect_notes(effect: SideEffect, resource_label: str = "") -> list[tuple[str
     return notes
 
 
+def _scheme_relative_host(detail: str) -> str:
+    """The host of a scheme-relative URL (`//host/path`), or "" if malformed."""
+    try:
+        host = urlparse(strip_url_userinfo(detail)).netloc
+    except ValueError:
+        return ""
+    return "" if "@" in host else host
+
+
 def classify_effect(effect: SideEffect, resource_label: str = "") -> tuple[str, str | None]:
     """(risk level, reason text or None for read-only) for one side effect."""
     kind, op = effect.kind, effect.op
@@ -156,8 +175,12 @@ def classify_effect(effect: SideEffect, resource_label: str = "") -> tuple[str, 
     if kind == "email":
         return HIGH, "sends email outside the system"
     if kind == "http_out":
-        if effect.detail.startswith("/"):
+        # `//host/path` is a scheme-relative external URL (RFC 3986), not a
+        # relative call to the app's own API.
+        if effect.detail.startswith("/") and not effect.detail.startswith("//"):
             return LOW, "calls the app's own API"
+        if effect.detail.startswith("//"):
+            target = _scheme_relative_host(effect.detail) or "external service"
         if op == "unknown":
             return LOW, f"outbound HTTP call with an unknown method ({effect.call})"
         return HIGH, f"sends data to an external service ({target})"

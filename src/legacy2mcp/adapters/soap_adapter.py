@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import math
 import re
 import threading
 import time
@@ -36,6 +37,7 @@ from urllib.parse import urljoin, urlparse
 import zeep
 from zeep.exceptions import Fault, TransportError
 from zeep.helpers import serialize_object
+from zeep.loader import parse_xml
 from zeep.proxy import ServiceProxy
 from zeep.transports import Transport
 from zeep.wsdl.bindings.soap import SoapBinding
@@ -43,6 +45,7 @@ from zeep.wsdl.bindings.soap import SoapBinding
 from legacy2mcp.adapters.base import AdapterError, BaseAdapter, ToolDefinition
 from legacy2mcp.config import BasicAuthConfig, OAuth2AuthConfig, SoapAdapterSettings
 from legacy2mcp.discovery.heuristics import looks_like_write as _looks_like_write
+from legacy2mcp.schema.xsd_enumerations import XsdEnumerations
 from legacy2mcp.schema.xsd_to_jsonschema import operation_input_schema, operation_output_schema
 
 logger = logging.getLogger("legacy2mcp.soap")
@@ -108,8 +111,13 @@ class OAuth2BearerAuth:
             expires_in = float(raw_expires) if raw_expires is not None else 3600.0
         except (ValueError, TypeError):
             expires_in = 3600.0
-        buffer = min(60.0, expires_in / 2.0)
-        self._expires_at = time.time() + expires_in - buffer
+        if not math.isfinite(expires_in):
+            expires_in = 3600.0
+        if expires_in <= 0:
+            self._expires_at = 0.0
+        else:
+            buffer = min(60.0, expires_in / 2.0)
+            self._expires_at = time.time() + expires_in - buffer
         self._access_token = str(token)
         return self._access_token
 
@@ -138,6 +146,7 @@ class SoapAdapter(BaseAdapter):
         self._tool_index: dict[str, tuple[str, str, str, str | None]] = {}
         # (service_name, port_name) -> ServiceProxy bound to service_address
         self._service_overrides: dict[tuple[str, str], Any] = {}
+        self._enumerations = XsdEnumerations()
 
     def _get_client(self) -> zeep.Client:
         if self._client is not None:
@@ -193,11 +202,24 @@ class SoapAdapter(BaseAdapter):
                     return response
 
                 transport.post_xml = post_xml_with_signed_response_required
+            # zeep drops enumeration values while parsing, so keep the documents
+            # it loads (the WSDL and every import) to read them from.
+            documents: list[bytes] = []
+            original_load = transport.load
+
+            def load_and_keep(url: str) -> bytes:
+                content = original_load(url)
+                documents.append(content)
+                return content
+
+            transport.load = load_and_keep
             client = zeep.Client(
                 self.settings.wsdl_url,
                 transport=transport,
                 wsse=self._build_wsse(),
             )
+            transport.load = original_load
+            enumerations = XsdEnumerations(parse_xml(doc, transport) for doc in documents)
             self._validate_password_text_service_urls(client)
             overrides = self._build_service_overrides(client)
         except Exception:
@@ -208,6 +230,7 @@ class SoapAdapter(BaseAdapter):
         self._session = session
         self._client = client
         self._service_overrides = overrides
+        self._enumerations = enumerations
         return self._client
 
     def _build_service_overrides(self, client: zeep.Client) -> dict[tuple[str, str], Any]:
@@ -710,8 +733,8 @@ class SoapAdapter(BaseAdapter):
                         continue
 
                     try:
-                        input_schema = operation_input_schema(operation)
-                        output_schema = operation_output_schema(operation)
+                        input_schema = operation_input_schema(operation, self._enumerations)
+                        output_schema = operation_output_schema(operation, self._enumerations)
                     except Exception as exc:  # pragma: no cover - defensive
                         logger.warning(
                             "Skipping SOAP operation '%s': failed to build schema (%s)",
@@ -752,6 +775,7 @@ class SoapAdapter(BaseAdapter):
                                 "wsdl_port": port_name,
                                 "service_address": self._effective_service_address(port),
                                 "single_output_field": single_output_field,
+                                "write": _looks_like_write(op_name),
                             },
                         )
                     )
@@ -806,6 +830,7 @@ class SoapAdapter(BaseAdapter):
         if self._session is not None:
             self._session.close()
         self._client = None
+        self._enumerations = XsdEnumerations()
         self._session = None
         self._oauth_auth = None
         self._service_overrides = {}

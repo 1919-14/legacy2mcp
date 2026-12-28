@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import textwrap
 from pathlib import Path
 
@@ -7,6 +8,7 @@ import pytest
 
 from legacy2mcp.analysis.analyzers.python import PythonAnalyzer, module_name_for
 from legacy2mcp.analysis.walk import SourceFile
+from legacy2mcp.cli import main
 
 
 def _analyze(rel: str, code: str):
@@ -65,6 +67,79 @@ def test_side_effect_classification():
     ]
 
 
+@pytest.mark.parametrize("body", [
+    "cur = conn.cursor(); cur.execute(SQL)",
+    "c = conn.cursor(); c.execute(SQL)",
+    "c: Cursor = conn.cursor(); c.execute(SQL)",
+    "c = await conn.cursor(); await c.execute(SQL)",
+    "a = b = conn.cursor(); b.execute(SQL)",
+    "(c := conn.cursor()).close(); c.execute(SQL)",
+    "self.c = conn.cursor(); self.c.execute(SQL)",
+    "c = conn.cursor(); c.executemany(SQL, rows)",
+    "c = conn.cursor(); c.executescript(SQL)",
+    "with conn.cursor() as c: c.execute(SQL)",
+    "async with conn.cursor() as c: await c.execute(SQL)",
+    "with closing(conn.cursor()) as c: c.execute(SQL)",
+    "cnx = sqlite3.connect('shop.db'); cnx.execute(SQL)",
+    "cnx = pg_connect(DSN); cnx.execute(SQL)",
+    "with engine.connect() as c: c.execute(SQL)",
+])
+def test_sql_on_a_cursor_or_connection_under_any_name(body):
+    result = _analyze("svc.py", f"""
+        import sqlite3
+        from contextlib import closing
+        from psycopg import connect as pg_connect
+
+        async def f(self, conn, engine, rows):
+            {body.replace("SQL", '"DELETE FROM orders"')}
+    """)
+    (effect,) = result.module.functions[0].side_effects
+    assert (effect.kind, effect.op, effect.detail, effect.verb) == ("db", "write", "orders", "DELETE")
+
+
+@pytest.mark.parametrize("receiver", ["cur", "curs", "con", "self.cur", "self._cur", "pg_cur", "cur2"])
+def test_a_cursor_passed_in_is_recognised_by_its_usual_names(receiver):
+    result = _analyze("svc.py", f"""
+        def f(self, cur, curs, con, pg_cur, cur2, sql):
+            {receiver}.execute("DELETE FROM orders")
+            {receiver}.execute("SELECT * FROM orders")
+            {receiver}.execute(sql)
+    """)
+    assert _effects(result, "f") == [("db", "write"), ("db", "read"), ("db", "unknown")]
+
+
+@pytest.mark.parametrize("receiver", ["command", "current_task", "icon", "self.concurrent", "recur", "curl"])
+def test_execute_on_something_else_is_not_a_database_call(receiver):
+    result = _analyze("svc.py", f"""
+        def f(self, command, current_task, icon, recur, curl):
+            {receiver}.execute("DELETE FROM orders")
+    """)
+    assert _effects(result, "f") == []
+
+
+def test_a_route_that_deletes_through_cur_is_high_risk_and_not_exposed_by_default(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text(textwrap.dedent("""
+        import psycopg
+        from flask import Flask
+
+        app = Flask(__name__)
+
+        @app.get("/purge")
+        def purge():
+            with psycopg.connect("dbname=shop") as conn:
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM orders")
+    """), encoding="utf-8")
+    out = tmp_path / "out"
+    assert main(["analyze", str(repo), "--no-ai", "--out", str(out)]) in (None, 0)
+
+    analysis = json.loads((out / "analysis.json").read_text(encoding="utf-8"))
+    assert [f["risk"] for f in analysis["flows"]] == ["high_risk"]
+    assert [t["include"] for t in analysis["tools"]] == [False]
+
+
 def test_chained_call_counts_once():
     result = _analyze("q.py", """
         def f():
@@ -106,6 +181,36 @@ def test_fastapi_router_prefix_and_depends_skipped():
     assert (ep.name, ep.framework) == ("POST /v1/things", "fastapi")
     assert [p.name for p in result.module.functions[0].params] == ["body"]
     assert result.module.functions[0].is_async
+
+
+def test_fastapi_annotated_params():
+    result = _analyze("r.py", """
+        from typing import Annotated
+        import fastapi
+        from fastapi import Depends, FastAPI, Header, Path, Query, Security
+        app = FastAPI()
+
+        @app.get("/orders/{order_id}")
+        def read(
+            order_id: Annotated[int, Path(ge=1)],
+            db: Annotated[Session, Depends(get_db)],
+            session: Annotated[Session, fastapi.Depends(get_db)],
+            user: Annotated[User, Security(get_user, scopes=["orders"])],
+            status: Annotated[str, Query(min_length=3)],
+            x_token: Annotated[str, Header()],
+            tag: Annotated[str | None, "free text"] = None,
+            limit: Annotated[int, Query(le=100)] = 20,
+            admin=Security(get_user, scopes=["admin"]),
+        ):
+            ...
+    """)
+    assert [(p.name, p.type, p.required, p.location) for p in result.entry_points[0].params] == [
+        ("order_id", "int", True, "path"),
+        ("status", "str", True, "query"),
+        ("x_token", "str", True, "header"),
+        ("tag", "str | None", False, None),
+        ("limit", "int", False, "query"),
+    ]
 
 
 def test_cli_task_and_job_entry_points():
@@ -2062,6 +2167,81 @@ def test_untracked_set_call_is_not_a_redis_write():
     assert func.side_effects == []
 
 
+def test_ses_sends_are_side_effects():
+    result = _analyze("app.py", """
+        import boto3
+
+        ses = boto3.client("ses")
+
+        def notify():
+            ses.send_email(Source="a@example.com")
+            ses.send_raw_email(RawMessage={})
+            ses.send_templated_email(Template="t")
+            ses.send_bulk_templated_email(Template="t")
+            boto3.client("sesv2").send_bulk_email(DefaultContent={})
+            ses.send_custom_verification_email(EmailAddress="a@example.com")
+            ses.get_send_quota()
+    """)
+    assert _effects(result, "notify") == [("email", "write")] * 6
+
+
+def test_postmark_sends_are_side_effects():
+    result = _analyze("app.py", """
+        import postmark
+        from postmarker.core import PostmarkClient
+
+        pm = PostmarkClient(server_token="t")
+
+        def notify():
+            pm.emails.send(To="a@example.com")
+            pm.emails.send_batch({})
+            pm.emails.send_with_template(TemplateId=1)
+            pm.emails.send_template_batch({})
+            pm.bounces.all()
+
+        async def notify_async():
+            async with postmark.ServerClient("t") as client:
+                await client.outbound.send({})
+                await client.outbound.send_batch([])
+                await client.outbound.list()
+    """)
+    assert _effects(result, "notify") == [("email", "write")] * 4
+    assert _effects(result, "notify_async") == [("email", "write")] * 2
+
+
+def test_mailgun_sends_are_side_effects():
+    result = _analyze("app.py", """
+        import mailgun
+        from mailgun.client import Client
+
+        client = Client(auth=("api", "key"))
+
+        def notify():
+            client.messages.create(data={}, domain="example.com")
+            mailgun.Client(auth=("api", "key")).messages.create(data={})
+            client.domains.get()
+
+        def notify_with():
+            with mailgun.Client(auth=("api", "key")) as mg:
+                mg.messages.create(data={}, domain="example.com")
+    """)
+    assert _effects(result, "notify") == [("email", "write")] * 2
+    assert _effects(result, "notify_with") == [("email", "write")]
+
+
+def test_messages_create_of_another_sdk_is_not_an_email():
+    result = _analyze("app.py", """
+        from anthropic import Anthropic
+
+        client = Anthropic()
+
+        def ask(other):
+            client.messages.create(model="m", messages=[])
+            other.messages.create(to="+100")
+    """)
+    assert _effects(result, "ask") == []
+
+
 def test_elasticsearch_operations_are_side_effects():
     result = _analyze("app.py", """
         from elasticsearch import Elasticsearch
@@ -2149,3 +2329,112 @@ def test_route_keyword_path_literal_only():
     """)
     names = sorted(e.name for e in result.entry_points)
     assert names == ["GET /items", "POST /orders"]
+
+
+def test_starlette_routes():
+    result = _analyze("shop/app.py", """
+        from starlette.applications import Starlette
+        from starlette.endpoints import HTTPEndpoint
+        from starlette.routing import Mount, Route, WebSocketRoute
+        from shop import views
+
+        METHODS = ["DELETE"]
+
+        async def home(request): ...
+        async def save(request): ...
+        async def late(request): ...
+        async def feed(websocket): ...
+
+        class Order(HTTPEndpoint):
+            async def get(self, request): ...
+
+        app = Starlette(debug=True, routes=[
+            Route("/", home),
+            Route("/save", endpoint=save, methods=["post", "PUT"]),
+            Route("/save-set", save, methods={"PATCH"}),
+            Route("/clear", save, methods=METHODS),
+            Route("/orders/{order_id:int}", Order),
+            Route("/report", views.report),
+            Route("/invoices", views.Invoices),
+            Mount("/admin", routes=[Mount("/v1", routes=[Route("/users/{name}", home)])]),
+            Mount("/", routes=[Route("/root", home)]),
+            WebSocketRoute("/feed", feed),
+            Route(PATH, home),
+            Route("/inline", lambda request: None),
+        ])
+        app.add_route("/late", late, methods=["POST"])
+        app.add_route("/later", late, ["PUT"])
+    """)
+    assert [(e.name, e.handler) for e in result.entry_points] == [
+        ("GET /", "shop/app.py::home"),
+        ("POST /save", "shop/app.py::save"),
+        ("PUT /save", "shop/app.py::save"),
+        ("PATCH /save-set", "shop/app.py::save"),
+        ("ANY /clear", "shop/app.py::save"),  # unreadable methods are never taken for GET
+        ("ANY /orders/{order_id}", "shop/app.py::Order"),
+        ("GET /report", "shop.views.report"),
+        ("ANY /invoices", "shop.views.Invoices"),
+        ("GET /admin/v1/users/{name}", "shop/app.py::home"),
+        ("GET /root", "shop/app.py::home"),
+        ("POST /late", "shop/app.py::late"),
+        ("PUT /later", "shop/app.py::late"),
+    ]
+    assert {e.framework for e in result.entry_points} == {"starlette"}
+    assert result.frameworks == {"starlette"}
+
+
+def test_starlette_route_to_a_method():
+    result = _analyze("site.py", """
+        from starlette.applications import Starlette
+        from starlette.routing import Route
+
+        class Site:
+            def app(self):
+                return Starlette(routes=[Route("/{path:path}", self.serve)])
+
+            async def serve(self, request): ...
+    """)
+    assert [(e.name, e.handler) for e in result.entry_points] == [("GET /{path}", "site.py::Site.serve")]
+
+
+def test_starlette_long_concatenations_are_read():
+    result = _analyze("app.py", f"""
+        from fastapi import FastAPI
+        from starlette.routing import Route
+
+        def home(request): ...
+
+        TEXT = {" + ".join(['"a"'] * 1200)}
+        routes = {" + ".join(["[]"] * 1200)} + [Route("/", home)]
+        app = FastAPI(routes=routes)
+    """)
+    assert [e.name for e in result.entry_points] == ["GET /"]
+
+
+def test_starlette_import_without_routes_is_not_a_starlette_app():
+    result = _analyze("app.py", """
+        from fastapi import FastAPI
+        from starlette.middleware.cors import CORSMiddleware
+        from starlette.staticfiles import StaticFiles
+
+        app = FastAPI()
+        app.add_middleware(CORSMiddleware)
+        app.mount("/static", StaticFiles(directory="static"))
+
+        @app.get("/health")
+        def health(): ...
+    """)
+    assert [(e.name, e.framework) for e in result.entry_points] == [("GET /health", "fastapi")]
+    assert result.frameworks == {"fastapi"}
+
+
+def test_route_call_from_another_library_is_not_starlette():
+    result = _analyze("app.py", """
+        from starlette.responses import Response
+        from werkzeug.routing import Route
+
+        def home(request): ...
+
+        routes = [Route("/", home)]
+    """)
+    assert result.entry_points == []

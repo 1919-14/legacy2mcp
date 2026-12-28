@@ -28,17 +28,21 @@ from legacy2mcp.adapters.cassandra_adapter import CassandraAdapter
 from legacy2mcp.adapters.db_adapter import DbAdapter
 from legacy2mcp.adapters.edi_adapter import EdiAdapter
 from legacy2mcp.adapters.elasticsearch_adapter import ElasticsearchAdapter
+from legacy2mcp.adapters.file_drop_adapter import FileDropAdapter
 from legacy2mcp.adapters.graphql_adapter import GraphQLAdapter
 from legacy2mcp.adapters.grpc_adapter import GrpcAdapter
 from legacy2mcp.adapters.hl7_adapter import Hl7Adapter
+from legacy2mcp.adapters.iso8583_adapter import Iso8583Adapter
 from legacy2mcp.adapters.jms_adapter import JmsAdapter
 from legacy2mcp.adapters.mongodb_adapter import MongoAdapter
 from legacy2mcp.adapters.mqtt_adapter import MqttAdapter
+from legacy2mcp.adapters.opcua_adapter import OpcUaAdapter
 from legacy2mcp.adapters.queue_adapter import QueueAdapter
 from legacy2mcp.adapters.redis_adapter import RedisAdapter
 from legacy2mcp.adapters.rest_adapter import RestAdapter
 from legacy2mcp.adapters.sap_rfc_adapter import SapRfcAdapter
 from legacy2mcp.adapters.soap_adapter import SoapAdapter
+from legacy2mcp.adapters.swift_mt_adapter import SwiftMtAdapter
 from legacy2mcp.capabilities import (
     META_TOOL_NAME,
     build_describe_capabilities_entry,
@@ -77,6 +81,8 @@ def build_adapter(adapter_config: AdapterConfig) -> BaseAdapter:
         return CassandraAdapter(adapter_config.id, adapter_config.cassandra_settings())
     if adapter_config.type == "edi":
         return EdiAdapter(adapter_config.id, adapter_config.edi_settings())
+    if adapter_config.type == "swift_mt":
+        return SwiftMtAdapter(adapter_config.id, adapter_config.swift_mt_settings())
     if adapter_config.type == "mongodb":
         return MongoAdapter(adapter_config.id, adapter_config.mongodb_settings())
     if adapter_config.type == "mqtt":
@@ -85,6 +91,12 @@ def build_adapter(adapter_config: AdapterConfig) -> BaseAdapter:
         return Hl7Adapter(adapter_config.id, adapter_config.hl7_settings())
     if adapter_config.type == "grpc":
         return GrpcAdapter(adapter_config.id, adapter_config.grpc_settings())
+    if adapter_config.type == "opcua":
+        return OpcUaAdapter(adapter_config.id, adapter_config.opcua_settings())
+    if adapter_config.type == "iso8583":
+        return Iso8583Adapter(adapter_config.id, adapter_config.iso8583_settings())
+    if adapter_config.type == "file_drop":
+        return FileDropAdapter(adapter_config.id, adapter_config.file_drop_settings())
     raise ValueError(f"Unknown adapter type: '{adapter_config.type}'")
 
 

@@ -6,6 +6,8 @@ import textwrap
 import time
 from pathlib import Path
 
+import pytest
+
 from legacy2mcp.analysis.model import Param
 from legacy2mcp.analysis.pipeline import run_analysis
 from legacy2mcp.analysis.tools.propose import (
@@ -79,6 +81,30 @@ def test_server_action_tool_proposals_keep_the_action_identity(tmp_path):
         assert any("server action has no URL" in note for note in tool.notes), tool.notes
 
 
+@pytest.mark.parametrize(("annotation", "expected"), [
+    ("UUID", "string"), ("uuid.UUID", "string"),
+    *[(name, "string") for version in range(1, 9)
+      for name in (f"UUID{version}", f"pydantic.UUID{version}", f"pydantic.types.UUID{version}")],
+    ("Optional[UUID4]", "string"),
+    *[(name, "integer") for name in ("Long", "long", "short", "bigint", "BigInteger")],
+    ("double", "number"), ("BigDecimal", "number"),
+])
+def test_scalar_annotation_types(annotation, expected):
+    assert json_type(annotation) == {"type": expected}
+
+
+@pytest.mark.parametrize("annotation", [
+    "UUID4 | str", "Optional[ItemKind]", "Annotated[UUID4, Path()]", "ItemKind", "list[str]",
+])
+@pytest.mark.parametrize("location", ["path", None])
+def test_path_schema_uses_text_for_unrecognised_annotations(annotation, location):
+    schema = input_schema([Param("id", annotation, True, location)], "/items/{id}")
+    assert schema["properties"]["id"] == {
+        "type": "string", "description": f"{annotation}; URL path parameter",
+    }
+    assert schema["required"] == ["id"]
+
+
 def test_json_types_and_schema():
     assert json_type("int") == {"type": "integer"}
     assert json_type("int | None") == {"type": "integer"}
@@ -119,7 +145,7 @@ def test_non_http_flows_get_no_tools_and_any_method_is_not_exposable(tmp_path):
 
 
 def test_placeholder_marker_strip_matches_the_regex():
-    # F4: the linear strip removes exactly what `<[^>]*>` removes -- every
+    # The linear strip removes exactly what `<[^>]*>` removes -- every
     # string of length 0-5 over a 9-character alphabet (66,430 strings) and
     # 2,000 pseudo-random longer ones agree -- and a long `<` run without
     # `>` (which made the regex x4-per-doubling quadratic) is linear and

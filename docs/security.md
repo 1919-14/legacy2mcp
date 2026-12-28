@@ -353,6 +353,124 @@ paho-mqtt. The model never supplies a topic: each topic in config gets fixed
 What it does *not* do yet: MQTT 5 properties, QoS 2, persistent sessions,
 and WebSocket transport.
 
+## OPC UA adapter
+
+The `opcua` adapter reads allowlisted variables from an OPC UA server through
+asyncua. The model never supplies a node id: each node in config gets one
+fixed `read_<name>` tool.
+
+1. **Allowlisted nodes only.** A node id cannot come from a tool argument,
+   and tool inputs are empty objects with `additionalProperties: false`.
+   Node ids are checked for the standard text form when the config loads.
+   Unknown config keys are an error, so a typo can't silently change what is
+   exposed.
+2. **Read-only, with no switch to flip.** The adapter only reads the Value
+   attribute. There is no write, method-call, browse or subscription path,
+   and `allow_write_operations` is rejected as an unknown key rather than
+   ignored.
+3. **Reads hold nothing open.** Each call opens a session, reads one node
+   and closes it, all within `timeout_seconds` (at most 60). A connection
+   that fails halfway is closed too. Reading does not change anything on
+   the server.
+4. **Credentials stay in the environment.** The endpoint URL, including any
+   username and password, is read from the variable named by `url_env` at
+   call time. The credentials go to the session, not into the URL asyncua
+   sees, so they don't end up in its logs. Certificate and key paths come
+   from their own variables. Error messages name the variable and host,
+   never the URL or password. asyncua is imported lazily and only installed
+   with the `opcua` extra.
+5. **No credentials over an unsecured channel.** With `security_policy:
+   None`, listing the tools logs a warning that reads are neither signed nor
+   encrypted, and a username and password in the URL are refused at call
+   time, because they would cross the network in the clear. Setting
+   `allow_insecure_credentials: true` lifts the refusal, for a lab or an
+   isolated network only. Without `server_cert_env` the server's certificate
+   is not pinned, so for production set it to the certificate you expect.
+
+What it does *not* do yet: writes, method calls, browsing, subscriptions,
+reading several nodes in one tool, and certificate-based user identity.
+
+## SWIFT MT adapter
+
+The `swift_mt` adapter reads MT103 payments and MT940 statements from files in
+allowlisted folders. It has no network code: it can't reach SWIFT, a bank or
+anything else.
+
+1. **Files are only read.** There is no tool that writes, moves or sends, and
+   `allow_write_operations: true` is a config error.
+2. **No path from the model.** Tools take a configured folder name and a file
+   name. The file name is only compared with the folder's own listing, so `..`,
+   absolute paths and Windows stream names match nothing. Subfolders are not
+   read, and a link is skipped when it leads out of the folder or to a file
+   without an allowed extension.
+3. **Refuse, don't guess.** An unknown block layout, a missing, repeated or
+   misplaced field, or a value that isn't in the standard's format is an error
+   for that message. `list_messages` shows such a message with its error, so it
+   is not overlooked. A statement that reads fine but doesn't add up is returned
+   with `balance_check.ok: false`.
+4. **Account numbers are masked** to their last four characters by default, in
+   both tools. That covers the account fields, IBANs anywhere in text, IBANs and
+   numbers of eight digits or more in file names (dates stay), and every repeat of a message's own accounts in references and
+   free text, also when it is spaced, wrapped, or only the account part of the
+   IBAN. Passport numbers, birth dates and similar identifiers in `:50F:` and
+   `:59F:` are masked completely.
+5. **No message content in errors or the audit log.** Errors name the field and
+   the reason. The audit log has the folder, file name and position, and a file
+   name holding an unmasked account is refused before it is logged. With
+   `mask_accounts: false` file names are not logged.
+
+Not masked: names, addresses, amounts, references, and an account number that is
+neither an IBAN nor in one of the message's account fields, because nothing
+tells it apart from an invoice number. The text in a message comes from whoever
+sent the payment, so treat it as untrusted input to the model.
+
+## File drop adapter (SFTP and FTP)
+
+The `file_drop` adapter lists and reads CSV and fixed-width files in allowlisted
+folders on an SFTP, FTPS or FTP server, and can deliver new ones when that is
+switched on.
+
+1. **No path from the model.** Tools take a file name for one configured folder.
+   A name with a slash, backslash or control character, a hidden file, and a name
+   outside the drop's `patterns` are refused before anything is sent. It must
+   then match a regular file in the folder's own listing exactly. What the server
+   reports as a link is not listed, read or replaced. Some FTP servers report a
+   link as the file it leads to, and a file can be swapped for a link between the
+   check and the read, so also limit on the server what the login can reach.
+2. **The SFTP server's key is always checked.** `known_hosts_env` or
+   `host_key_env` is required. Only the key types listed there are asked for. An
+   unknown or changed key ends the call before the login is sent, and there is no
+   switch to skip the check. A known_hosts file with `@revoked` or
+   `@cert-authority` lines is refused, because paramiko ignores them. The SSH
+   agent and keys in `~/.ssh` are never tried.
+3. **FTPS checks the certificate and encrypts data too.** If the server doesn't
+   offer TLS, the call ends before the login; it never falls back to plain FTP.
+4. **Plain FTP is unencrypted.** Listing its tools logs a warning, and a username
+   or password in the URL is refused at call time unless
+   `allow_insecure_credentials: true`, for a lab or an isolated network only.
+5. **Limits.** A read stops at `max_file_bytes` whatever size the server reports,
+   and `timeout_seconds` covers the whole call.
+6. **Writes need two switches,** `allow_write_operations: true` and `write: true`
+   on the drop. A put only creates files: it checks that the name is free,
+   ignoring case, uploads under a hidden temporary name and renames. On SFTP the
+   rename itself fails if the name was taken meanwhile. FTP has no such rename,
+   so the adapter looks again just before it, which leaves a short gap in which
+   another client's file could be replaced. If the connection drops during the
+   rename, the error says that the file may have been delivered. A connection
+   lost or a timeout earlier can leave the temporary `.<random>.part` file
+   behind.
+7. **Secrets stay in the environment.** The URL, keys and passphrase come from
+   variables named in config. Errors name the variable or `host:port`, never the
+   URL or password. For a put, the audit log has the file name and not the rows.
+
+What a file says comes from whoever dropped it, so treat it as untrusted input to
+the model. Values are not masked, and a put writes them as they are: a CSV value
+that starts with `=` is a formula to a spreadsheet.
+
+What it does *not* do yet: delete, move or archive files, read subfolders,
+compressed or encrypted files, implicit FTPS, FTPS client certificates, and SFTP
+logins with a second factor.
+
 ## Redis adapter
 
 The `redis` adapter turns an allowlisted set of Redis keys into MCP tools. The
@@ -446,6 +564,35 @@ what comes back. Everything it handles is protected health information (PHI).
    receiver may read as ASCII: give a parameter a `pattern` such as
    `[A-Za-z0-9 -]+` when the endpoint expects plain ASCII. An encrypted client
    key is not supported.
+
+## ISO 8583 adapter
+
+The `iso8583` adapter decodes captured card-payment messages; it has no
+network client and no send tool.
+
+1. **Local specs only.** `specs` is an explicit allowlist of named local JSON
+   files. The model can select one of those names, never a path or URL. Files
+   are size-bounded and validated when the adapter is built.
+2. **Read-only by construction.** `decode_message` is the only tool; no write
+   operation exists even if `allow_write_operations` is set.
+3. **Sensitive data is masked before output.** PAN (`2`), track data
+   (`35`/`36`/`45`), PIN block (`52`) and EMV data (`55`) are masked by
+   default. The spec file can add sensitive fields and config can add more,
+   but config cannot remove the built-in or spec-file entries. PAN and track
+   values keep only the last four characters; the other sensitive fields are
+   fully masked.
+4. **Raw captures stay out of audit logs.** `decode_message` declares
+   `audit_log_arguments: ["spec"]`, so the server records the allowlisted spec
+   name and redacts other argument values. Schema validation failures for a
+   redacting tool log only that validation failed, and unexpected errors log
+   only the exception type. Decoder errors report only the field, position and
+   safe error message.
+5. **Bounded input and optional framing.** Input is limited by
+   `max_message_bytes` and must be an even-length hexadecimal string. A spec
+   can declare a `2byte_binary` or `4digit_ascii` length prefix; a prefix
+   that disagrees with the body is rejected.
+6. **Optional dependency.** `pyiso8583` is imported lazily and installed only
+   with the `iso8583` extra (`pip install "legacy2mcp[iso8583]"`).
 
 ## GraphQL adapter
 
@@ -890,7 +1037,7 @@ allow/deny glob patterns, for every caller or per role (see
 - **`legacy2mcp init`'s discovery calls are scoped to what you gave it.** The WSDL path only contacts the URL you passed. The REST path probes the usual OpenAPI/Swagger locations under that URL. `--webpage-url` crawls same-site pages from the URL you passed, bounded by `--max-pages` and `--max-depth`; `--html-file` reads the file you passed and makes no network call. `--db-dialect` connects to the DSN in the environment variable named by `--db-dsn-env` and reads only the system catalog (table and column names); it selects no rows, writes nothing, and records the variable's name, never the DSN. Both the REST and webpage paths follow HTTP redirects, so a server that redirects can send a request to another host. The GitHub/source-code path clones the repo you specify and parses it locally with `ast` — nothing from it is ever executed.
 - **The optional LLM-assist step sends only already-detected, ambiguous fragments — never your repo.** It only runs on the GitHub/source-code path of `legacy2mcp init`, only if you provide an API key, and only sends the specific route names/paths/params the static scan already flagged as ambiguous, not a dump of your source. Skip it entirely with `--scan-only`.
 - **`legacy2mcp discover` reads local files, except `--stored-procs` and `--webpage-url`.** Postman, OpenAPI, HAR, queue and `--html-file` sources never touch the network — they read a file you passed. `--stored-procs` connects to the DSN in the env var you named, the same way the `db` adapter does, only to read the procedure/function catalog. `--webpage-url` fetches the URL you passed and same-site pages linked from it, following HTTP redirects. No raw secret or sampled value is ever written into the resulting `contract.yaml` — see [docs/security.md](security.md).
-- **Secrets never live in `config.yaml`.** Passwords, DSNs, broker URLs, MQ user names and passwords, key repository paths and API tokens are all referenced by environment-variable name (`password_env`, `dsn_env`, `url_env`, `token_env`, `user_env`, `ssl_key_repository_env`) and read at runtime — the YAML stays safe to commit.
+- **Secrets never live in `config.yaml`.** Passwords, DSNs, broker URLs, MQ user names and passwords, key repository paths and API tokens are all referenced by environment-variable name (`password_env`, `dsn_env`, `url_env`, `token_env`, `user_env`, `ssl_key_repository_env`) and read at runtime — the YAML stays safe to commit. Fresh analysis artifacts, derived tool descriptions, and AI request structure omit userinfo taken from recorded absolute URL effect details. Source-code scan YAML and HTML also omit userinfo from detected absolute SOAP WSDL URLs. This does not remove secrets from URL paths, queries, or fragments, nor does it repair older files. Only a URL at the start of a recorded string is cleaned; a URL that follows other text in the same string is left unchanged.
 - **The audit log stays local and is not encrypted at rest.** Every tool call is appended as one JSON line to `security.audit.path`. Arguments are logged as-is, except those a tool marks sensitive (the HL7 adapter does, by default; see [HL7 adapter](#hl7-v2-mllp-adapter)).
 
 ## Reporting a vulnerability

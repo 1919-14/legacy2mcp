@@ -5,9 +5,9 @@ Python analyzer for `legacy2mcp analyze`, built on the standard library's
 Per file it extracts imports (alias -> fully qualified name), functions and
 methods with their call sites, classes, side effects at each call site
 (database, outbound HTTP, email, payment, queue, file, auth), and entry
-points: Flask/FastAPI route decorators, Django URLconfs, click/typer
-commands, argparse sub-commands, Celery tasks, APScheduler jobs and Django
-management commands.
+points: Flask/FastAPI route decorators, Django URLconfs, Starlette route
+tables, click/typer commands, argparse sub-commands, Celery tasks, APScheduler
+jobs and Django management commands.
 
 Static analysis is best effort. A call through a variable whose type isn't
 visible locally (`client.get(...)` where `client` came from elsewhere) is
@@ -19,8 +19,10 @@ from __future__ import annotations
 import ast
 import re
 from collections import Counter
+from collections.abc import Iterable, Iterator
+from typing import TypeGuard
 
-from legacy2mcp.analysis.analyzers.base import FileResult, Mount
+from legacy2mcp.analysis.analyzers.base import Blueprints, CliGroups, FileResult, Mount
 from legacy2mcp.analysis.analyzers.common import sql_effect
 from legacy2mcp.analysis.model import Class, EntryPoint, Function, MethodBranch, Module, Param, SideEffect
 from legacy2mcp.analysis.walk import SourceFile
@@ -28,6 +30,15 @@ from legacy2mcp.analysis.walk import SourceFile
 HTTP_METHODS = ("get", "post", "put", "patch", "delete")
 _SKIP_PARAMS = {"self", "cls", "request", "req", "response", "res"}
 _FLASK_PATH_RE = re.compile(r"<(?:[\w]+:)?(\w+)>")
+# Starlette's `{order_id:int}` path converters
+_STARLETTE_PATH_RE = re.compile(r"\{(\w+):\w+\}")
+_STARLETTE_ROUTE = "starlette.routing.Route"
+_STARLETTE_MOUNT = "starlette.routing.Mount"
+# FastAPI's app and router are subclasses of Starlette's, so they can hold its routes too
+_FASTAPI_ROUTERS = {f"fastapi.{name}" for name in ("FastAPI", "applications.FastAPI", "APIRouter", "routing.APIRouter")}
+# objects that take `routes=[...]`, with the position of that argument
+_STARLETTE_ROUTERS = {"starlette.applications.Starlette": 1, "starlette.routing.Router": 0,
+                      **dict.fromkeys(_FASTAPI_ROUTERS, 0)}
 _DJANGO_REGEX_GROUP_RE = re.compile(r"\(\?P<(\w+)>[^)]*\)")
 
 _HTTP_LIBS = ("requests.", "httpx.", "aiohttp.", "urllib.request.", "urllib3.")
@@ -44,7 +55,32 @@ _PAYMENT_LIBS = (
 )
 _PAYMENT_READ_VERBS = {"retrieve", "list", "search", "find", "get"}
 _EMAIL_LIBS = ("smtplib.", "django.core.mail.", "sendgrid.", "flask_mail.", "yagmail.")
-_EMAIL_CALLS = {"send_mail", "sendmail", "send_email", "send_mass_mail", "send_templated_mail"}
+_EMAIL_CALLS = {
+    "send_mail", "sendmail", "send_email", "send_mass_mail", "send_templated_mail",
+    # Amazon SES and SESv2 through boto3, besides send_email
+    "send_raw_email", "send_templated_email", "send_bulk_templated_email", "send_bulk_email",
+    "send_custom_verification_email",
+}
+# Mailgun and Postmark clients. `messages.create` is also how the Twilio and
+# Anthropic SDKs spell a call, so a call is only tagged when the client type is
+# visible locally: a constructor chain, or a variable bound to one of these
+# constructors in the same file.
+_EMAIL_CLIENTS = {
+    "mailgun.Client",
+    "mailgun.AsyncClient",
+    "mailgun.client.Client",
+    "mailgun.client.AsyncClient",
+    "postmark.ServerClient",
+    "postmark.sync.ServerClient",
+    "postmarker.core.PostmarkClient",
+    "postmarker.core.AsyncPostmarkClient",
+}
+_EMAIL_CLIENT_SENDS = {
+    "messages.create",
+    "emails.send", "emails.send_batch", "emails.send_with_template", "emails.send_template_batch",
+    "outbound.send", "outbound.send_batch", "outbound.send_bulk", "outbound.send_with_template",
+    "outbound.send_batch_with_template",
+}
 _QUEUE_CALLS = {"delay", "apply_async", "send_task", "basic_publish", "enqueue", "enqueue_call", "enqueue_in"}
 _AUTH_WRITE = {
     "set_password", "login_user", "logout_user", "create_access_token", "create_refresh_token",
@@ -86,7 +122,11 @@ _REQUEST_CONTAINERS = {
 }
 # set_defaults(<key>=handler) keys that name the function a sub-command dispatches to.
 _ARGPARSE_HANDLER_KWARGS = {"func", "handler", "callback", "command", "cmd"}
-_DB_RECEIVER_HINT = re.compile(r"(cursor|conn|connection|session|db|engine)", re.IGNORECASE)
+# `cur`, `curs` and `con` count only as a whole word, so `current_task` and `icon` don't.
+_DB_RECEIVER_HINT = re.compile(
+    r"(cursor|conn|connection|session|db|engine|(?<![a-z])(?:curs?|con)(?![a-z]))", re.IGNORECASE
+)
+_DB_EXECUTE = {"execute", "executemany", "executescript"}
 
 
 def module_name_for(rel: str) -> str:
@@ -146,6 +186,22 @@ def _str_const(node: ast.AST | None) -> str | None:
     return None
 
 
+def _url_prefix(call: ast.Call) -> tuple[bool, str | None]:
+    """The `url_prefix` a call gives, None when it gives none, and whether it could be read."""
+    given = {kw.arg: kw.value for kw in call.keywords}
+    if "url_prefix" not in given:
+        return None not in given, None  # **options may hold one
+    value = given["url_prefix"]
+    if isinstance(value, ast.Constant) and value.value is None:
+        return True, None
+    return _str_const(value) is not None, _str_const(value)
+
+
+def _is_blueprint(node: ast.AST | None, imports: _Imports) -> TypeGuard[ast.Call]:
+    # imported from Flask or a library built on it, not a class this file defines
+    return isinstance(node, ast.Call) and imports.qualify(dotted(node.func) or "").endswith(".Blueprint")
+
+
 def _click_default_name(func_name: str) -> str | None:
     """The name click gives a group taken from its function, or None when click
     versions disagree (8.2+ drops a `_command`/`_cmd`/`_group`/`_grp` ending)."""
@@ -175,6 +231,15 @@ def _module_level_nodes(tree: ast.Module) -> list[ast.AST]:
         else:
             stack.extend(ast.iter_child_nodes(node))
     return top
+
+
+def _module_level_statements(node: ast.AST) -> Iterator[ast.AST]:
+    """Statements run at module level, in order, also under `if`, `try` or `with`."""
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case)):
+            yield child
+            if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                yield from _module_level_statements(child)
 
 
 def _bound_at_top(top: list[ast.AST]) -> Counter[str]:
@@ -235,6 +300,22 @@ def _local_names(func: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> s
     return names
 
 
+def _click_programs(tree: ast.Module, imports: _Imports) -> set[str]:
+    """Module-level `@click.group()` functions that stay the program's top group:
+    bound once, or once more by a wrapper (`cli = wrap(cli)`), and whose
+    `.commands` this file doesn't touch."""
+    top = _module_level_nodes(tree)
+    bound = _bound_at_top(top)
+    for node in top:
+        if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and node.value.args
+                and (name := dotted(node.targets[0])) and dotted(node.value.args[0]) == name):
+            bound[name] -= 1
+    touched = {dotted(node.value) for node in ast.walk(tree) if isinstance(node, ast.Attribute) and node.attr == "commands"}
+    return {node.name for node in tree.body if isinstance(node, ast.FunctionDef)
+            and any(imports.qualify(dotted(dec.func if isinstance(dec, ast.Call) else dec) or "") == "click.group"
+                    for dec in node.decorator_list)} - touched - _rebound_names(tree, bound)
+
+
 def _attached_as_values(tree: ast.Module, up: dict[int, ast.AST], top_ids: set[int], groups: set[str],
                         roots: set[str], many_roots: bool) -> set[str]:
     """Groups that may be attached under a name not read here: passed as
@@ -280,7 +361,8 @@ def _attached_as_values(tree: ast.Module, up: dict[int, ast.AST], top_ids: set[i
             outer = up.get(id(direct))
             renamed = isinstance(direct.ctx, ast.Store) or (isinstance(outer, ast.Attribute)
                                                             and isinstance(outer.ctx, ast.Store))
-        if attached or merged or renamed or (node.id in roots and many_roots and not called_or_read):
+        by_hand = isinstance(direct, ast.Call) and (dotted(direct.func) or "").endswith(".add_command")  # read apart
+        if attached or merged or renamed or (node.id in roots and many_roots and not called_or_read and not by_hand):
             found.add(node.id)
     return found
 
@@ -423,6 +505,10 @@ class _Imports:
             return f"{base}.{module}" if base else module
         return base
 
+    def source(self, node: ast.ImportFrom) -> str:
+        """The module a `from ... import` reads."""
+        return self._resolve_relative(node.level, node.module) if node.level else (node.module or "")
+
     def add(self, node: ast.Import | ast.ImportFrom) -> None:
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -432,9 +518,11 @@ class _Imports:
                     head = alias.name.split(".")[0]
                     self.map[head] = head
             return
-        source = self._resolve_relative(node.level, node.module) if node.level else (node.module or "")
+        source = self.source(node)
         for alias in node.names:
             if alias.name == "*":
+                if source == "flask":
+                    self.map.setdefault("Blueprint", "flask.Blueprint")
                 continue
             target = f"{source}.{alias.name}" if source else alias.name
             self.map[alias.asname or alias.name] = target
@@ -455,6 +543,8 @@ def classify_call(
     imports: _Imports,
     redis_vars: frozenset[str] = frozenset(),
     es_vars: frozenset[str] = frozenset(),
+    email_vars: frozenset[str] = frozenset(),
+    db_vars: frozenset[str] = frozenset(),
 ) -> SideEffect | None:
     """Tag one call site with a side-effect kind, or None if it has none we can see."""
     qualified = imports.qualify(name)
@@ -471,6 +561,10 @@ def classify_call(
         return effect("payment", "read" if last in _PAYMENT_READ_VERBS else "write", segs[0])
 
     if qualified.startswith(_EMAIL_LIBS) or last in _EMAIL_CALLS or (last == "send" and "mail" in receiver.lower()):
+        return effect("email", "write")
+    if ".".join(segs[-2:]) in _EMAIL_CLIENT_SENDS and (
+        segs[0] in email_vars or ".".join(segs[:-2]) in _EMAIL_CLIENTS
+    ):
         return effect("email", "write")
 
     if last in _QUEUE_CALLS or (last == "send_message" and re.search(r"sqs|queue", receiver, re.I)):
@@ -518,7 +612,7 @@ def classify_call(
     ):
         op = "write" if last in _ES_WRITE else "read"
         return effect("db", op, _index_name(call))
-    if last in {"execute", "executemany"} and _DB_RECEIVER_HINT.search(receiver):
+    if last in _DB_EXECUTE and (_DB_RECEIVER_HINT.search(receiver) or name.rpartition(".")[0] in db_vars):
         sql = _str_template(call.args[0]) if call.args else None
         parsed = sql_effect(sql) if sql else None
         if parsed:
@@ -551,10 +645,14 @@ class _FunctionVisitor(ast.NodeVisitor):
         imports: _Imports,
         redis_vars: frozenset[str] = frozenset(),
         es_vars: frozenset[str] = frozenset(),
+        email_vars: frozenset[str] = frozenset(),
+        db_vars: frozenset[str] = frozenset(),
     ):
         self.imports = imports
         self.redis_vars = redis_vars
         self.es_vars = es_vars
+        self.email_vars = email_vars
+        self.db_vars = db_vars
         self.calls: set[str] = set()
         self.effects: list[SideEffect] = []
         self.request_methods: set[str] = set()
@@ -575,7 +673,9 @@ class _FunctionVisitor(ast.NodeVisitor):
             # (`.first()` on `session.execute(...)`) matches nothing.
             effect = None
             if id(node) not in self._chained:
-                effect = classify_call(node, name, self.imports, self.redis_vars, self.es_vars)
+                effect = classify_call(
+                    node, name, self.imports, self.redis_vars, self.es_vars, self.email_vars, self.db_vars
+                )
                 if effect:
                     self.effects.append(effect)
             suppress_inner = effect is not None or id(node) in self._chained
@@ -638,6 +738,25 @@ class _FunctionVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
 
+_FASTAPI_DEPENDENCIES = {"Depends", "Security"}
+_FASTAPI_LOCATIONS = {
+    "Path": "path", "Query": "query", "Header": "header", "Cookie": "cookie", "Body": "body", "Form": "form",
+}
+
+
+def _call_name(node: ast.AST | None) -> str:
+    """`Depends` for `Depends(get_db)` or `fastapi.Depends(get_db)`, "" when it isn't a call."""
+    return (dotted(node.func) or "").split(".")[-1] if isinstance(node, ast.Call) else ""
+
+
+def _split_annotated(annotation: ast.expr | None) -> tuple[ast.expr | None, set[str]]:
+    """`Annotated[int, Query(le=100)]` -> the `int` node and {"Query"}. Any other annotation is kept as is."""
+    if (isinstance(annotation, ast.Subscript) and (dotted(annotation.value) or "").split(".")[-1] == "Annotated"
+            and isinstance(annotation.slice, ast.Tuple) and annotation.slice.elts):
+        return annotation.slice.elts[0], {_call_name(extra) for extra in annotation.slice.elts[1:]}
+    return annotation, set()
+
+
 def _params(func: ast.FunctionDef | ast.AsyncFunctionDef) -> list[Param]:
     args = func.args
     positional = args.posonlyargs + args.args
@@ -647,13 +766,15 @@ def _params(func: ast.FunctionDef | ast.AsyncFunctionDef) -> list[Param]:
     for arg, default in pairs:
         if arg.arg in _SKIP_PARAMS:
             continue
-        if isinstance(default, ast.Call) and (dotted(default.func) or "").split(".")[-1] == "Depends":
+        annotation, extras = _split_annotated(arg.annotation)
+        if _FASTAPI_DEPENDENCIES & {_call_name(default), *extras}:
             continue  # FastAPI dependency injection, not a caller-supplied input
         params.append(
             Param(
                 name=arg.arg,
-                type=ast.unparse(arg.annotation) if arg.annotation is not None else None,
+                type=ast.unparse(annotation) if annotation is not None else None,
                 required=default is None,
+                location=next((_FASTAPI_LOCATIONS[e] for e in sorted(extras) if e in _FASTAPI_LOCATIONS), None),
             )
         )
     return params
@@ -734,6 +855,332 @@ def join_route(prefix: str, route: str) -> str:
     return joined if joined.startswith("/") else "/" + joined
 
 
+class _BlueprintNames:
+    """Which blueprint a name stands for where it is used. App factories import their
+    blueprints inside a function, often each one as `bp`, so the closest import above
+    the use counts. A name that could be something else is not resolved."""
+
+    def __init__(self, tree: ast.Module, imports: _Imports, own: Iterable[str]):
+        self.own = set(own)
+        self._tree = tree
+        self._names = imports
+        self._scopes: dict[int, tuple[ast.AST, ...]] = {}  # call -> the scopes around it
+        self._bound: dict[int, set[str]] = {}  # scope -> names it binds other than by an import
+        self._made: dict[int, set[str]] = {}  # scope -> names it gives a new blueprint
+        self._attributes: set[str] = set()  # `self.bp` and the like that hold one
+        # scope -> name -> (position, target, block it is in) of each import
+        self._imports: dict[int, dict[str, list[tuple[tuple[int, int], str, int]]]] = {}
+
+    def _read_scopes(self) -> None:
+        stack: list[tuple[ast.AST, tuple[ast.AST, ...]]] = [(self._tree, (self._tree,))]
+        while stack:
+            node, scopes = stack.pop()
+            bound = self._bound.setdefault(id(scopes[-1]), set())
+            for _, value in ast.iter_fields(node):
+                for child in value if isinstance(value, list) else [value]:
+                    if not isinstance(child, ast.AST):
+                        continue
+                    inner = scopes
+                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                        # a method doesn't see the names of its class body
+                        inner = (*(s for s in scopes if not isinstance(s, ast.ClassDef)), child)
+                    elif isinstance(child, ast.ClassDef):
+                        inner = (*scopes, child)
+                    elif isinstance(child, ast.Call):
+                        self._scopes[id(child)] = scopes
+                    elif isinstance(child, (ast.Import, ast.ImportFrom)):
+                        imports = _Imports(self._names.module_name, self._names.is_package)
+                        imports.add(child)
+                        for name, target in imports.map.items():
+                            self._imports.setdefault(id(scopes[-1]), {}).setdefault(name, []).append(
+                                ((child.lineno, child.col_offset), target, id(value)))
+                    elif isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
+                        # a module's bare `bp: Blueprint` binds nothing
+                        if not (isinstance(node, ast.AnnAssign) and node.value is None and scopes[-1] is self._tree):
+                            bound.add(child.id)
+                    elif isinstance(child, (ast.Assign, ast.AnnAssign, ast.NamedExpr)):
+                        if _is_blueprint(child.value, self._names):
+                            for target in child.targets if isinstance(child, ast.Assign) else [child.target]:
+                                if isinstance(target, ast.Name):
+                                    self._made.setdefault(id(scopes[-1]), set()).add(target.id)
+                                elif isinstance(target, ast.Attribute) and (on := dotted(target)):
+                                    self._attributes.add(on)
+                    elif isinstance(child, ast.arg):
+                        bound.add(child.arg)
+                    elif isinstance(child, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and child.name:
+                        bound.add(child.name)
+                    elif isinstance(child, ast.MatchMapping) and child.rest:
+                        bound.add(child.rest)
+                    elif isinstance(child, ast.Global):
+                        self._bound[id(self._tree)].update(child.names)
+                    # decorators, defaults and base classes run in the enclosing scope
+                    outside: list[ast.expr | None] = []
+                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                        bound.add(child.name)
+                        outside += child.decorator_list
+                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                        outside += [*child.args.defaults, *child.args.kw_defaults]
+                    elif isinstance(child, ast.ClassDef):
+                        outside += [*child.bases, *(kw.value for kw in child.keywords)]
+                    stack.extend((ast.Expr(value=node), scopes) for node in outside if node)
+                    stack.append((child, inner))
+
+    def resolve(self, name: str | None, call: ast.Call) -> str | None:
+        """The blueprint `name` refers to at `call`, or None when it can't be told."""
+        if not name or "()" in name or "[]" in name:
+            return None
+        if not self._bound:  # most files have no route or blueprint to look up
+            self._read_scopes()
+        head, _, rest = name.partition(".")
+        scopes = self._scopes[id(call)]
+        for scope in reversed(scopes):
+            imported = self._imports.get(id(scope), {}).get(head, [])
+            if head in self._bound.get(id(scope), ()):
+                return head if head in self.own and scope is self._tree and not imported and not rest else None
+            if not imported:
+                continue
+            if len({target for _, target, _ in imported}) > 1:
+                # `bp` imported from several modules: follow only imports that run one after the other
+                if scope is not scopes[-1] or len({block for _, _, block in imported}) > 1:
+                    return None
+                imported = [found for found in imported if found[0] < (call.lineno, call.col_offset)]
+            if not imported:
+                return None
+            target = max(imported)[1]
+            return f"{target}.{rest}" if rest else target
+        return None
+
+    def candidates(self, name: str | None, call: ast.Call) -> list[str]:
+        """What `name` may refer to at `call` when several imports bind it."""
+        head, _, rest = (name or "").partition(".")
+        for scope in reversed(self._scopes.get(id(call), ())):
+            if head in self._bound.get(id(scope), ()):
+                return []
+            if imported := self._imports.get(id(scope), {}).get(head):
+                return sorted({f"{target}.{rest}" if rest else target for _, target, _ in imported})
+        return []
+
+    def is_unplaced_parent(self, name: str | None, call: ast.Call) -> bool:
+        """Whether `name` is, or may be, a blueprint whose own place isn't known: one made in
+        a function, or an argument. `def init_app(app)` and `def setup(server: Flask)` take
+        the app, `def attach(parent)` may take a blueprint."""
+        if name in self._attributes:
+            return True
+        for scope in reversed(self._scopes.get(id(call), ())):
+            if name in self._made.get(id(scope), ()):
+                return True
+            if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                args = scope.args
+                for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg):
+                    if arg and arg.arg == name:
+                        # an annotation may be quoted
+                        written = _str_const(arg.annotation) or (dotted(arg.annotation) if arg.annotation else None)
+                        kind = self._names.qualify(written or "").split(".")[-1]
+                        return kind == "Blueprint" or not ("app" in name.lower() or kind in {"Flask", "Quart"})
+            if name in self._bound.get(id(scope), ()) or name in self._imports.get(id(scope), {}):
+                return False
+        return False
+
+
+class _StarletteRoutes:
+    """Routes from Starlette's route tables: `Route(path, endpoint, methods=[...])` in a
+    list, `Router` or `Starlette`, and `app.add_route(...)`.
+
+    A prefix from a `Mount` around the route is applied here. A table that is held in a
+    variable and mounted elsewhere, in this file or another, becomes a `Mount` for the
+    pipeline to join. A prefix that isn't a string literal is not followed.
+
+    FastAPI's own `@app.get(...)` routes are found by `_decorator_entry_points`, never
+    here. A FastAPI app only matters here as something that is mounted or mounts."""
+
+    def __init__(self, tree: ast.Module, rel: str, imports: _Imports):
+        self.rel = rel
+        self.imports = imports
+        self.entry_points: list[EntryPoint] = []
+        # (entry point, variable holding its table)
+        self.tables: list[tuple[EntryPoint, str]] = []
+        self.mounts: list[Mount] = []
+        self.enclosing_class: str | None = None
+        if not any(t.split(".")[0] in {"starlette", "fastapi"} for t in imports.map.values()):
+            return
+        nodes = list(ast.walk(tree))
+        self.classes = {n.name for n in nodes if isinstance(n, ast.ClassDef)}
+        self.functions = {n.name for n in nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        # a name given two tables may hold either one, so it is not followed
+        held = Counter(name for n in nodes if (name := self._assigned(n)))
+        self.names = {name for name, count in held.items() if count == 1}
+        self.fastapi = {name for n in nodes if (name := self._assigned(n)) and isinstance(n.value, ast.Call)
+                        and self._called(n.value) in _FASTAPI_ROUTERS}
+        self._visit(tree)
+
+    def _assigned(self, node: ast.AST) -> str | None:
+        """`x` in `x = [Route(...)]`, `x = Router(...)` and the like."""
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            target = node.target
+        else:
+            return None
+        return target.id if isinstance(target, ast.Name) and self._is_table(node.value) else None
+
+    @staticmethod
+    def _operands(node: ast.AST | None) -> list[ast.AST]:
+        """`a + b + c` -> [a, b, c]. A loop, since generated code can join thousands."""
+        found: list[ast.AST] = []
+        stack = [node] if node is not None else []
+        while stack:
+            node = stack.pop()
+            if isinstance(node, ast.BinOp):
+                stack += [node.right, node.left]
+            else:
+                found.append(node)
+        return found
+
+    def _is_table(self, node: ast.AST | None) -> bool:
+        return any(
+            isinstance(part, (ast.List, ast.Tuple)) or isinstance(part, ast.Call)
+            and self._called(part) in {_STARLETTE_ROUTE, _STARLETTE_MOUNT, *_STARLETTE_ROUTERS}
+            for part in self._operands(node)
+        )
+
+    def _called(self, call: ast.Call) -> str:
+        return self.imports.qualify(dotted(call.func) or "")
+
+    def _visit(self, root: ast.AST) -> None:
+        """Look for tables in code that isn't part of one."""
+        outer = self.enclosing_class
+        stack = [(root, outer)]
+        while stack:
+            node, self.enclosing_class = stack.pop()
+            if self._read(node):
+                continue
+            inner = self.enclosing_class
+            if isinstance(node, ast.ClassDef):
+                inner = f"{inner}.{node.name}" if inner else node.name
+            stack += [(child, inner) for child in reversed(list(ast.iter_child_nodes(node)))]
+        self.enclosing_class = outer
+
+    def _read(self, node: ast.AST) -> bool:
+        """Read `node` if it declares a table, or adds to one."""
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and self._is_table(node.value):
+            name = self._assigned(node)
+            self._table(node.value, "", name if name in self.names else None)
+        elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name) and node.target.id in self.names:
+            self._table(node.value, "", node.target.id)
+        elif isinstance(node, ast.Call) and self._is_table(node):
+            self._table(node, "", None)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            receiver = dotted(node.func.value)
+            owner = receiver if receiver in self.names else None
+            if node.func.attr == "add_route":
+                self._route(node, "", owner)
+            elif node.func.attr == "mount":
+                self._mount(node, "", owner)
+            elif owner and node.func.attr in {"append", "extend", "insert"} and node.args:
+                self._table(node.args[-1], "", owner)
+            else:
+                return False
+        else:
+            return False
+        return True
+
+    def _table(self, node: ast.AST | None, prefix: str, owner: str | None) -> None:
+        """Read `node` as (part of) the table held in `owner`, served under `prefix`."""
+        if isinstance(node, (ast.List, ast.Tuple)):
+            for item in node.elts:
+                # `[orders.router, users.router]` can be a list of FastAPI routers to include,
+                # so an imported name is followed as `*orders.routes`, not as an element
+                if not isinstance(item, (ast.Name, ast.Attribute)) or dotted(item) in self.names - self.fastapi:
+                    self._table(item, prefix, owner)
+        elif isinstance(node, ast.Starred):
+            self._table(node.value, prefix, owner)
+        elif isinstance(node, ast.BinOp):
+            for part in self._operands(node):
+                self._table(part, prefix, owner)
+        elif isinstance(node, (ast.Name, ast.Attribute)):
+            self._reference(node, prefix, owner)
+        elif isinstance(node, ast.Call):
+            called = self._called(node)
+            if called == _STARLETTE_ROUTE:
+                self._route(node, prefix, owner)
+            elif called == _STARLETTE_MOUNT:
+                self._mount(node, prefix, owner)
+            elif called in _STARLETTE_ROUTERS:
+                position = _STARLETTE_ROUTERS[called]
+                routes = next((kw.value for kw in node.keywords if kw.arg == "routes"), None)
+                self._table(routes or (node.args[position] if len(node.args) > position else None), prefix, owner)
+            else:  # e.g. an app wrapped in a middleware, or a list built by a helper
+                for child in ast.iter_child_nodes(node):
+                    self._visit(child)
+        elif node is not None:
+            self._visit(node)
+
+    def _mount(self, call: ast.Call, prefix: str, owner: str | None) -> None:
+        """`Mount(path, app=None, routes=None)` and `app.mount(path, app)`."""
+        kwargs = {kw.arg: kw.value for kw in call.keywords if kw.arg}
+        path = _str_const(call.args[0] if call.args else kwargs.get("path"))
+        inner = [*call.args[1:3], *(kwargs[name] for name in ("app", "routes") if name in kwargs)]
+        for table in inner:
+            if path is not None:
+                self._table(table, join_route(prefix, path).rstrip("/"), owner)
+            elif not isinstance(table, (ast.Name, ast.Attribute)):
+                self._table(table, prefix, owner)
+
+    def _reference(self, node: ast.Name | ast.Attribute, prefix: str, owner: str | None) -> None:
+        name = dotted(node)
+        if not name or "()" in name or "[]" in name or name == owner:
+            return
+        if name in self.names:
+            target, router = self.imports.module_name, name
+        elif name.partition(".")[0] in self.imports.map:
+            target = self.imports.qualify(name)
+            router = target.rpartition(".")[2]
+        else:
+            return
+        self.mounts.append(Mount(framework="starlette", prefix=prefix, target=target, file=self.rel,
+                                 line=node.lineno, router=router, via=owner))
+
+    def _route(self, call: ast.Call, prefix: str, owner: str | None) -> None:
+        """`Route(path, endpoint, methods=None)` and `app.add_route(path, route, methods=None)`."""
+        kwargs = {kw.arg: kw.value for kw in call.keywords if kw.arg}
+        raw_path = _str_const(call.args[0] if call.args else kwargs.get("path"))
+        view = call.args[1] if len(call.args) > 1 else kwargs.get("endpoint") or kwargs.get("route")
+        target = dotted(view) if view is not None else None
+        if raw_path is None or not target or "()" in target or "[]" in target:
+            return
+        # an endpoint that isn't defined in this file is taken for a class by its name
+        is_class = target in self.classes or (
+            target not in self.functions and target.rpartition(".")[2][:1].isupper())
+        receiver, _, attr = target.rpartition(".")
+        if receiver == "self" and self.enclosing_class:
+            target, local = f"{self.enclosing_class}.{attr}", True
+        else:
+            local = not receiver and target not in self.imports.map
+        path = _STARLETTE_PATH_RE.sub(r"{\1}", join_route(prefix, raw_path))
+        given = kwargs.get("methods") or (call.args[2] if len(call.args) > 2 else None)
+        for method in self._methods(given, is_class):
+            self.entry_points.append(
+                EntryPoint(
+                    kind="http_route", framework="starlette",
+                    handler=f"{self.rel}::{target}" if local else self.imports.qualify(target),
+                    file=self.rel, line=call.lineno, name=f"{method} {path}", method=method, path=path,
+                )
+            )
+            if owner:
+                self.tables.append((self.entry_points[-1], owner))
+
+    def _methods(self, given: ast.AST | None, is_class: bool) -> list[str]:
+        """The methods a route answers. "ANY" when they can't be read, and for a class
+        (`HTTPEndpoint`), which the pipeline expands into the verbs it defines."""
+        if given is None or isinstance(given, ast.Constant) and given.value is None:
+            return ["ANY"] if is_class else ["GET"]  # Starlette's default for a function is GET
+        if isinstance(given, (ast.List, ast.Tuple, ast.Set)) and given.elts:
+            methods = [_str_const(e) for e in given.elts]
+            if all(methods):
+                return list(dict.fromkeys(m.upper() for m in methods if m))
+        return ["ANY"]
+
+
 class PythonAnalyzer:
     languages = ("python",)
 
@@ -748,20 +1195,38 @@ class PythonAnalyzer:
             return result
 
         imports = _Imports(name, source.rel.endswith("__init__.py"))
-        for node in ast.walk(tree):
+        nodes = list(ast.walk(tree))
+        for node in nodes:
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 imports.add(node)
         module.imports = dict(sorted(imports.map.items()))
         result.frameworks |= self._frameworks(imports)
 
         prefixes = self._router_prefixes(tree, imports)
-        groups = self._cli_group_paths(tree, imports)
+        groups, result.cli = self._cli_group_paths(tree, imports)
+        top_imports = _Imports(name, imports.is_package)
+        for node in _module_level_statements(tree):
+            if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                continue
+            top_imports.add(node)
+            if isinstance(node, ast.ImportFrom) and node.names[0].name == "*":
+                result.cli.stars.append(top_imports.source(node))
+        result.cli.imports = top_imports.map
+        if "add_command" in text or "add_typer" in text:
+            result.cli.attached = self._cli_attachments(tree, result.cli.groups)
+        result.cli.unread = self._cli_unread(tree, nodes, imports, top_imports.map)
         result.mounts.extend(self._include_router_mounts(tree, source.rel, imports, prefixes))
+        result.blueprints = Blueprints(own=self._own_blueprints(tree, imports),
+                                       imports=self._kept_imports(tree, top_imports))
+        blueprint_names = _BlueprintNames(tree, imports, result.blueprints.own)
+        result.blueprints.registered = self._registered_blueprints(nodes, imports, blueprint_names)
         redis_vars = self._client_vars(tree, imports, _REDIS_CLIENTS)
         es_vars = self._client_vars(tree, imports, _ES_CLIENTS)
+        email_vars = self._client_vars(tree, imports, _EMAIL_CLIENTS)
+        db_vars = self._db_vars(tree, imports)
 
         def add_function(node: ast.FunctionDef | ast.AsyncFunctionDef, qualname: str) -> None:
-            visitor = _FunctionVisitor(imports, redis_vars, es_vars)
+            visitor = _FunctionVisitor(imports, redis_vars, es_vars, email_vars, db_vars)
             for stmt in node.body:
                 visitor.visit(stmt)
             http_methods = set(visitor.request_methods)
@@ -785,7 +1250,8 @@ class PythonAnalyzer:
                     method_branches=sorted(visitor.branches, key=lambda b: (b.start, b.method)),
                 )
             )
-            result.entry_points.extend(self._decorator_entry_points(node, qualname, source.rel, imports, prefixes, groups))
+            result.entry_points.extend(self._decorator_entry_points(node, qualname, source.rel, imports, prefixes, groups,
+                                                                    result.cli, result.blueprints, blueprint_names))
 
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -817,10 +1283,17 @@ class PythonAnalyzer:
             if eps or mounts:
                 result.frameworks.add("django")
 
-        call_eps = self._call_entry_points(tree, source.rel, imports, prefixes)
+        call_eps = self._call_entry_points(tree, source.rel, imports, prefixes, result.blueprints, blueprint_names)
         if any(ep.framework == "flask" for ep in call_eps):
             result.frameworks.add("flask")
         result.entry_points.extend(call_eps)
+
+        starlette = _StarletteRoutes(tree, source.rel, imports)
+        if starlette.entry_points:
+            result.frameworks.add("starlette")
+        result.entry_points.extend(starlette.entry_points)
+        result.route_tables.extend(starlette.tables)
+        result.mounts.extend(starlette.mounts)
         return result
 
     # -- frameworks ---------------------------------------------------------
@@ -853,8 +1326,67 @@ class PythonAnalyzer:
         return prefixes
 
     @staticmethod
-    def _cli_group_paths(tree: ast.Module, imports: _Imports) -> dict[str, list[str]]:
-        """Command path of each click group / typer app defined in this file:
+    def _own_blueprints(tree: ast.Module, imports: _Imports) -> dict[str, str | None]:
+        """Module-level `bp = Blueprint("orders", __name__, url_prefix="/orders")`, with its
+        prefix ("" when it has none). A name bound twice is left out."""
+        own: dict[str, str | None] = {}
+        for node in _module_level_statements(tree):
+            if isinstance(node, ast.Assign) and len(node.targets) == 1:
+                target = node.targets[0]
+            elif isinstance(node, ast.AnnAssign):
+                target = node.target
+            else:
+                continue
+            if isinstance(target, ast.Name) and _is_blueprint(node.value, imports):
+                readable, prefix = _url_prefix(node.value)
+                own[target.id] = (prefix or "") if readable else None
+        if own:
+            bound = _bound_at_top(_module_level_nodes(tree))
+            own = {name: prefix for name, prefix in own.items() if bound[name] == 1}
+        return own
+
+    @staticmethod
+    def _kept_imports(tree: ast.Module, imports: _Imports) -> dict[str, str]:
+        """The module-level imports whose name isn't bound to anything else in the module."""
+        top = _module_level_nodes(tree)
+        bound = _bound_at_top(top)
+        same: Counter[tuple[str, str]] = Counter()
+        for node in top:
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                one = _Imports(imports.module_name, imports.is_package)
+                one.add(node)
+                same.update(one.map.items())
+            elif isinstance(node, ast.AnnAssign) and node.value is None and isinstance(node.target, ast.Name):
+                bound[node.target.id] -= 1  # `bp: Blueprint` binds nothing
+        return {name: target for name, target in imports.map.items() if same[name, target] == bound[name]}
+
+    @staticmethod
+    def _registered_blueprints(
+        nodes: list[ast.AST], imports: _Imports, names: _BlueprintNames
+    ) -> list[tuple[str, list[str], bool, str | None]]:
+        """Each `parent.register_blueprint(child, url_prefix=...)` whose child is known."""
+        found = []
+        for node in nodes:
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "register_blueprint"):
+                continue
+            kwargs = {kw.arg: kw.value for kw in node.keywords}
+            child = names.resolve(dotted(node.args[0] if node.args else kwargs.get("blueprint")), node)
+            on = dotted(node.func.value)
+            parent = names.resolve(on, node)
+            readable, prefix = _url_prefix(node)
+            if child:
+                unknown = parent is None and names.is_unplaced_parent(on, node)
+                parents = [parent] if parent else names.candidates(on, node)
+                found.append((child, parents, readable and not unknown, prefix))
+        return found
+
+    @staticmethod
+    def _cli_group_paths(
+        tree: ast.Module, imports: _Imports
+    ) -> tuple[dict[str, list[str]], CliGroups]:
+        """Command path of each click group / typer app defined in this file, and
+        each one's (parent, name) for the pipeline to join across files:
         `@cli.group("apps")` and `app.add_typer(sub, name="apps")` nest under
         their parent, while `@click.group()` and an un-added `typer.Typer()`
         are the program itself.
@@ -864,14 +1396,14 @@ class PythonAnalyzer:
         name bound twice, a group attached by hand (`add_command`, a loop,
         `commands=[...]`), a same-named sibling, a non-click decorator under a
         group named from its function, or a name click/typer versions spell
-        differently; a file `_group_classes_here` flags gets no paths. Cross-file
-        renames aren't seen yet: a group another file re-attaches or renames
-        (`root.add_command(apps, "x")`) keeps the name declared here for now."""
+        differently; a file `_group_classes_here` flags gets no paths. The
+        pipeline then follows `add_command`, here and in other files, and
+        `add_typer` in other files (`_apply_cli_groups`)."""
         if not any(t.startswith(("click", "typer")) for t in imports.map.values()):
-            return {}
+            return {}, CliGroups()
         group_classes = _group_classes_here(tree, imports)
         if group_classes is None:
-            return {}
+            return {}, CliGroups({name: (None, None) for name in _click_programs(tree, imports)})
         unknown = object()  # a parent or name we can't resolve
         parents: dict[str, list[tuple[object, object]]] = {}  # variable -> [(parent variable or None, name)]
         # parent variable -> [(owner, name or unknown)] per child: same-named children replace each other
@@ -880,6 +1412,8 @@ class PythonAnalyzer:
         def claim(parent: str, owner: object, names: object) -> None:
             for name in names if isinstance(names, set) else {names}:
                 claims.setdefault(parent, []).append((owner, name))
+        own: dict[str, object] = {}  # top click group -> the name it gives itself
+        by_hand: set[str] = set()  # groups passed to add_command here
         typers: dict[str, object] = {}  # module-level typer.Typer() variable -> its literal name, None, or unknown
         top = _module_level_nodes(tree)
         top_ids = {id(node) for node in top}
@@ -916,15 +1450,18 @@ class PythonAnalyzer:
                     if (imports.qualify(receiver) == "click" if receiver
                             else imports.qualify(raw).startswith("click.")):
                         parents.setdefault(node.name, []).append((None, None))
-                        continue
+                        receiver = ""  # a program's top group; its own name is used if another file attaches it
+                    claimed = name
                     if name is None:  # named from the function, unless a wrapper below may change __name__
                         wrapped = not all(imports.qualify(dotted(below.func if isinstance(below, ast.Call) else below)
                                                           or "").startswith("click.")
                                           for below in node.decorator_list[index + 1:])
                         name = unknown if wrapped else _click_default_name(node.name) or unknown
-                        claim(receiver, node.name, _possible_names(node.name))
-                    else:
-                        claim(receiver, node.name, name)
+                        claimed = _possible_names(node.name)
+                    if not receiver:
+                        own[node.name] = name
+                        continue
+                    claim(receiver, node.name, claimed)
                     parents.setdefault(node.name, []).append((receiver, name))
             elif (id(node) in top_ids and isinstance(node, (ast.Assign, ast.AnnAssign))
                   and isinstance(target := node.targets[0] if isinstance(node, ast.Assign) else node.target, ast.Name)
@@ -939,28 +1476,30 @@ class PythonAnalyzer:
                     and (node.args or any(k.arg == "name" for k in node.keywords))):
                 typers[node.func.value.id] = unknown
         aliases = _group_aliases(tree, set(parents) | set(typers))
-        # 3. Groups attached by a call: add_command isn't followed, add_typer is.
+        # 3. Groups attached by a call: add_typer is followed here, add_command by the pipeline.
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
                 continue
             if node.func.attr == "add_command":
                 cmd = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "cmd"), None)
                 if isinstance(cmd, ast.Name):
-                    ambiguous.add(cmd.id)
+                    by_hand.add(cmd.id)
                 given = node.args[1] if len(node.args) > 1 else next((k.value for k in node.keywords
                                                                       if k.arg == "name"), None)
                 name = literal(given)
                 if name is None:  # its own name: an import's is usually its variable's, anything else is unknown
-                    imported = isinstance(cmd, ast.Name) and cmd.id in imports.map and given is None and not any(
+                    ref = dotted(cmd) or "" if cmd is not None else ""  # `users`, or `users.cli` after `import users`
+                    imported = ref.split(".")[0] in imports.map and "(" not in ref and given is None and not any(
                         k.arg is None for k in node.keywords)
-                    name = _possible_names(cmd.id) if imported else unknown
+                    name = _possible_names(ref.rpartition(".")[2]) if imported else unknown
                 if receiver := dotted(node.func.value):
                     claim(receiver, id(node), name)
             elif node.func.attr == "add_typer":
                 var = node.args[0].id if node.args and isinstance(node.args[0], ast.Name) else None
                 if var not in typers or id(node) not in top_ids:  # a sub-app not read here, or in a function
-                    if receiver := dotted(node.func.value):
-                        claim(receiver, id(node), unknown)  # it may take any sibling's name
+                    if receiver := dotted(node.func.value):  # without a literal name it may take any sibling's
+                        claim(receiver, id(node), _str_const(next((k.value for k in node.keywords if k.arg == "name"),
+                                                                  None)) or unknown)
                     if var in typers:
                         parents.setdefault(var, []).append((unknown, unknown))
                     continue
@@ -987,7 +1526,18 @@ class PythonAnalyzer:
         made = sum(1 for node in ast.walk(tree) if isinstance(node, ast.Call) and id(node) not in typer_values  # programs
                    and (dotted(node.func) in group_classes or (dotted(node.func) or "").rpartition(".")[2].endswith(
                        ("Group", "MultiCommand", "CommandCollection", "Typer"))))
-        ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots, len(roots) + made > 1)
+        values = _attached_as_values(tree, up, top_ids, set(parents), roots, len(roots) + made > 1)
+        ambiguous |= values
+        unread = ambiguous - (_click_programs(tree, imports) - values)
+        table: dict[str, tuple[str | None, str | None] | None] = {name: None for name in unread}
+        for var, found in parents.items():
+            parent, name = found[0]
+            if var in unread or len(set(found)) > 1 or parent is unknown or (parent is not None and name is unknown):
+                table[var] = None
+            else:
+                name = own.get(var, typers.get(var)) if parent is None else name
+                table[var] = (parent, name if isinstance(name, str) else None)
+        ambiguous |= by_hand  # attached under a second name here, which the pipeline follows
 
         # 4. Walk each chain child-first, without recursion: chains can be deep.
         paths: dict[str, list[str] | None] = {}
@@ -1012,19 +1562,132 @@ class PythonAnalyzer:
             for child in reversed(chain):
                 base = None if base is None else [*base, parents[child][0][1]]
                 paths[child] = base
-        return {var: path for var, path in paths.items() if path is not None}
+        declared = [(var, parent, name) for var, links in parents.items() for parent, name in links
+                    if isinstance(parent, str) and isinstance(name, str)]
+        return {var: path for var, path in paths.items() if path is not None}, CliGroups(table, declared)
+
+    @staticmethod
+    def _cli_attachments(tree: ast.Module, groups: dict[str, object]) -> list[tuple[str, str | None, str | None]]:
+        """Each `parent.add_command(child, "name")` and `parent.add_typer(child, name="name")`
+        as (child, parent, name). The parent is None when the call can't be read: inside a
+        function, a name from a variable or `**kwargs`, a parent bound twice, or a file
+        whose own group class may rename what is added to it."""
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                 and isinstance(node.func, ast.Attribute) and node.func.attr in {"add_command", "add_typer"}]
+        top = _module_level_nodes(tree)
+        top_ids = {id(node) for node in top}
+        rebound = _rebound_names(tree, _bound_at_top(top))
+        renames = any(isinstance(node, ast.FunctionDef) and node.name == "add_command" and not _plain_add_command(node)
+                      for node in ast.walk(tree))
+        attached: list[tuple[str, str | None, str | None]] = []
+        for call in calls:
+            kwargs = {kw.arg: kw.value for kw in call.keywords}
+            args = [*call.args, *(kwargs[key] for key in ("cmd", "typer_instance") if key in kwargs)]
+            child, parent = dotted(args[0]) if args else None, dotted(call.func.value)
+            if not child:
+                continue
+            named = kwargs.get("name") or (args[1] if len(args) > 1 else None)
+            if (renames or id(call) not in top_ids or None in kwargs or (named is not None and not _str_const(named))
+                    or (parent and parent not in groups and parent.split(".")[0] in rebound)):
+                parent = None
+            attached.append((child, parent, _str_const(named)))
+        return attached
+
+    @staticmethod
+    def _cli_unread(tree: ast.Module, nodes: list[ast.AST], imports: _Imports, top_imports: dict[str, str]) -> set[str]:
+        """Imported names this file passes on as a value, so that a group among them may
+        be attached in a way `_cli_attachments` doesn't read. Fine are calling one, reading
+        its attributes, attaching it, another name inside a function (`a = cli`) that isn't
+        passed on itself, and uses that never attach it: `runner.invoke(cli)`, `Context(cli)`,
+        `isinstance(cli, ...)` and `CommandCollection(sources=[cli])`, which adds no level."""
+        rebound: set[str] | None = None
+        fine: set[int] = set()
+        renamed: list[tuple[str, ast.AST]] = []
+        top = {id(node) for node in _module_level_statements(tree)}
+        values: list[ast.Name | ast.Attribute] = []
+        for node in nodes:
+            if isinstance(node, ast.Name):
+                values.append(node)
+            elif isinstance(node, ast.Attribute):
+                values.append(node)
+                fine.add(id(node.value))
+            elif (isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, (ast.Name, ast.Attribute))
+                    and id(node) not in top):  # another file may import a module-level one
+                target = node.targets[0] if isinstance(node, ast.Assign) else node.target
+                if isinstance(target, ast.Name):
+                    renamed.append((target.id, node.value))
+            elif isinstance(node, ast.Call):
+                fine.add(id(node.func))
+                func = getattr(node.func, "attr", getattr(node.func, "id", ""))
+                if func in {"add_command", "add_typer"}:
+                    if rebound is None:
+                        rebound = _rebound_names(tree, _bound_at_top(_module_level_nodes(tree)))
+                    for child in [*node.args[:1], *(kw.value for kw in node.keywords if kw.arg in {"cmd", "typer_instance"})]:
+                        head = (dotted(child) or "").split(".")[0]
+                        if head in top_imports and head not in rebound:
+                            fine.add(id(child))
+                elif func in {"invoke", "Context", "isinstance"}:
+                    fine.update(id(arg) for arg in node.args[:1])
+                elif func == "CommandCollection":
+                    fine.update(id(cli) for arg in [*node.args, *(kw.value for kw in node.keywords)]
+                                if isinstance(arg, (ast.List, ast.Tuple)) for cli in arg.elts)
+        passed = [node for node in values if id(node) not in fine and isinstance(node.ctx, ast.Load)]
+        own = {node.id for node in passed if isinstance(node, ast.Name)}
+        unused = {id(value) for name, value in renamed if name not in own}
+        names = {name for node in passed if id(node) not in unused
+                 and (name := dotted(node)) and name.split(".")[0] in imports.map}
+        if not names:
+            return set()
+        targets: dict[str, set[str]] = {}  # a name may be imported from two places
+        for node in nodes:
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                one = _Imports(imports.module_name, imports.is_package)
+                one.add(node)
+                for local, target in one.map.items():
+                    targets.setdefault(local, set()).add(target)
+        return {target + name[len(head):] for name in names for head in [name.split(".")[0]] for target in targets.get(head, ())}
 
     @staticmethod
     def _client_vars(tree: ast.Module, imports: _Imports, client_ctors: set[str]) -> frozenset[str]:
-        """Names assigned from one of `client_ctors` constructors anywhere in the
-        file: `cache = redis.Redis()` at module level, or inside a function."""
+        """Names bound to one of `client_ctors` constructors anywhere in the file:
+        `cache = redis.Redis()` at module level or inside a function, or
+        `with Client() as client:`."""
         found: set[str] = set()
         for node in ast.walk(tree):
-            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and len(node.targets) == 1:
-                target = node.targets[0]
-                ctor = imports.qualify(dotted(node.value.func) or "")
-                if isinstance(target, ast.Name) and ctor in client_ctors:
-                    found.add(target.id)
+            if isinstance(node, ast.Assign) and len(node.targets) == 1:
+                target, value = node.targets[0], node.value
+            elif isinstance(node, ast.withitem):
+                target, value = node.optional_vars, node.context_expr
+            else:
+                continue
+            if (isinstance(target, ast.Name) and isinstance(value, ast.Call)
+                    and imports.qualify(dotted(value.func) or "") in client_ctors):
+                found.add(target.id)
+        return frozenset(found)
+
+    @staticmethod
+    def _db_vars(tree: ast.Module, imports: _Imports) -> frozenset[str]:
+        """Names, such as `c` or `self.c`, bound to a database cursor or connection
+        anywhere in the file: the result of a `.cursor()` or `connect()` call, also
+        when awaited or wrapped in `contextlib.closing()`."""
+        found: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                targets, value = node.targets, node.value
+            elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)):
+                targets, value = [node.target], node.value
+            elif isinstance(node, ast.withitem):
+                targets, value = [node.optional_vars], node.context_expr
+            else:
+                continue
+            if isinstance(value, ast.Await):
+                value = value.value
+            if isinstance(value, ast.Call) and value.args \
+                    and imports.qualify(dotted(value.func) or "") == "contextlib.closing":
+                value = value.args[0]
+            if isinstance(value, ast.Call) \
+                    and _segments(imports.qualify(dotted(value.func) or ""))[-1] in {"cursor", "connect"}:
+                found.update(name for name in map(dotted, filter(None, targets)) if name)
         return frozenset(found)
 
     @staticmethod
@@ -1076,7 +1739,8 @@ class PythonAnalyzer:
                 return [m.upper() for m in (_str_const(e) for e in kw.value.elts) if m] or [default]
         return [default]
 
-    def _decorator_entry_points(self, func, qualname, rel, imports, prefixes, groups) -> list[EntryPoint]:
+    def _decorator_entry_points(self, func, qualname, rel, imports, prefixes, groups, cli: CliGroups,
+                                blueprints: Blueprints, blueprint_names: _BlueprintNames) -> list[EntryPoint]:
         eps: list[EntryPoint] = []
         handler = f"{rel}::{qualname}"
         params = _params(func)
@@ -1100,6 +1764,7 @@ class PythonAnalyzer:
                 methods = self._route_methods(call.keywords, "GET") if attr == "route" else [attr.upper()]
                 framework = "fastapi" if any(t.startswith("fastapi") for t in imports.map.values()) else "flask"
                 path = normalize_path(join_route(prefixes.get(receiver, ""), raw_path))
+                blueprint = blueprint_names.resolve(receiver, call) if framework == "flask" else None
                 for method in methods:
                     eps.append(
                         EntryPoint(
@@ -1107,6 +1772,8 @@ class PythonAnalyzer:
                             name=f"{method} {path}", method=method, path=path, params=params,
                         )
                     )
+                    if blueprint:
+                        blueprints.routes.append((eps[-1], blueprint, raw_path))
                 continue
 
             # Django REST framework / django.views.decorators method restrictions are
@@ -1122,6 +1789,7 @@ class PythonAnalyzer:
                     EntryPoint(kind="cli_command", framework=fw, handler=handler, file=rel, line=func.lineno,
                                name=" ".join(["cli", *groups.get(receiver, []), cmd]), params=params)
                 )
+                cli.commands.append((eps[-1], receiver, cmd))
                 continue
 
             # Celery tasks are consumed from a broker queue -> message handlers.
@@ -1143,7 +1811,9 @@ class PythonAnalyzer:
         tree: ast.Module,
         rel: str,
         imports: _Imports,
-        prefixes: dict[str, str] | None = None,
+        prefixes: dict[str, str],
+        blueprints: Blueprints,
+        blueprint_names: _BlueprintNames,
     ) -> list[EntryPoint]:
         """Entry points registered by a call rather than a decorator."""
         as_view_vars: dict[str, str] = {}
@@ -1186,7 +1856,8 @@ class PythonAnalyzer:
                     continue
                 local = target if "." not in target and target not in imports.map else None
                 handler = f"{rel}::{local}" if local else imports.qualify(target)
-                path = normalize_path(join_route((prefixes or {}).get(receiver, ""), raw_path))
+                path = normalize_path(join_route(prefixes.get(receiver, ""), raw_path))
+                blueprint = blueprint_names.resolve(receiver, node)
                 for method in self._route_methods(node.keywords, "ANY" if is_as_view else "GET"):
                     eps.append(
                         EntryPoint(
@@ -1200,6 +1871,8 @@ class PythonAnalyzer:
                             path=path,
                         )
                     )
+                    if blueprint:
+                        blueprints.routes.append((eps[-1], blueprint, raw_path))
             # scheduler.add_job(func, "cron", ...)
             elif last == "add_job" and node.args:
                 target = dotted(node.args[0])

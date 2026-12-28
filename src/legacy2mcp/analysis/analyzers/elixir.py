@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from legacy2mcp.analysis.analyzers.base import FileResult
+from legacy2mcp.analysis.analyzers.common import sql_code, sql_select_into, sql_statement_verb
 from legacy2mcp.analysis.model import EntryPoint, Function, Module, Param, SideEffect
 from legacy2mcp.analysis.walk import SourceFile
 
@@ -143,147 +144,6 @@ def _owner_at(node, ranges: list[tuple[int, int, str]]) -> str:
     return min(owners)[1] if owners else ""
 
 
-def _sql_code(sql: str) -> str:
-    """Remove SQL comments and quoted content while keeping token boundaries."""
-    clean = list(sql)
-    i = 0
-    size = len(sql)
-    while i < size:
-        if sql.startswith("--", i):
-            end = sql.find("\n", i + 2)
-            end = size if end < 0 else end
-            clean[i:end] = " " * (end - i)
-            i = end
-            continue
-        if sql.startswith("/*", i):
-            start = i
-            i += 2
-            depth = 1
-            while i < size and depth:
-                if sql.startswith("/*", i):
-                    depth += 1
-                    i += 2
-                elif sql.startswith("*/", i):
-                    depth -= 1
-                    i += 2
-                else:
-                    i += 1
-            clean[start:i] = " " * (i - start)
-            continue
-        if sql[i] == "'":
-            start = i
-            i += 1
-            while i < size:
-                if sql[i] == "'":
-                    if i + 1 < size and sql[i + 1] == "'":
-                        i += 2
-                        continue
-                    i += 1
-                    break
-                if sql[i] == "\\" and i + 1 < size:
-                    i += 2
-                else:
-                    i += 1
-            clean[start:i] = " " * (i - start)
-            continue
-        if sql[i] == '"':
-            start = i
-            i += 1
-            while i < size:
-                if sql[i] == '"':
-                    if i + 1 < size and sql[i + 1] == '"':
-                        i += 2
-                        continue
-                    i += 1
-                    break
-                i += 1
-            clean[start:i] = "Q" + " " * (i - start - 1)
-            continue
-        if sql[i] == "$":
-            delimiter = re.match(r"\$[A-Za-z_0-9]*\$", sql[i:])
-            if delimiter:
-                marker = delimiter.group(0)
-                start = i
-                close = sql.find(marker, i + len(marker))
-                i = size if close < 0 else close + len(marker)
-                clean[start:i] = " " * (i - start)
-                continue
-        i += 1
-    return "".join(clean)
-
-
-def _sql_word(code: str, position: int) -> tuple[str, int]:
-    match = re.match(r"\s*([A-Z_][A-Z_0-9]*)\b", code[position:])
-    if not match:
-        return "", position
-    return match.group(1), position + match.end()
-
-
-def _sql_close_paren(code: str, position: int) -> int:
-    if position >= len(code) or code[position] != "(":
-        return -1
-    depth = 0
-    for index in range(position, len(code)):
-        if code[index] == "(":
-            depth += 1
-        elif code[index] == ")":
-            depth -= 1
-            if depth == 0:
-                return index
-    return -1
-
-
-def _sql_statement_verb(code: str, position: int = 0) -> str:
-    """Read a statement verb, walking WITH CTEs and their main statement."""
-    verb, end = _sql_word(code, position)
-    if verb != "WITH":
-        return verb
-
-    position = end
-    next_word, next_end = _sql_word(code, position)
-    if next_word == "RECURSIVE":
-        position = next_end
-
-    while True:
-        _cte_name, position = _sql_word(code, position)
-        if not _cte_name:
-            return ""
-        while position < len(code) and code[position].isspace():
-            position += 1
-        if position < len(code) and code[position] == "(":
-            close = _sql_close_paren(code, position)
-            if close < 0:
-                return ""
-            position = close + 1
-
-        keyword, position = _sql_word(code, position)
-        if keyword != "AS":
-            return ""
-        keyword, keyword_end = _sql_word(code, position)
-        if keyword == "NOT":
-            keyword, position = _sql_word(code, keyword_end)
-            if keyword != "MATERIALIZED":
-                return ""
-        elif keyword == "MATERIALIZED":
-            position = keyword_end
-
-        while position < len(code) and code[position].isspace():
-            position += 1
-        close = _sql_close_paren(code, position)
-        if close < 0:
-            return ""
-        cte_verb = _sql_statement_verb(code, position + 1)
-        if cte_verb in {"INSERT", "UPDATE", "DELETE"}:
-            return cte_verb
-        position = close + 1
-        while position < len(code) and code[position].isspace():
-            position += 1
-        if position < len(code) and code[position] == ",":
-            position += 1
-            continue
-        return _sql_statement_verb(code, position)
-
-
 def _sql_verb(node) -> str:
     """Classify SQL operations, including data-modifying PostgreSQL CTEs."""
     args = next((c for c in node.named_children if c.type == "arguments"), None)
@@ -294,8 +154,17 @@ def _sql_verb(node) -> str:
     )
     if sql is None:
         return ""
-    code = _sql_code(sql).upper()
-    return _sql_statement_verb(code)
+    # A line break written as `\n` ends a comment; `\\n` is no line break.
+    sql = re.sub(r"\\(.)", lambda m: {"n": "\n", "r": "\n", "t": " "}.get(m[1], m[0]), sql, flags=re.S)
+    first = ""
+    for code in sql_code(sql).split(";"):  # `query_many` runs several statements
+        verb = sql_statement_verb(code)[0]
+        if verb == "SELECT" and sql_select_into(code) >= 0:
+            verb = "SELECT INTO"
+        if verb and verb != "SELECT":
+            return verb
+        first = first or verb
+    return first
 
 
 def _sql_effect(callee: str, node) -> SideEffect:
@@ -304,7 +173,7 @@ def _sql_effect(callee: str, node) -> SideEffect:
         "read"
         if verb == "SELECT"
         else "write"
-        if verb in {"INSERT", "UPDATE", "DELETE"}
+        if verb in {"INSERT", "UPDATE", "DELETE", "SELECT INTO"}
         else "unknown"
     )
     return SideEffect("db", op, callee, node.start_point[0] + 1, detail=verb, verb=verb)
@@ -752,19 +621,22 @@ def _effect(callee: str, node, imports: dict[str, str] | None = None) -> SideEff
     if receiver.endswith("Repo") and normalized_method in _READ | {
         "insert",
         "insert_all",
+        "insert_or_update",
         "update",
         "update_all",
         "delete",
         "delete_all",
         "transaction",
+        "transact",
         "query",
+        "query_many",
     }:
-        if normalized_method == "query":
+        if normalized_method in {"query", "query_many"}:
             return _sql_effect(callee, node)
         return SideEffect(
-            "db", "read" if normalized_method in _READ else "write", callee, line, verb=method
+            "db", "read" if normalized_method in _READ else "write", callee, line, verb=normalized_method
         )
-    if receiver.endswith("Ecto.Adapters.SQL") and normalized_method == "query":
+    if receiver.endswith("Ecto.Adapters.SQL") and normalized_method in {"query", "query_many", "stream"}:
         return _sql_effect(callee, node)
     if receiver in {"HTTPoison", "Req", "Tesla"} and normalized_method in _HTTP:
         verb = _HTTP[normalized_method]
@@ -817,30 +689,33 @@ def _effect(callee: str, node, imports: dict[str, str] | None = None) -> SideEff
             line,
             verb=method,
         )
-    if receiver == "File" and method in {
+    if receiver == "File" and normalized_method == "open":
+        args = next((c for c in node.named_children if c.type == "arguments"), None)
+        modes = " ".join(_txt(a) for a in args.named_children if a.type == "list") if args else ""
+        if re.search(r":(write|append|exclusive|delayed_write)\b", modes):
+            return SideEffect("file", "write", callee, line, verb="open")
+        return None
+    if receiver == "File" and normalized_method in {
         "write",
-        "write!",
         "write_link",
-        "write_link!",
+        "write_stat",
         "mkdir",
-        "mkdir!",
+        "mkdir_p",
         "rm",
-        "rm!",
+        "rm_rf",
+        "rmdir",
         "rename",
         "cp",
-        "cp!",
+        "cp_r",
+        "copy",
         "ln",
-        "ln!",
+        "ln_s",
+        "chgrp",
         "chmod",
-        "chmod!",
         "chown",
-        "chown!",
         "touch",
-        "touch!",
-        "mkdir_p",
-        "mkdir_p!",
     }:
-        return SideEffect("file", "write", callee, line, verb=method)
+        return SideEffect("file", "write", callee, line, verb=normalized_method)
     if receiver == "Oban" and method in {"insert", "insert!"}:
         return SideEffect("queue", "write", callee, line, verb=method)
     return None

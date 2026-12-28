@@ -74,6 +74,8 @@ the current discovery limitation, and a small read-only endpoint allowlist.
 For MuleSoft APIs, see [Connect a MuleSoft API](connecting/mulesoft.md) for
 the OpenAPI discovery workflow, RAML limitations, and tested-system details.
 
+For SAP OData services, see [Connect SAP through OData services](connecting/sap-odata.md) for tested sandbox discovery, REST configuration and current authentication limitations.
+
 Salesforce orgs describe their SOAP API in a WSDL generated per org, and publish
 no OpenAPI document at all. See
 [Connect a Salesforce org](connecting/salesforce.md) for what `init --wsdl-url`
@@ -119,6 +121,13 @@ REST endpoint / DB table / SOAP target it found, which ones can change data
 and are gated behind `allow_write_operations`, and the review items above).
 Pass `--html-out` to change where it's written, or `--no-html-report` to
 skip it.
+
+On the source-code scan path, including `init --scan-only`, the generated YAML
+and HTML omit userinfo from a detected absolute SOAP WSDL URL. If the WSDL
+requires HTTP Basic authentication, configure `adapters[].config.auth` with
+`type: basic`, set `username` manually, and use `password_env` to name the
+environment variable that holds the password. Use HTTPS and do not put
+credentials back into `wsdl_url`.
 
 **Run `init` from a real terminal against a config that's already usable**
 (a live `--wsdl-url`/`--rest-url`, or a scan that found something concrete)

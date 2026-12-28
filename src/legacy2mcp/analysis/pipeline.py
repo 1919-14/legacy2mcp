@@ -9,14 +9,16 @@ from __future__ import annotations
 
 import importlib.metadata
 import re
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
+from legacy2mcp._url_userinfo import strip_url_userinfo
 from legacy2mcp.analysis import frameworks as fw_detect
 from legacy2mcp.analysis.analyzers import Analyzer, FileResult, Mount, default_analyzers
 from legacy2mcp.analysis.analyzers.base import NestJSGlobalPrefix
-from legacy2mcp.analysis.analyzers.python import join_route
+from legacy2mcp.analysis.analyzers.python import join_route, normalize_path
 from legacy2mcp.analysis.flows import trace_flows
 from legacy2mcp.analysis.graph import Resolver, build_graph
 from legacy2mcp.analysis.orchestration import build_orchestration, find_multimodal
@@ -26,6 +28,7 @@ from legacy2mcp.analysis.model import RISK_LEVELS, Analysis, EntryPoint, Languag
 from legacy2mcp.analysis.walk import read_source_text, walk
 
 _HTTP_VERBS = ("get", "post", "put", "patch", "delete")
+_MAX_BLUEPRINT_PLACES = 1000
 
 
 def run_analysis(
@@ -65,9 +68,21 @@ def run_analysis(
         for lang, count in sorted(unparsed.items())
     ]
     modules = [r.module for r in results]
+    # Analyzers record each outbound URL with whatever userinfo the source
+    # literal carries. Strip that userinfo here, once, before any graph,
+    # flow, risk reason or report text is derived from a detail. These are
+    # the same module objects the later stages read, so assigning `detail`
+    # in place is the intended mechanism.
+    for module in modules:
+        for function in module.functions:
+            for effect in function.side_effects:
+                effect.detail = strip_url_userinfo(effect.detail)
     mounts = [m for r in results for m in r.mounts]
+    _apply_cli_groups(results)
+    _apply_flask_blueprints(results)
     entry_points = [e for r in results for e in r.entry_points]
-    entry_points = _apply_mounts(entry_points, mounts, modules)
+    tables = {id(ep): table for r in results for ep, table in r.route_tables}
+    entry_points = _apply_mounts(entry_points, mounts, modules, tables)
     entry_points = _apply_nestjs_global_prefixes(
         entry_points,
         [
@@ -148,9 +163,278 @@ def _version() -> str:
         return "unknown"
 
 
-def _apply_mounts(entry_points: list[EntryPoint], mounts: list[Mount], modules: list[Module]) -> list[EntryPoint]:
+_DEMO_DIRS = {"demo", "demos", "doc", "docs", "docs_src", "example", "examples", "sample", "samples"}
+
+
+def _python_modules(files: Iterable[str]) -> dict[str, str]:
+    """`shop/orders` -> `shop/orders.py`, and a package -> its `__init__.py`."""
+    return {path.removesuffix(".py").removesuffix("/__init__"): path for path in files}
+
+
+def _module_finder(files: Collection[str]) -> Callable[[str, str], str | None]:
+    """Looks up the file a Python file gets when it imports a module."""
+    modules = _python_modules(files)
+    src_dirs = {path[: path.rindex("src/") + 4] for path in files if "/src/" in f"/{path}"}
+
+    def module_file(importer: str, module: str) -> str | None:
+        """The file `importer` gets for `import module`: from the closest folder above it that
+        isn't a package, as Python finds a script's neighbours, else from the only `src/` that has it."""
+        name = module.replace(".", "/")
+        folders = [importer[: i + 1] for i, char in enumerate(importer) if char == "/"][::-1] + [""]
+        near = [folder for folder in folders if folder + name in modules]
+        found = [folder for folder in near if f"{folder}__init__.py" not in files] or near
+        if not found and len(found := [folder for folder in src_dirs if folder + name in modules]) != 1:
+            return None
+        return modules[found[0] + name]
+
+    return module_file
+
+
+def _is_demo(file: str, target: str, files: Collection[str]) -> bool:
+    """Whether `file` is an example that uses the program in `target`: it doesn't rename its
+    commands or add routes to it. `docs` inside a package is no example."""
+    folders = file.split("/")[:-1]
+    return any(folder in _DEMO_DIRS and folder not in target.split("/")
+               and not all(f"{'/'.join(folders[:end])}/__init__.py" in files for end in (i, i + 1))
+               for i, folder in enumerate(folders))
+
+
+def _apply_cli_groups(results: list[FileResult]) -> None:
+    """Name click/typer commands with the group path `add_command` and other files
+    give them: `cli.add_command(apps, "x")` in main.py makes the commands on `apps`
+    `cli x ...`, whatever apps.py calls the group. When a group is attached in two
+    places, or another file uses it in a way that isn't followed, its commands and
+    those of the groups below it keep the names their own file gave. Not noticed: a
+    group its own file hands out (`def get(): return apps`), and a loop over modules
+    that only import their group."""
+    files = {r.module.path: r for r in results if r.module.language == "python"}
+    if not any(r.cli.commands for r in files.values()):
+        return
+    modules = _python_modules(files)
+    module_file = _module_finder(files)
+
+    def locate(file: str, ref: str | None) -> tuple[str, str] | None:
+        """(file, variable) of the group `ref` names in `file`, through imports and re-exports."""
+        seen = set()
+        while ref and (file, ref) not in seen:
+            seen.add((file, ref))
+            if ref in files[file].cli.groups:
+                return (file, ref) if files[file].cli.groups[ref] else None
+            head, _, rest = ref.partition(".")
+            target = files[file].cli.imports.get(head, "")
+            module, _, ref = (f"{target}.{rest}" if rest else target).rpartition(".")
+            if not module or (found := module_file(file, module)) is None:
+                return None
+            file = found
+        return None
+
+    # files a group can be reached from by following imports; the rest needn't be searched
+    importers: dict[str, set[str]] = {}
+    for file, r in files.items():
+        for target in {*r.cli.imports.values(), *(f"{star}.*" for star in r.cli.stars)}:
+            for module in (target, target.rpartition(".")[0]):
+                if module and (found := module_file(file, module)):
+                    importers.setdefault(found, set()).add(file)
+    todo = [file for file, r in files.items() if r.cli.groups]
+    reach = set(todo)
+    while todo:
+        new = importers.get(todo.pop(), set()) - reach
+        reach |= new
+        todo.extend(new)
+    by_name: dict[str, list[str]] = {}  # last part of a module's path -> such modules
+    for module, file in modules.items():
+        if file in reach:
+            by_name.setdefault(module.rpartition("/")[2], []).append(module)
+
+    def maybe(file: str, ref: str, seen: set[tuple[str, str]], whole: list[str]) -> set[tuple[str, str]]:
+        """Every group `ref` could name in `file`, also through a star import."""
+        if file not in reach or (file, ref) in seen:
+            return set()
+        seen.add((file, ref))
+        if ref in files[file].cli.groups:
+            return {(file, ref)}
+        head, _, rest = ref.partition(".")
+        if target := files[file].cli.imports.get(head):
+            return maybe_imported(file, f"{target}.{rest}" if rest else target, seen, whole)
+        return {group for star in files[file].cli.stars for group in maybe_imported(file, f"{star}.{ref}", seen, whole)}
+
+    def maybe_imported(file: str, target: str, seen: set[tuple[str, str]], whole: list[str]) -> set[tuple[str, str]]:
+        """Like `maybe` for a qualified name; one we can't find is any file whose path ends
+        like it. If the name is a module instead, that is added to `whole`."""
+        module, _, ref = target.rpartition(".")
+        if found := module_file(file, module) if module else None:
+            groups = maybe(found, ref, seen, whole)
+        else:
+            path = module.replace(".", "/")
+            groups = {group for other in by_name.get(path.rpartition("/")[2], ()) if f"/{other}".endswith(f"/{path}")
+                      for group in maybe(modules[other], ref, seen, whole)}
+        if not groups and (found := module_file(file, target)):
+            whole.append(found)
+        return groups
+
+    def all_groups(lookup: Callable[..., set[tuple[str, str]]], file: str, name: str) -> set[tuple[str, str]]:
+        """Every group a name could stand for, looked up with one of the two above. A module
+        stands for all its groups, and a package also for those it imports."""
+        seen: set[tuple[str, str]] = set()
+        whole: list[str] = []
+        done: set[str] = set()
+        groups = lookup(file, name, seen, whole)
+        while whole:
+            if (found := whole.pop()) in done:
+                continue
+            done.add(found)
+            cli = files[found].cli
+            for ref in (*cli.groups, *(cli.imports if found.endswith("__init__.py") else ())):
+                groups |= maybe(found, ref, seen, whole)
+            for star in cli.stars:
+                groups |= maybe_imported(found, star, seen, whole)
+        return groups
+
+    # group -> (parent, name) of each place that attaches it, or None for one that can't be followed
+    attached: dict[tuple[str, str], set[tuple[tuple[str, str], str] | None]] = {}
+    # (parent, name) -> its children: click keeps only the last of two with one name
+    children: dict[tuple[tuple[str, str] | None, str | None], set[object]] = {}
+    unread: dict[tuple[str, str], set[tuple[str, str]]] = {}  # (folder, target) -> its groups
+    for file, r in files.items():
+        for child, parent, name in r.cli.attached:
+            if (group := locate(file, child)) is None:
+                for group in all_groups(maybe, file, child):
+                    if not _is_demo(file, group[0], files):
+                        attached.setdefault(group, set()).add(None)
+                continue
+            if _is_demo(file, group[0], files):
+                continue
+            declared, own_name = files[group[0]].cli.groups[group[1]]
+            name = name or own_name
+            up = locate(file, parent)
+            if file == group[0] and declared and (parent, name) != (declared, own_name):
+                up = None  # an alias next to its own `@cli.group("apps")`
+            attached.setdefault(group, set()).add((up, name) if up and name else None)
+            children.setdefault((up, name), set()).add(group)
+        for target in r.cli.unread:
+            key = (file.rpartition("/")[0], target)
+            if key not in unread:
+                unread[key] = all_groups(maybe_imported, file, target)
+            for group in unread[key]:
+                if not _is_demo(file, group[0], files):
+                    attached.setdefault(group, set()).add(None)
+        for var, parent, name in r.cli.declared:
+            children.setdefault((locate(file, parent), name), set()).add((file, var))
+        for ep, parent, name in r.cli.commands:
+            children.setdefault((locate(file, parent), name), set()).add(ep.handler)
+
+    def path_of(group: tuple[str, str] | None) -> list[str] | None:
+        path: list[str] = []
+        seen = set()
+        while group is not None and group not in seen:
+            seen.add(group)
+            parent, name = files[group[0]].cli.groups[group[1]]
+            if group in attached:
+                place = next(iter(attached[group]))
+                if place is None or len(attached[group]) > 1 or len(children[place]) > 1:
+                    return None
+                group, name = place
+            elif parent is None:
+                return path
+            else:
+                group = locate(group[0], parent)
+            path.insert(0, name)
+        return None
+
+    for file, r in files.items():
+        for ep, group, command in r.cli.commands:
+            path = path_of(locate(file, group))
+            if path is not None:
+                ep.name = " ".join(["cli", *path, command])
+
+
+def _apply_flask_blueprints(results: list[FileResult]) -> None:
+    """Give Flask routes the URL their blueprint is registered at. The prefix in
+    `register_blueprint(bp, url_prefix="/v1")` replaces the blueprint's own one, a
+    blueprint registered on another one comes after its prefix, and one registered in
+    two places serves its routes at both. A registration in an example app is skipped,
+    and so is one whose place can't be told: the prefix can't be read, or the parent may
+    be one of several or has no known place itself. When none is left, the blueprint's
+    own prefix is used."""
+    files = {r.module.path: r for r in results if r.module.language == "python"}
+    if not any(r.blueprints.routes for r in files.values()):
+        return
+    module_file = _module_finder(files)
+
+    def locate(file: str, ref: str | None) -> tuple[str, str] | None:
+        """(file, variable) of the blueprint `ref` names in `file`, through imports and re-exports."""
+        seen = set()
+        while ref and (file, ref) not in seen:
+            seen.add((file, ref))
+            module, _, var = ref.rpartition(".")
+            if module:
+                if (found := module_file(file, module)) is None:
+                    return None
+                file = found
+            if var in files[file].blueprints.own:
+                return (file, var)
+            ref = files[file].blueprints.imports.get(var)
+        return None
+
+    # blueprint -> (blueprint it is registered on or None for the app, prefix the call
+    # gives) of each registration, or None for one that can't be followed
+    places: dict[tuple[str, str], list[tuple[tuple[str, str] | None, str | None] | None]] = {}
+    for file, r in files.items():
+        for child, parents, readable, prefix in r.blueprints.registered:
+            blueprint = locate(file, child)
+            if blueprint and not _is_demo(file, blueprint[0], files):
+                found = {locate(file, parent) for parent in parents} or {None}
+                known = readable and len(found) == 1
+                places.setdefault(blueprint, []).append((found.pop(), prefix) if known else None)
+
+    served_at: dict[tuple[str, str], list[str]] = {}
+
+    def prefixes_of(blueprint: tuple[str, str]) -> list[str]:
+        """Every prefix the blueprint is served at, or its own one when that isn't known."""
+        if blueprint in served_at:
+            return served_at[blueprint]
+        found: list[str] = []
+        todo = [(blueprint, "")]
+        seen = set(todo)
+        while todo:
+            current, below = todo.pop(0)
+            for place in places.get(current, [(None, None)]):
+                if place is None:
+                    continue
+                parent, given = place
+                prefix = files[current[0]].blueprints.own[current[1]] if given is None else given
+                if prefix is None:
+                    continue
+                prefix = join_route(prefix, below) if prefix and below else prefix or below
+                if parent is None:
+                    found.append(prefix)
+                elif (parent, prefix) not in seen:
+                    seen.add((parent, prefix))
+                    todo.append((parent, prefix))
+            if len(seen) > _MAX_BLUEPRINT_PLACES:  # a cycle, or not a real app
+                found = []
+                break
+        own = files[blueprint[0]].blueprints.own[blueprint[1]]
+        if not found and own is not None:
+            found = [own]
+        served_at[blueprint] = found
+        return found
+
+    for file, r in files.items():
+        served: dict[int, list[EntryPoint]] = {}
+        for ep, ref, route in r.blueprints.routes:
+            blueprint = locate(file, ref)
+            prefixes = prefixes_of(blueprint) if blueprint else []
+            if paths := dict.fromkeys(normalize_path(join_route(prefix, route)) for prefix in prefixes):
+                served[id(ep)] = [replace(ep, path=path, name=f"{ep.method} {path}") for path in paths]
+        r.entry_points = [new for ep in r.entry_points for new in served.get(id(ep), [ep])]
+
+
+def _apply_mounts(entry_points: list[EntryPoint], mounts: list[Mount], modules: list[Module],
+                  tables: dict[int, str]) -> list[EntryPoint]:
     """Prefix routes declared in a mounted route table (Django include(), Express
-    app.use(), FastAPI include_router())."""
+    app.use(), FastAPI include_router(), Starlette Mount()). `tables` names the
+    variable that holds a Starlette route, by the route's id()."""
     if not mounts:
         return entry_points
     resolver = Resolver(modules)
@@ -160,7 +444,7 @@ def _apply_mounts(entry_points: list[EntryPoint], mounts: list[Mount], modules: 
     parents: dict[tuple[str, str | None], list[tuple[str, str, str | None]]] = {}
     for mount in mounts:
         target_file = path_of.get(mount.target, mount.target)
-        if mount.framework == "fastapi" and mount.target not in path_of:
+        if mount.framework in {"fastapi", "starlette"} and mount.target not in path_of:
             # `invoices.router` names a router inside the module `invoices`
             target_file = path_of.get(mount.target.rpartition(".")[0], target_file)
         parents.setdefault((target_file, mount.router), []).append((mount.prefix, mount.file, mount.via))
@@ -186,11 +470,11 @@ def _apply_mounts(entry_points: list[EntryPoint], mounts: list[Mount], modules: 
 
     result: list[EntryPoint] = []
     for ep in entry_points:
-        key = (ep.file, router_of(ep) if ep.framework == "fastapi" else None)
+        key = (ep.file, router_of(ep) if ep.framework == "fastapi" else tables.get(id(ep)))
         if ep.kind != "http_route" or key not in parents or ep.path is None:
             result.append(ep)
             continue
-        for prefix in prefixes_for(key):
+        for prefix in dict.fromkeys(prefixes_for(key)):
             path = join_route(prefix, ep.path) if prefix else ep.path
             if ep.framework == "express" and len(path) > 1:
                 path = path.rstrip("/")  # Express treats "/api/orders/" and "/api/orders" alike
