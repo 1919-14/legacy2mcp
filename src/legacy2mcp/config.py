@@ -79,6 +79,44 @@ class BearerAuthConfig(BaseModel):
         return value
 
 
+class ApiKeyAuthConfig(BaseModel):
+    """A REST API key sent verbatim in a configured HTTP header."""
+
+    model_config = {"extra": "forbid"}
+
+    type: Literal["api_key"] = "api_key"
+    header_name: str
+    key_env: str = Field(min_length=1)
+
+    @field_validator("header_name")
+    @classmethod
+    def validate_header_name(cls, value: str) -> str:
+        if not re.fullmatch(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+", value):
+            raise ValueError("API key header_name must be a valid HTTP field name")
+        # Do not let an API key override the configured media type, built-in
+        # authentication, or headers that control HTTP routing and framing.
+        if value.lower() in {
+            "accept", "authorization", "proxy-authorization", "host", "content-type",
+            "content-length", "transfer-encoding", "connection", "proxy-connection",
+            "expect", "te", "trailer", "upgrade",
+        }:
+            raise ValueError("API key header_name must not be a reserved HTTP header")
+        return value
+
+    def resolve_key(self) -> str:
+        value = os.environ.get(self.key_env)
+        if not value:
+            raise ValueError(
+                f"Environment variable '{self.key_env}' is not set or empty (required for API key auth)."
+            )
+        if not value.isascii() or re.search(r"[\x00-\x1f\x7f]", value) or value != value.strip():
+            raise ValueError(
+                f"Environment variable '{self.key_env}' must contain a printable ASCII API key "
+                "without surrounding whitespace."
+            )
+        return value
+
+
 class OAuth2AuthConfig(BaseModel):
     type: Literal["oauth2"] = "oauth2"
     file: str | None = None
@@ -130,7 +168,8 @@ class OAuth2AuthConfig(BaseModel):
 
 
 SoapAuthConfig = BasicAuthConfig | BearerAuthConfig | OAuth2AuthConfig | NoAuthConfig
-RestAuthConfig = BasicAuthConfig | BearerAuthConfig | NoAuthConfig
+HttpAuthConfig = BasicAuthConfig | BearerAuthConfig | NoAuthConfig
+RestAuthConfig = HttpAuthConfig | ApiKeyAuthConfig
 AuthConfig = SoapAuthConfig
 
 
@@ -510,7 +549,7 @@ class GraphQLAdapterSettings(BaseModel):
     model_config = {"extra": "forbid"}
 
     url: str
-    auth: RestAuthConfig = Field(default_factory=NoAuthConfig)
+    auth: HttpAuthConfig = Field(default_factory=NoAuthConfig)
     # Mutations are writes: none is exposed unless this is true.
     allow_write_operations: bool = False
     timeout_seconds: PositiveFiniteFloat = Field(default=15.0)
