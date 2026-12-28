@@ -60,6 +60,18 @@ def test_prose_starting_with_with_is_not_sql(text):
     assert sql_effect(text) is None
 
 
+@pytest.mark.parametrize("sql, expected", [
+    ("-- header\nSELECT * FROM orders", ("read", "orders", "SELECT")),
+    ("/* header */ SELECT * FROM orders", ("read", "orders", "SELECT")),
+    ("-- first\n/* second */\nSELECT * FROM orders", ("read", "orders", "SELECT")),
+    ("/* header */ SELECT 1; SELECT * FROM users", ("read", "SELECT", "SELECT")),
+    ("-- header\nWITH s AS (SELECT id FROM orders) SELECT * FROM s", ("read", "orders", "WITH")),
+    ("/* only a comment */", None),
+])
+def test_leading_comments_do_not_hide_sql_effect(sql, expected):
+    assert sql_effect(sql) == expected
+
+
 @pytest.mark.parametrize("text", ["", ";", " ; ;", "; charset=utf-8", "text/html; charset=utf-8"])
 def test_text_with_semicolons_that_is_not_sql(text):
     assert sql_effect(text) is None
