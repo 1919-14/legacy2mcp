@@ -39,7 +39,7 @@ def _check_url(url: str) -> None:
     """Refuse anything but an https:// or ssh URL. A URL starting with '-' would be
     read as a git option, and other transports (file://, ext::, a bare local path)
     aren't what --github-url is for; use --local-path for a checkout on disk."""
-    if url != url.strip() or any(ord(c) < 32 for c in url):
+    if any(ord(c) < 32 or c.isspace() for c in url):
         raise RepoError("The repo URL contains whitespace or control characters.")
     if url.startswith("-"):
         raise RepoError(f"'{url}' is not a repo URL.")
