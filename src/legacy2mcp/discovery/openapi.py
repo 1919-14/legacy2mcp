@@ -10,6 +10,7 @@ of which path fed it.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -53,8 +54,25 @@ def _param_type(schema: dict | None) -> tuple[str, bool]:
 
 def _operation_name(operation: dict, method: str, path: str) -> str:
     if operation.get("operationId"):
-        return operation["operationId"]
-    return f"{method}_{path}".strip("/").replace("/", "_").replace("{", "").replace("}", "")
+        name = str(operation["operationId"])
+    else:
+        name = f"{method}_{path}".strip("/").replace("/", "_").replace("{", "").replace("}", "")
+    # MCP tool names should only use letters, digits, "_", "-" and "." --
+    # OData paths like /accounts({accountid}) would otherwise keep the
+    # parentheses, and an operationId can contain spaces or slashes.
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", name)
+
+
+def _unique_name(name: str, used_names: set[str]) -> str:
+    # Cleaning a name can make two operations collide (for example
+    # /a(b) and /a_b_), so keep the names unique with a small suffix.
+    unique = name
+    suffix = 2
+    while unique in used_names:
+        unique = f"{name}_{suffix}"
+        suffix += 1
+    used_names.add(unique)
+    return unique
 
 
 def _resolve_ref(spec: dict, schema: dict | None) -> dict:
@@ -155,6 +173,7 @@ def _operation_parameters(spec: dict, path_item: dict, operation: dict) -> list:
 
 def _routes_from_spec(spec: dict) -> list[RouteFinding]:
     routes: list[RouteFinding] = []
+    used_names: set[str] = set()
     for path, methods in (spec.get("paths") or {}).items():
         if not isinstance(methods, dict):
             continue
@@ -182,7 +201,7 @@ def _routes_from_spec(spec: dict) -> list[RouteFinding]:
 
             routes.append(
                 RouteFinding(
-                    name=_operation_name(operation, method.lower(), path),
+                    name=_unique_name(_operation_name(operation, method.lower(), path), used_names),
                     method=method.upper(),
                     path=path,
                     description=(operation.get("summary") or "").strip(),
@@ -273,6 +292,7 @@ def contract_from_spec(spec: dict, source_label: str) -> LegacyInterfaceContract
     (confidence="high"), so this captures the extra detail a spec can carry
     that a plain RouteFinding can't: enums and declared error responses."""
     operations: list[ContractOperation] = []
+    used_names: set[str] = set()
 
     for path, methods in (spec.get("paths") or {}).items():
         if not isinstance(methods, dict):
@@ -320,7 +340,7 @@ def contract_from_spec(spec: dict, source_label: str) -> LegacyInterfaceContract
                     )
                 )
 
-            name = _operation_name(operation, method.lower(), path)
+            name = _unique_name(_operation_name(operation, method.lower(), path), used_names)
             operations.append(
                 ContractOperation(
                     name=name,
