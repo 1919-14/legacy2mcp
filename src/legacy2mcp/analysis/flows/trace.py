@@ -29,6 +29,9 @@ from legacy2mcp.analysis.risk import rules
 
 MAX_DEPTH = 8
 MAX_STEPS = 150
+# PHP: a flow whose handler is unresolved, or that is too long to follow to its
+# end, is not read-only, whatever its method.
+_UNRESOLVED_NEVER_READ = {"laravel", "symfony", "php"}
 _OP_RANK = {"read": 0, "unknown": 1, "write": 2}
 _EFFECT_VERB = {
     ("db", "read"): "reads", ("db", "write"): "writes", ("db", "unknown"): "queries",
@@ -36,6 +39,7 @@ _EFFECT_VERB = {
     ("payment", "read"): "looks up", ("payment", "write"): "charges/changes via",
     ("email", "write"): "sends email via", ("queue", "write"): "enqueues to",
     ("file", "write"): "writes", ("auth", "read"): "checks", ("auth", "write"): "changes",
+    ("unresolved", "unknown"): "makes",
 }
 
 
@@ -93,6 +97,11 @@ class _Tracer:
                 flow.risk = rules.HIGH if entry.method == "DELETE" else rules.LOW
                 flow.reasons.append(RiskReason(
                     flow.risk, "write route handler is unresolved; effects and risk are unverified", where
+                ))
+            elif entry.framework in _UNRESOLVED_NEVER_READ:
+                flow.risk = rules.LOW
+                flow.reasons.append(RiskReason(
+                    flow.risk, "handler is unresolved; effects and risk are unverified", where
                 ))
             flow.authenticated = rules.is_authenticated(entry, False)
             if flow.authenticated is False and entry.method in {"POST", "PUT", "PATCH", "DELETE"}:
@@ -174,7 +183,9 @@ class _Tracer:
             reasons.append(RiskReason("info", "writes data but no authentication middleware or check was detected -- verify access control",
                                       f"{entry.file}:{entry.line}"))
         if flow.truncated:
-            reasons.append(RiskReason("info", f"flow truncated (depth > {MAX_DEPTH} or > {MAX_STEPS} steps)"))
+            unseen = entry.framework in _UNRESOLVED_NEVER_READ and level == rules.READ_ONLY
+            level = rules.LOW if unseen else level
+            reasons.append(RiskReason(rules.LOW if unseen else "info", f"flow truncated (depth > {MAX_DEPTH} or > {MAX_STEPS} steps)"))
         flow.risk = level
         flow.reasons = reasons
         flow.functions = sorted(expanded)

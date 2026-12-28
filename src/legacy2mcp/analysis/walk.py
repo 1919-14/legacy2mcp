@@ -53,6 +53,7 @@ LANGUAGE_BY_EXT = {
     ".cfc": "cfml",
     ".asp": "asp",
     ".inc": "asp",
+    ".php": "php",
 }
 
 # Files with no extension that are still source: Play's route table lives at
