@@ -37,6 +37,9 @@ def _eff(kind, op, detail="", verb="x", call="lib.x"):
         (_eff("file", "write", "", "unlink"), rules.LOW),
         (_eff("auth", "write"), rules.HIGH),
         (_eff("auth", "read"), rules.READ_ONLY),
+        (_eff("process", "write"), rules.LOW),
+        (_eff("process", "read"), rules.LOW),  # what a program does is never known to be a read
+        (_eff("process", "write", verb="xp_cmdshell"), rules.HIGH),
     ],
 )
 def test_classify_effect(effect, level):

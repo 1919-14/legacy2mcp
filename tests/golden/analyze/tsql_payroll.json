@@ -1,0 +1,1909 @@
+{
+  "schema_version": "1",
+  "project": "tsql_payroll",
+  "summary": {
+    "files": 8,
+    "lines": 157,
+    "languages": {
+      "tsql": {
+        "files": 8,
+        "lines": 157
+      }
+    },
+    "frameworks": [
+      "sql_agent",
+      "tsql"
+    ],
+    "entry_points": 11,
+    "functions": 11,
+    "side_effects": {
+      "db": 12,
+      "email": 1,
+      "http_out": 1,
+      "process": 2
+    },
+    "flows": 11,
+    "risk": {
+      "read_only": 2,
+      "low_risk_write": 4,
+      "high_risk": 5
+    }
+  },
+  "scan": {
+    "included_files": 8,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "functions/fn_NetPay.sql",
+      "language": "tsql",
+      "name": "functions/fn_NetPay",
+      "lines": 10,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "dbo.fn_NetPay",
+          "line": 1,
+          "end_line": 9,
+          "params": [
+            {
+              "name": "PayslipId",
+              "type": "INT",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "SELECT",
+              "line": 7,
+              "detail": "dbo.Payslips",
+              "verb": "select"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "jobs/nightly_payroll.sql",
+      "language": "tsql",
+      "name": "jobs/nightly_payroll",
+      "lines": 24,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "<job_step_9>",
+          "line": 9,
+          "end_line": 9,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "dbo.usp_RunPayroll"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "dbo.usp_RunPayroll": 15
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<job_step_18>",
+          "line": 18,
+          "end_line": 18,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "process",
+              "op": "write",
+              "call": "msdb.dbo.sp_add_jobstep",
+              "line": 18,
+              "detail": "CmdExec",
+              "verb": "sp_add_jobstep"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "procedures/bank_export.sql",
+      "language": "tsql",
+      "name": "procedures/bank_export",
+      "lines": 29,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "dbo.usp_ExportToBank",
+          "line": 2,
+          "end_line": 18,
+          "params": [
+            {
+              "name": "PeriodEnd",
+              "type": "DATE",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "INSERT",
+              "line": 8,
+              "detail": "BANKSRV.Payments.dbo.Inbound",
+              "verb": "insert"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "SELECT",
+              "line": 9,
+              "detail": "dbo.Payslips",
+              "verb": "select"
+            },
+            {
+              "kind": "http_out",
+              "op": "write",
+              "call": "sp_OAMethod",
+              "line": 12,
+              "detail": "https://bank.example.com/batches",
+              "verb": "post"
+            },
+            {
+              "kind": "process",
+              "op": "write",
+              "call": "master..xp_cmdshell",
+              "line": 17,
+              "detail": "",
+              "verb": "xp_cmdshell"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "dbo.usp_SearchEmployees",
+          "line": 22,
+          "end_line": 28,
+          "params": [
+            {
+              "name": "Filter",
+              "type": "NVARCHAR(200)",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "unknown",
+              "call": "EXEC (...)",
+              "line": 27,
+              "detail": "",
+              "verb": "dynamic sql"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "procedures/payroll_helpers.sql",
+      "language": "tsql",
+      "name": "procedures/payroll_helpers",
+      "lines": 23,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "dbo.usp_PurgeDraftPayslips",
+          "line": 1,
+          "end_line": 8,
+          "params": [
+            {
+              "name": "PeriodEnd",
+              "type": "DATE",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "DELETE",
+              "line": 5,
+              "detail": "dbo.Payslips",
+              "verb": "delete"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "dbo.usp_NotifyPayrollTeam",
+          "line": 11,
+          "end_line": 22,
+          "params": [
+            {
+              "name": "PeriodEnd",
+              "type": "DATE",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "email",
+              "op": "write",
+              "call": "msdb.dbo.sp_send_dbmail",
+              "line": 17,
+              "detail": "",
+              "verb": "sp_send_dbmail"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "procedures/usp_AddTimesheet.sql",
+      "language": "tsql",
+      "name": "procedures/usp_AddTimesheet",
+      "lines": 13,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "dbo.usp_AddTimesheet",
+          "line": 2,
+          "end_line": 12,
+          "params": [
+            {
+              "name": "EmployeeId",
+              "type": "INT",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "WorkDate",
+              "type": "DATE",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "Hours",
+              "type": "DECIMAL(5,2)",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "INSERT",
+              "line": 10,
+              "detail": "dbo.Timesheets",
+              "verb": "insert"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "procedures/usp_GetPayslip.sql",
+      "language": "tsql",
+      "name": "procedures/usp_GetPayslip",
+      "lines": 19,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "dbo.usp_GetPayslip",
+          "line": 6,
+          "end_line": 18,
+          "params": [
+            {
+              "name": "EmployeeId",
+              "type": "INT",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "PeriodEnd",
+              "type": "DATE",
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "dbo.fn_NetPay"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "SELECT",
+              "line": 14,
+              "detail": "dbo.Payslips",
+              "verb": "select"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "SELECT",
+              "line": 15,
+              "detail": "dbo.Employees",
+              "verb": "select"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "dbo.fn_NetPay": 13
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "procedures/usp_RunPayroll.sql",
+      "language": "tsql",
+      "name": "procedures/usp_RunPayroll",
+      "lines": 28,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "dbo.usp_RunPayroll",
+          "line": 2,
+          "end_line": 27,
+          "params": [
+            {
+              "name": "PeriodEnd",
+              "type": "DATE",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "dbo.usp_PurgeDraftPayslips",
+            "usp_NotifyPayrollTeam"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "INSERT",
+              "line": 13,
+              "detail": "dbo.Payslips",
+              "verb": "insert"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "SELECT",
+              "line": 15,
+              "detail": "dbo.Timesheets",
+              "verb": "select"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "SELECT",
+              "line": 16,
+              "detail": "dbo.Employees",
+              "verb": "select"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "dbo.usp_PurgeDraftPayslips": 11,
+            "usp_NotifyPayrollTeam": 26
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "triggers/trg_Payslips_Audit.sql",
+      "language": "tsql",
+      "name": "triggers/trg_Payslips_Audit",
+      "lines": 11,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "dbo.trg_Payslips_Audit",
+          "line": 1,
+          "end_line": 10,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "INSERT",
+              "line": 8,
+              "detail": "dbo.PayslipAudit",
+              "verb": "insert"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "cli_command",
+      "framework": "tsql",
+      "handler": "functions/fn_NetPay.sql::dbo.fn_NetPay",
+      "file": "functions/fn_NetPay.sql",
+      "line": 1,
+      "name": "dbo.fn_NetPay",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "PayslipId",
+          "type": "INT",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "tsql",
+      "handler": "procedures/usp_AddTimesheet.sql::dbo.usp_AddTimesheet",
+      "file": "procedures/usp_AddTimesheet.sql",
+      "line": 2,
+      "name": "dbo.usp_AddTimesheet",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "EmployeeId",
+          "type": "INT",
+          "required": true,
+          "location": null
+        },
+        {
+          "name": "WorkDate",
+          "type": "DATE",
+          "required": true,
+          "location": null
+        },
+        {
+          "name": "Hours",
+          "type": "DECIMAL(5,2)",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "tsql",
+      "handler": "procedures/bank_export.sql::dbo.usp_ExportToBank",
+      "file": "procedures/bank_export.sql",
+      "line": 2,
+      "name": "dbo.usp_ExportToBank",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "PeriodEnd",
+          "type": "DATE",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "tsql",
+      "handler": "procedures/usp_GetPayslip.sql::dbo.usp_GetPayslip",
+      "file": "procedures/usp_GetPayslip.sql",
+      "line": 6,
+      "name": "dbo.usp_GetPayslip",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "EmployeeId",
+          "type": "INT",
+          "required": true,
+          "location": null
+        },
+        {
+          "name": "PeriodEnd",
+          "type": "DATE",
+          "required": false,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "tsql",
+      "handler": "procedures/payroll_helpers.sql::dbo.usp_NotifyPayrollTeam",
+      "file": "procedures/payroll_helpers.sql",
+      "line": 11,
+      "name": "dbo.usp_NotifyPayrollTeam",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "PeriodEnd",
+          "type": "DATE",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "tsql",
+      "handler": "procedures/payroll_helpers.sql::dbo.usp_PurgeDraftPayslips",
+      "file": "procedures/payroll_helpers.sql",
+      "line": 1,
+      "name": "dbo.usp_PurgeDraftPayslips",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "PeriodEnd",
+          "type": "DATE",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "tsql",
+      "handler": "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll",
+      "file": "procedures/usp_RunPayroll.sql",
+      "line": 2,
+      "name": "dbo.usp_RunPayroll",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "PeriodEnd",
+          "type": "DATE",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "tsql",
+      "handler": "procedures/bank_export.sql::dbo.usp_SearchEmployees",
+      "file": "procedures/bank_export.sql",
+      "line": 22,
+      "name": "dbo.usp_SearchEmployees",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "Filter",
+          "type": "NVARCHAR(200)",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "message_handler",
+      "framework": "tsql",
+      "handler": "triggers/trg_Payslips_Audit.sql::dbo.trg_Payslips_Audit",
+      "file": "triggers/trg_Payslips_Audit.sql",
+      "line": 1,
+      "name": "trigger dbo.trg_Payslips_Audit on dbo.Payslips",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "scheduled_job",
+      "framework": "sql_agent",
+      "handler": "jobs/nightly_payroll.sql::<job_step_18>",
+      "file": "jobs/nightly_payroll.sql",
+      "line": 18,
+      "name": "job Nightly payroll / Archive files",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "scheduled_job",
+      "framework": "sql_agent",
+      "handler": "jobs/nightly_payroll.sql::<job_step_9>",
+      "file": "jobs/nightly_payroll.sql",
+      "line": 9,
+      "name": "job Nightly payroll / Run payroll",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "jobs/nightly_payroll.sql::<job_step_9>",
+        "target": "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll",
+        "kind": "call",
+        "line": 15
+      },
+      {
+        "source": "procedures/usp_GetPayslip.sql::dbo.usp_GetPayslip",
+        "target": "functions/fn_NetPay.sql::dbo.fn_NetPay",
+        "kind": "call",
+        "line": 13
+      },
+      {
+        "source": "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll",
+        "target": "procedures/payroll_helpers.sql::dbo.usp_NotifyPayrollTeam",
+        "kind": "call",
+        "line": 26
+      },
+      {
+        "source": "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll",
+        "target": "procedures/payroll_helpers.sql::dbo.usp_PurgeDraftPayslips",
+        "kind": "call",
+        "line": 11
+      }
+    ],
+    "module_edges": [],
+    "resources": [
+      {
+        "id": "db",
+        "kind": "db",
+        "label": "database"
+      },
+      {
+        "id": "db:BANKSRV.Payments.dbo.Inbound",
+        "kind": "db",
+        "label": "BANKSRV.Payments.dbo.Inbound"
+      },
+      {
+        "id": "db:dbo.Employees",
+        "kind": "db",
+        "label": "dbo.Employees"
+      },
+      {
+        "id": "db:dbo.PayslipAudit",
+        "kind": "db",
+        "label": "dbo.PayslipAudit"
+      },
+      {
+        "id": "db:dbo.Payslips",
+        "kind": "db",
+        "label": "dbo.Payslips"
+      },
+      {
+        "id": "db:dbo.Timesheets",
+        "kind": "db",
+        "label": "dbo.Timesheets"
+      },
+      {
+        "id": "email",
+        "kind": "email",
+        "label": "email"
+      },
+      {
+        "id": "http:bank.example.com",
+        "kind": "http_out",
+        "label": "bank.example.com"
+      },
+      {
+        "id": "process",
+        "kind": "process",
+        "label": "external program"
+      },
+      {
+        "id": "process:CmdExec",
+        "kind": "process",
+        "label": "CmdExec"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "functions/fn_NetPay.sql::dbo.fn_NetPay",
+        "resource": "db:dbo.Payslips",
+        "op": "read"
+      },
+      {
+        "function": "jobs/nightly_payroll.sql::<job_step_18>",
+        "resource": "process:CmdExec",
+        "op": "write"
+      },
+      {
+        "function": "procedures/bank_export.sql::dbo.usp_ExportToBank",
+        "resource": "db:BANKSRV.Payments.dbo.Inbound",
+        "op": "write"
+      },
+      {
+        "function": "procedures/bank_export.sql::dbo.usp_ExportToBank",
+        "resource": "db:dbo.Payslips",
+        "op": "read"
+      },
+      {
+        "function": "procedures/bank_export.sql::dbo.usp_ExportToBank",
+        "resource": "http:bank.example.com",
+        "op": "write"
+      },
+      {
+        "function": "procedures/bank_export.sql::dbo.usp_ExportToBank",
+        "resource": "process",
+        "op": "write"
+      },
+      {
+        "function": "procedures/bank_export.sql::dbo.usp_SearchEmployees",
+        "resource": "db",
+        "op": "unknown"
+      },
+      {
+        "function": "procedures/payroll_helpers.sql::dbo.usp_NotifyPayrollTeam",
+        "resource": "email",
+        "op": "write"
+      },
+      {
+        "function": "procedures/payroll_helpers.sql::dbo.usp_PurgeDraftPayslips",
+        "resource": "db:dbo.Payslips",
+        "op": "write"
+      },
+      {
+        "function": "procedures/usp_AddTimesheet.sql::dbo.usp_AddTimesheet",
+        "resource": "db:dbo.Timesheets",
+        "op": "write"
+      },
+      {
+        "function": "procedures/usp_GetPayslip.sql::dbo.usp_GetPayslip",
+        "resource": "db:dbo.Employees",
+        "op": "read"
+      },
+      {
+        "function": "procedures/usp_GetPayslip.sql::dbo.usp_GetPayslip",
+        "resource": "db:dbo.Payslips",
+        "op": "read"
+      },
+      {
+        "function": "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll",
+        "resource": "db:dbo.Employees",
+        "op": "read"
+      },
+      {
+        "function": "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll",
+        "resource": "db:dbo.Payslips",
+        "op": "write"
+      },
+      {
+        "function": "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll",
+        "resource": "db:dbo.Timesheets",
+        "op": "read"
+      },
+      {
+        "function": "triggers/trg_Payslips_Audit.sql::dbo.trg_Payslips_Audit",
+        "resource": "db:dbo.PayslipAudit",
+        "op": "write"
+      }
+    ],
+    "stats": {
+      "internal_calls": 4,
+      "unresolved_calls": 0,
+      "external_packages": []
+    }
+  },
+  "flows": [
+    {
+      "id": "dbo-fn-netpay",
+      "name": "dbo.fn_NetPay",
+      "entry_kind": "cli_command",
+      "entry_name": "dbo.fn_NetPay",
+      "handler": "functions/fn_NetPay.sql::dbo.fn_NetPay",
+      "framework": "tsql",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "functions/fn_NetPay.sql::dbo.fn_NetPay",
+          "line": 1,
+          "label": "dbo.fn_NetPay -> dbo.fn_NetPay",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "functions/fn_NetPay.sql::dbo.fn_NetPay",
+          "line": 7,
+          "label": "reads dbo.Payslips",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:dbo.Payslips",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "functions/fn_NetPay.sql::dbo.fn_NetPay"
+      ],
+      "resources": [
+        {
+          "resource": "db:dbo.Payslips",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "dbo-usp-addtimesheet",
+      "name": "dbo.usp_AddTimesheet",
+      "entry_kind": "cli_command",
+      "entry_name": "dbo.usp_AddTimesheet",
+      "handler": "procedures/usp_AddTimesheet.sql::dbo.usp_AddTimesheet",
+      "framework": "tsql",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "procedures/usp_AddTimesheet.sql::dbo.usp_AddTimesheet",
+          "line": 2,
+          "label": "dbo.usp_AddTimesheet -> dbo.usp_AddTimesheet",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "procedures/usp_AddTimesheet.sql::dbo.usp_AddTimesheet",
+          "line": 10,
+          "label": "writes dbo.Timesheets",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:dbo.Timesheets",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "procedures/usp_AddTimesheet.sql::dbo.usp_AddTimesheet"
+      ],
+      "resources": [
+        {
+          "resource": "db:dbo.Timesheets",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes dbo.Timesheets",
+          "where": "procedures/usp_AddTimesheet.sql:10"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "dbo-usp-exporttobank",
+      "name": "dbo.usp_ExportToBank",
+      "entry_kind": "cli_command",
+      "entry_name": "dbo.usp_ExportToBank",
+      "handler": "procedures/bank_export.sql::dbo.usp_ExportToBank",
+      "framework": "tsql",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "procedures/bank_export.sql::dbo.usp_ExportToBank",
+          "line": 2,
+          "label": "dbo.usp_ExportToBank -> dbo.usp_ExportToBank",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "procedures/bank_export.sql::dbo.usp_ExportToBank",
+          "line": 8,
+          "label": "writes BANKSRV.Payments.dbo.Inbound",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:BANKSRV.Payments.dbo.Inbound",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "procedures/bank_export.sql::dbo.usp_ExportToBank",
+          "line": 9,
+          "label": "reads dbo.Payslips",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:dbo.Payslips",
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 0,
+          "kind": "effect",
+          "function": "procedures/bank_export.sql::dbo.usp_ExportToBank",
+          "line": 12,
+          "label": "sends to bank.example.com",
+          "effect_kind": "http_out",
+          "op": "write",
+          "resource": "http:bank.example.com",
+          "risk": "high_risk"
+        },
+        {
+          "order": 5,
+          "depth": 0,
+          "kind": "effect",
+          "function": "procedures/bank_export.sql::dbo.usp_ExportToBank",
+          "line": 17,
+          "label": "runs external program",
+          "effect_kind": "process",
+          "op": "write",
+          "resource": "process",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "procedures/bank_export.sql::dbo.usp_ExportToBank"
+      ],
+      "resources": [
+        {
+          "resource": "db:BANKSRV.Payments.dbo.Inbound",
+          "op": "write"
+        },
+        {
+          "resource": "db:dbo.Payslips",
+          "op": "read"
+        },
+        {
+          "resource": "http:bank.example.com",
+          "op": "write"
+        },
+        {
+          "resource": "process",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes BANKSRV.Payments.dbo.Inbound",
+          "where": "procedures/bank_export.sql:8"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends data to an external service (bank.example.com)",
+          "where": "procedures/bank_export.sql:12"
+        },
+        {
+          "level": "high_risk",
+          "text": "runs a program outside the analyzed code; verify its effects",
+          "where": "procedures/bank_export.sql:17"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "dbo-usp-getpayslip",
+      "name": "dbo.usp_GetPayslip",
+      "entry_kind": "cli_command",
+      "entry_name": "dbo.usp_GetPayslip",
+      "handler": "procedures/usp_GetPayslip.sql::dbo.usp_GetPayslip",
+      "framework": "tsql",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "procedures/usp_GetPayslip.sql::dbo.usp_GetPayslip",
+          "line": 6,
+          "label": "dbo.usp_GetPayslip -> dbo.usp_GetPayslip",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "functions/fn_NetPay.sql::dbo.fn_NetPay",
+          "line": 13,
+          "label": "calls dbo.fn_NetPay",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "functions/fn_NetPay.sql::dbo.fn_NetPay",
+          "line": 7,
+          "label": "reads dbo.Payslips",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:dbo.Payslips",
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 0,
+          "kind": "effect",
+          "function": "procedures/usp_GetPayslip.sql::dbo.usp_GetPayslip",
+          "line": 14,
+          "label": "reads dbo.Payslips",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:dbo.Payslips",
+          "risk": "read_only"
+        },
+        {
+          "order": 5,
+          "depth": 0,
+          "kind": "effect",
+          "function": "procedures/usp_GetPayslip.sql::dbo.usp_GetPayslip",
+          "line": 15,
+          "label": "reads dbo.Employees",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:dbo.Employees",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "functions/fn_NetPay.sql::dbo.fn_NetPay",
+        "procedures/usp_GetPayslip.sql::dbo.usp_GetPayslip"
+      ],
+      "resources": [
+        {
+          "resource": "db:dbo.Employees",
+          "op": "read"
+        },
+        {
+          "resource": "db:dbo.Payslips",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "dbo-usp-notifypayrollteam",
+      "name": "dbo.usp_NotifyPayrollTeam",
+      "entry_kind": "cli_command",
+      "entry_name": "dbo.usp_NotifyPayrollTeam",
+      "handler": "procedures/payroll_helpers.sql::dbo.usp_NotifyPayrollTeam",
+      "framework": "tsql",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "procedures/payroll_helpers.sql::dbo.usp_NotifyPayrollTeam",
+          "line": 11,
+          "label": "dbo.usp_NotifyPayrollTeam -> dbo.usp_NotifyPayrollTeam",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "procedures/payroll_helpers.sql::dbo.usp_NotifyPayrollTeam",
+          "line": 17,
+          "label": "sends email via email",
+          "effect_kind": "email",
+          "op": "write",
+          "resource": "email",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "procedures/payroll_helpers.sql::dbo.usp_NotifyPayrollTeam"
+      ],
+      "resources": [
+        {
+          "resource": "email",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "sends email outside the system",
+          "where": "procedures/payroll_helpers.sql:17"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "dbo-usp-purgedraftpayslips",
+      "name": "dbo.usp_PurgeDraftPayslips",
+      "entry_kind": "cli_command",
+      "entry_name": "dbo.usp_PurgeDraftPayslips",
+      "handler": "procedures/payroll_helpers.sql::dbo.usp_PurgeDraftPayslips",
+      "framework": "tsql",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "procedures/payroll_helpers.sql::dbo.usp_PurgeDraftPayslips",
+          "line": 1,
+          "label": "dbo.usp_PurgeDraftPayslips -> dbo.usp_PurgeDraftPayslips",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "procedures/payroll_helpers.sql::dbo.usp_PurgeDraftPayslips",
+          "line": 5,
+          "label": "writes dbo.Payslips",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:dbo.Payslips",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "procedures/payroll_helpers.sql::dbo.usp_PurgeDraftPayslips"
+      ],
+      "resources": [
+        {
+          "resource": "db:dbo.Payslips",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes dbo.Payslips records",
+          "where": "procedures/payroll_helpers.sql:5"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "dbo-usp-runpayroll",
+      "name": "dbo.usp_RunPayroll",
+      "entry_kind": "cli_command",
+      "entry_name": "dbo.usp_RunPayroll",
+      "handler": "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll",
+      "framework": "tsql",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll",
+          "line": 2,
+          "label": "dbo.usp_RunPayroll -> dbo.usp_RunPayroll",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "procedures/payroll_helpers.sql::dbo.usp_PurgeDraftPayslips",
+          "line": 11,
+          "label": "calls dbo.usp_PurgeDraftPayslips",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "procedures/payroll_helpers.sql::dbo.usp_PurgeDraftPayslips",
+          "line": 5,
+          "label": "writes dbo.Payslips",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:dbo.Payslips",
+          "risk": "high_risk"
+        },
+        {
+          "order": 4,
+          "depth": 0,
+          "kind": "effect",
+          "function": "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll",
+          "line": 13,
+          "label": "writes dbo.Payslips",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:dbo.Payslips",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 5,
+          "depth": 0,
+          "kind": "effect",
+          "function": "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll",
+          "line": 15,
+          "label": "reads dbo.Timesheets",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:dbo.Timesheets",
+          "risk": "read_only"
+        },
+        {
+          "order": 6,
+          "depth": 0,
+          "kind": "effect",
+          "function": "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll",
+          "line": 16,
+          "label": "reads dbo.Employees",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:dbo.Employees",
+          "risk": "read_only"
+        },
+        {
+          "order": 7,
+          "depth": 1,
+          "kind": "call",
+          "function": "procedures/payroll_helpers.sql::dbo.usp_NotifyPayrollTeam",
+          "line": 26,
+          "label": "calls dbo.usp_NotifyPayrollTeam",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 8,
+          "depth": 1,
+          "kind": "effect",
+          "function": "procedures/payroll_helpers.sql::dbo.usp_NotifyPayrollTeam",
+          "line": 17,
+          "label": "sends email via email",
+          "effect_kind": "email",
+          "op": "write",
+          "resource": "email",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "procedures/payroll_helpers.sql::dbo.usp_NotifyPayrollTeam",
+        "procedures/payroll_helpers.sql::dbo.usp_PurgeDraftPayslips",
+        "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll"
+      ],
+      "resources": [
+        {
+          "resource": "db:dbo.Employees",
+          "op": "read"
+        },
+        {
+          "resource": "db:dbo.Payslips",
+          "op": "write"
+        },
+        {
+          "resource": "db:dbo.Timesheets",
+          "op": "read"
+        },
+        {
+          "resource": "email",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes dbo.Payslips records",
+          "where": "procedures/payroll_helpers.sql:5"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes dbo.Payslips",
+          "where": "procedures/usp_RunPayroll.sql:13"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends email outside the system",
+          "where": "procedures/payroll_helpers.sql:17"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "dbo-usp-searchemployees",
+      "name": "dbo.usp_SearchEmployees",
+      "entry_kind": "cli_command",
+      "entry_name": "dbo.usp_SearchEmployees",
+      "handler": "procedures/bank_export.sql::dbo.usp_SearchEmployees",
+      "framework": "tsql",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "procedures/bank_export.sql::dbo.usp_SearchEmployees",
+          "line": 22,
+          "label": "dbo.usp_SearchEmployees -> dbo.usp_SearchEmployees",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "procedures/bank_export.sql::dbo.usp_SearchEmployees",
+          "line": 27,
+          "label": "queries database",
+          "effect_kind": "db",
+          "op": "unknown",
+          "resource": "db",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "procedures/bank_export.sql::dbo.usp_SearchEmployees"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "unknown"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "runs dynamic SQL (EXEC (...)); verify its effects",
+          "where": "procedures/bank_export.sql:27"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "trigger-dbo-trg-payslips-audit-on-dbo-payslips",
+      "name": "trigger dbo.trg_Payslips_Audit on dbo.Payslips",
+      "entry_kind": "message_handler",
+      "entry_name": "trigger dbo.trg_Payslips_Audit on dbo.Payslips",
+      "handler": "triggers/trg_Payslips_Audit.sql::dbo.trg_Payslips_Audit",
+      "framework": "tsql",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "triggers/trg_Payslips_Audit.sql::dbo.trg_Payslips_Audit",
+          "line": 1,
+          "label": "trigger dbo.trg_Payslips_Audit on dbo.Payslips -> dbo.trg_Payslips_Audit",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "triggers/trg_Payslips_Audit.sql::dbo.trg_Payslips_Audit",
+          "line": 8,
+          "label": "writes dbo.PayslipAudit",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:dbo.PayslipAudit",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "triggers/trg_Payslips_Audit.sql::dbo.trg_Payslips_Audit"
+      ],
+      "resources": [
+        {
+          "resource": "db:dbo.PayslipAudit",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes dbo.PayslipAudit",
+          "where": "triggers/trg_Payslips_Audit.sql:8"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "job-nightly-payroll-archive-files",
+      "name": "job Nightly payroll / Archive files",
+      "entry_kind": "scheduled_job",
+      "entry_name": "job Nightly payroll / Archive files",
+      "handler": "jobs/nightly_payroll.sql::<job_step_18>",
+      "framework": "sql_agent",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "jobs/nightly_payroll.sql::<job_step_18>",
+          "line": 18,
+          "label": "job Nightly payroll / Archive files -> <job_step_18>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "jobs/nightly_payroll.sql::<job_step_18>",
+          "line": 18,
+          "label": "runs CmdExec",
+          "effect_kind": "process",
+          "op": "write",
+          "resource": "process:CmdExec",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "jobs/nightly_payroll.sql::<job_step_18>"
+      ],
+      "resources": [
+        {
+          "resource": "process:CmdExec",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "runs a program outside the analyzed code; verify its effects",
+          "where": "jobs/nightly_payroll.sql:18"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "job-nightly-payroll-run-payroll",
+      "name": "job Nightly payroll / Run payroll",
+      "entry_kind": "scheduled_job",
+      "entry_name": "job Nightly payroll / Run payroll",
+      "handler": "jobs/nightly_payroll.sql::<job_step_9>",
+      "framework": "sql_agent",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "jobs/nightly_payroll.sql::<job_step_9>",
+          "line": 9,
+          "label": "job Nightly payroll / Run payroll -> <job_step_9>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll",
+          "line": 15,
+          "label": "calls dbo.usp_RunPayroll",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 2,
+          "kind": "call",
+          "function": "procedures/payroll_helpers.sql::dbo.usp_PurgeDraftPayslips",
+          "line": 11,
+          "label": "calls dbo.usp_PurgeDraftPayslips",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 2,
+          "kind": "effect",
+          "function": "procedures/payroll_helpers.sql::dbo.usp_PurgeDraftPayslips",
+          "line": 5,
+          "label": "writes dbo.Payslips",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:dbo.Payslips",
+          "risk": "high_risk"
+        },
+        {
+          "order": 5,
+          "depth": 1,
+          "kind": "effect",
+          "function": "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll",
+          "line": 13,
+          "label": "writes dbo.Payslips",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:dbo.Payslips",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 6,
+          "depth": 1,
+          "kind": "effect",
+          "function": "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll",
+          "line": 15,
+          "label": "reads dbo.Timesheets",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:dbo.Timesheets",
+          "risk": "read_only"
+        },
+        {
+          "order": 7,
+          "depth": 1,
+          "kind": "effect",
+          "function": "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll",
+          "line": 16,
+          "label": "reads dbo.Employees",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:dbo.Employees",
+          "risk": "read_only"
+        },
+        {
+          "order": 8,
+          "depth": 2,
+          "kind": "call",
+          "function": "procedures/payroll_helpers.sql::dbo.usp_NotifyPayrollTeam",
+          "line": 26,
+          "label": "calls dbo.usp_NotifyPayrollTeam",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 9,
+          "depth": 2,
+          "kind": "effect",
+          "function": "procedures/payroll_helpers.sql::dbo.usp_NotifyPayrollTeam",
+          "line": 17,
+          "label": "sends email via email",
+          "effect_kind": "email",
+          "op": "write",
+          "resource": "email",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "jobs/nightly_payroll.sql::<job_step_9>",
+        "procedures/payroll_helpers.sql::dbo.usp_NotifyPayrollTeam",
+        "procedures/payroll_helpers.sql::dbo.usp_PurgeDraftPayslips",
+        "procedures/usp_RunPayroll.sql::dbo.usp_RunPayroll"
+      ],
+      "resources": [
+        {
+          "resource": "db:dbo.Employees",
+          "op": "read"
+        },
+        {
+          "resource": "db:dbo.Payslips",
+          "op": "write"
+        },
+        {
+          "resource": "db:dbo.Timesheets",
+          "op": "read"
+        },
+        {
+          "resource": "email",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes dbo.Payslips records",
+          "where": "procedures/payroll_helpers.sql:5"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes dbo.Payslips",
+          "where": "procedures/usp_RunPayroll.sql:13"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends email outside the system",
+          "where": "procedures/payroll_helpers.sql:17"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    }
+  ],
+  "tools": [],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "operations-agent",
+        "name": "Operations agent",
+        "role": "operations",
+        "description": "Knows the 11 background flow(s) (scheduled jobs, queue consumers, CLI commands) so other agents can explain delayed effects. It has no tools; these flows aren't exposed directly.",
+        "domain": "operations",
+        "flows": [
+          "dbo-fn-netpay",
+          "dbo-usp-addtimesheet",
+          "dbo-usp-exporttobank",
+          "dbo-usp-getpayslip",
+          "dbo-usp-notifypayrollteam",
+          "dbo-usp-purgedraftpayslips",
+          "dbo-usp-runpayroll",
+          "dbo-usp-searchemployees",
+          "job-nightly-payroll-archive-files",
+          "job-nightly-payroll-run-payroll",
+          "trigger-dbo-trg-payslips-audit-on-dbo-payslips"
+        ],
+        "tool_flows": [],
+        "risk": "high_risk"
+      }
+    ],
+    "approvals": [],
+    "notes": ""
+  },
+  "multimodal": [],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "No read-only HTTP flows were found; start by adding a lookup endpoint or review the excluded paths.",
+        "effort": "S",
+        "effort_days": 2,
+        "risk": "read_only",
+        "tool_flows": [],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "No low-risk write tools were proposed; use this phase to put approvals and auth in place for phase 3.",
+        "effort": "S",
+        "effort_days": 2,
+        "risk": "read_only",
+        "tool_flows": [],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 0 specialist agent(s) over the phase 1-2 tools.",
+        "effort": "S",
+        "effort_days": 4,
+        "risk": "read_only",
+        "tool_flows": [],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

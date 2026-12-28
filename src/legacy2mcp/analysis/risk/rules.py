@@ -48,6 +48,8 @@ DELETE_VERBS = {
     "rmdirsync",
     "bulk_delete",
 }
+# Programs that can do anything to the machine they run on.
+_DANGEROUS_PROCESS_VERBS = {"xp_cmdshell"}
 _AUTH_MIDDLEWARE_RE = re.compile(
     r"(auth|login|jwt|token|permission|session|protect|require_?user|verify|passport|current_user|admin"
     r"|secured)",
@@ -166,6 +168,9 @@ def classify_effect(effect: SideEffect, resource_label: str = "") -> tuple[str, 
     """(risk level, reason text or None for read-only) for one side effect."""
     kind, op = effect.kind, effect.op
     target = resource_label or effect.detail or kind
+    if kind == "process":  # before the read check: what a program does is never known to be a read
+        level = HIGH if effect.verb in _DANGEROUS_PROCESS_VERBS else LOW
+        return level, "runs a program outside the analyzed code; verify its effects"
     if op == "read":
         return READ_ONLY, None
     if kind == "payment":
@@ -188,8 +193,8 @@ def classify_effect(effect: SideEffect, resource_label: str = "") -> tuple[str, 
         if op == "unknown":
             if effect.verb == "select for update":
                 return LOW, "locks database rows (SELECT FOR UPDATE)"
-            if effect.verb == "execute immediate":
-                return LOW, "runs dynamic SQL (EXECUTE IMMEDIATE); verify its effects"
+            if effect.verb in ("execute immediate", "dynamic sql"):
+                return LOW, f"runs dynamic SQL ({effect.call}); verify its effects"
             if effect.verb == "unresolved source":
                 return LOW, "PL/SQL source could not be resolved; verify its effects"
             if effect.verb == "stored procedure":

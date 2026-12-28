@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **T-SQL (SQL Server) analyzer** (#81): `legacy2mcp analyze` reads stored
+  procedures, functions, triggers and SQL Server Agent job steps from `.sql`
+  files, with no new dependency. It reports table reads and writes (including
+  `MERGE`, `TRUNCATE` and linked servers), `sp_send_dbmail`, HTTP through
+  `sp_OACreate`, and `xp_cmdshell`, and follows `EXEC` across files. Dynamic
+  SQL and procedures whose source isn't in the scanned code are flagged for
+  review. UTF-16 files, as saved by SQL Server Management Studio, are read.
+- **`process` side effect** (#81): code that runs an external program is
+  reported as "runs a program outside the analyzed code; verify its effects".
+  It is never read-only, and `xp_cmdshell` is high-risk.
+
+### Changed
+- `.sql` files that are neither Oracle PL/SQL nor T-SQL are still skipped, but
+  are now counted in the report's appendix.
+
 ## [0.12.0] - 2026-12-27
 
 ### Removed

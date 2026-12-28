@@ -19,6 +19,7 @@ class Resolver:
     def __init__(self, modules: list[Module]):
         self.modules = modules
         self.plsql_functions: dict[str, list[str]] = {}
+        self.tsql_functions: dict[str, list[str]] = {}
         self.elixir_by_base: dict[str, list[tuple[str, str, int]]] = {}
         # Scala: `OrderRepository.insert` -> every file::qualname that declares
         # it. Scala names no file in a wildcard import (`import models._`), so
@@ -36,6 +37,10 @@ class Resolver:
                 if m.language == "plsql":
                     self.plsql_functions.setdefault(
                         f.qualname, []
+                    ).append(f"{m.path}::{f.qualname}")
+                if m.language == "tsql":
+                    self.tsql_functions.setdefault(
+                        self._tsql_key(f.qualname), []
                     ).append(f"{m.path}::{f.qualname}")
                 if m.language == "elixir":
                     # `Mod.fun/2` is filed under `Mod.fun`, so a call resolves
@@ -103,6 +108,27 @@ class Resolver:
                 return key
         return None
 
+    @staticmethod
+    def _tsql_key(name: str, schema: str = "dbo") -> str:
+        """T-SQL names ignore case, and one without a schema is in `dbo`."""
+        return (name if "." in name else f"{schema}.{name}").lower()
+
+    def _tsql_function(self, name: str, caller_module: Module, caller_qualname: str) -> str | None:
+        """An unqualified name is looked up in the caller's schema, then in `dbo`."""
+        names = [self._tsql_key(name)]
+        if "." not in name and "." in caller_qualname:
+            names.insert(0, self._tsql_key(name, caller_qualname.partition(".")[0]))
+        elif name.count(".") == 2:  # `Payroll..usp_Run`: files don't say which database they are for
+            _, schema, procedure = name.split(".")
+            names.append(self._tsql_key(procedure, schema or "dbo"))
+        for key in names:
+            matches = self.tsql_functions.get(key, [])
+            local = [m for m in matches if m.startswith(f"{caller_module.path}::")]
+            if matches:
+                matches = local or matches
+                return matches[0] if len(matches) == 1 else None
+        return None
+
     def function(
         self, name: str, caller_module: Module | None = None, caller_qualname: str = ""
     ) -> str | None:
@@ -131,6 +157,9 @@ class Resolver:
 
             matches = self.plsql_functions.get(name, [])
             return matches[0] if len(matches) == 1 else None
+
+        if caller_module is not None and caller_module.language == "tsql":
+            return self._tsql_function(name, caller_module, caller_qualname)
 
         call_arity = None
         if caller_module is not None and caller_module.language == "elixir":
