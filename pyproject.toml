@@ -43,6 +43,7 @@ dependencies = [
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
+    "pytest-randomly>=3.15,<6",
     "flask>=3.0",
     "lxml>=5.0",
     "pathspec>=0.12,<2",
