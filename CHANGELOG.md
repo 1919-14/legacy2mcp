@@ -123,6 +123,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 - `.sql` files that are neither Oracle PL/SQL nor T-SQL are still skipped, but
   are now counted in the report's appendix.
+### Added
+- **PHP analyzer** (#63): `legacy2mcp analyze` reads PHP codebases offline with
+  `tree-sitter-php`; no PHP toolchain is needed and nothing is run. Entry points
+  come from Laravel routes, resources, Artisan commands and the scheduler,
+  Symfony `#[Route]` attributes and annotations, and plain PHP pages. Flows
+  follow typed and injected services, Eloquent models and queued jobs across
+  files. A handler, call or include that can't be resolved is reported with its
+  `file:line` and never comes out read-only.
 
 ## [0.12.0] - 2026-12-27
 

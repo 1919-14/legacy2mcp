@@ -18,6 +18,7 @@ from legacy2mcp._url_userinfo import strip_url_userinfo
 from legacy2mcp.analysis import frameworks as fw_detect
 from legacy2mcp.analysis.analyzers import Analyzer, FileResult, Mount, default_analyzers
 from legacy2mcp.analysis.analyzers.base import NestJSGlobalPrefix
+from legacy2mcp.analysis.analyzers.php import link_php
 from legacy2mcp.analysis.analyzers.python import join_route, normalize_path
 from legacy2mcp.analysis.flows import trace_flows
 from legacy2mcp.analysis.graph import Resolver, build_graph
@@ -67,6 +68,7 @@ def run_analysis(
         f"(pip install \"legacy2mcp[analyze]\") for tree-sitter support."
         for lang, count in sorted(unparsed.items())
     ]
+    link_php(results)
     modules = [r.module for r in results]
     # Analyzers record each outbound URL with whatever userinfo the source
     # literal carries. Strip that userinfo here, once, before any graph,
@@ -669,6 +671,8 @@ _RUBY_FRAMEWORKS = {"rails", "sinatra"}
 # Perl's `param` merges query and body values the same way, so its frameworks
 # take the same rule.
 _PERL_FRAMEWORKS = {"cgi", "mojolicious", "dancer", "catalyst"}
+# So does `$request->input()`, and `$_REQUEST` itself.
+_PHP_FRAMEWORKS = {"laravel", "symfony", "php"}
 _JS_PLUMBING = {"req", "res", "request", "response", "next", "ctx", "context"}
 
 _PRIMITIVES = {None, "str", "int", "float", "bool", "Optional[str]", "Optional[int]", "int | None", "str | None",
@@ -713,7 +717,7 @@ def _locate_params(ep: EntryPoint) -> EntryPoint:
             params.append(p)
             continue
         elif p.location is None:
-            if ep.framework in _RUBY_FRAMEWORKS or ep.framework in _PERL_FRAMEWORKS:
+            if ep.framework in _RUBY_FRAMEWORKS | _PERL_FRAMEWORKS | _PHP_FRAMEWORKS:
                 # Ruby's `params` merges path, query and body values, so a bare
                 # `params[:x]` has no location of its own: the verb decides.
                 p = replace(p, location="query" if ep.method in {"GET", "HEAD", "DELETE", "OPTIONS"} else "body")

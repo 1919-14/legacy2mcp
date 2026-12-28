@@ -195,12 +195,15 @@ def _description(flow: Flow, labels: dict[str, str]) -> str:
     else:
         lead = f"{flow.method} {flow.path}"
     reads = sorted({labels.get(r.resource, r.resource) for r in flow.resources if r.op == "read"})
-    writes = sorted({labels.get(r.resource, r.resource) for r in flow.resources if r.op != "read"})
+    writes = sorted({labels.get(r.resource, r.resource) for r in flow.resources
+                     if r.op != "read" and r.resource != "unresolved"})
     parts = [lead + "."]
     if reads:
         parts.append("Reads " + ", ".join(reads) + ".")
     if writes:
         parts.append("Changes " + ", ".join(writes) + ".")
+    if any(r.resource == "unresolved" for r in flow.resources):
+        parts.append("Makes calls that could not be resolved.")
     return " ".join(parts)
 
 

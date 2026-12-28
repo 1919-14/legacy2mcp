@@ -10,6 +10,7 @@ from legacy2mcp.analysis.analyzers import (
     javascript,
     kotlin,
     perl,
+    php,
     ruby,
     scala,
 )
@@ -21,6 +22,7 @@ from legacy2mcp.analysis.analyzers.fortran import FortranAnalyzer
 from legacy2mcp.analysis.analyzers.java import JavaAnalyzer
 from legacy2mcp.analysis.analyzers.kotlin import KotlinAnalyzer
 from legacy2mcp.analysis.analyzers.perl import PerlAnalyzer
+from legacy2mcp.analysis.analyzers.php import PhpAnalyzer
 from legacy2mcp.analysis.analyzers.plsql import PLSQLAnalyzer
 from legacy2mcp.analysis.analyzers.python import PythonAnalyzer
 from legacy2mcp.analysis.analyzers.ruby import RubyAnalyzer
@@ -50,6 +52,8 @@ def default_analyzers() -> list[Analyzer]:
         analyzers.append(cpp.CppAnalyzer())
     if fortran.available():
         analyzers.append(fortran.FortranAnalyzer())
+    if php.available():
+        analyzers.append(php.PhpAnalyzer())
     return analyzers
 
 
@@ -66,6 +70,7 @@ __all__ = [
     "Mount",
     "PLSQLAnalyzer",
     "PerlAnalyzer",
+    "PhpAnalyzer",
     "PythonAnalyzer",
     "RubyAnalyzer",
     "ScalaAnalyzer",

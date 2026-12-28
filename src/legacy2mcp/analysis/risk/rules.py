@@ -84,7 +84,7 @@ def is_auth_middleware(qualified: str) -> bool:
         # CFML: Application.cfc's per-request prelude runs before every page, so
         # a login check in onRequestStart/onRequest is the app-wide gate.
         return True
-    if qualified == "starlette.authentication.requires":  # @requires("authenticated")
+    if qualified in {"starlette.authentication.requires", "symfony.IsGranted"}:  # @requires("authenticated")
         return True
     name = _middleware_name(qualified)
     guard_name = name.split("(", 1)[0]
@@ -218,6 +218,12 @@ def classify_effect(effect: SideEffect, resource_label: str = "") -> tuple[str, 
         if is_delete(effect):
             return LOW, "deletes local files"
         return LOW, f"writes files ({target})" if effect.detail else "writes files"
+    if kind == "unresolved":
+        if effect.verb == "include":
+            return LOW, f"includes {effect.call}, which is not followed; its effects are unverified"
+        if effect.verb == "parse error":
+            return LOW, f"contains {effect.call}; its effects are unverified"
+        return LOW, f"calls {effect.call}, which could not be resolved; its effects are unverified"
     return LOW, f"{kind} {op}"
 
 

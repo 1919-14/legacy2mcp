@@ -78,6 +78,7 @@
   <img alt="Perl" title="Perl" src="https://cdn.simpleicons.org/perl" width="32">
   <img alt="C++" title="C++" src="https://cdn.simpleicons.org/cplusplus" width="32">
   <img alt="Fortran" title="Fortran" src="https://cdn.simpleicons.org/fortran" width="32">
+  <img alt="PHP" title="PHP" src="https://cdn.simpleicons.org/php" width="32">
 </div>
 <p align="center"><sub>…plus ColdFusion (CFML), Oracle PL/SQL, T-SQL (SQL Server) and Classic ASP.</sub></p>
 
@@ -175,6 +176,7 @@ The full walkthrough is in the [analyze guide](docs/analyze.md) and the [CLI gui
 | **Perl** | CGI, Mojolicious, Dancer/Dancer2, Catalyst |
 | **C++** | Crow, Drogon, Pistache, cpprestsdk, Boost.Beast (best-effort) |
 | **Fortran** | `program` units and public module procedures as batch jobs, embedded SQL, file I/O, `system`/`execute_command_line` |
+| **PHP** | Laravel (routes, Artisan, scheduler), Symfony (attributes, annotations), plain PHP pages |
 | **ColdFusion (CFML)** | `.cfm` pages, remote CFC methods, ColdBox, FW/1 |
 | **Oracle PL/SQL** | Packages, ORDS REST handlers, Oracle Scheduler, `DBMS_JOB` |
 | **T-SQL (SQL Server)** | Stored procedures, functions, triggers, SQL Server Agent jobs |

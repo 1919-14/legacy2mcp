@@ -29,6 +29,9 @@ from legacy2mcp.analysis.risk import rules
 
 MAX_DEPTH = 8
 MAX_STEPS = 150
+# PHP: a flow whose handler is unresolved, or that is too long to follow to its
+# end, is not read-only, whatever its method.
+_UNRESOLVED_NEVER_READ = {"laravel", "symfony", "php"}
 _OP_RANK = {"read": 0, "unknown": 1, "write": 2}
 _EFFECT_VERB = {
     ("db", "read"): "reads", ("db", "write"): "writes", ("db", "unknown"): "queries",
@@ -37,6 +40,7 @@ _EFFECT_VERB = {
     ("email", "write"): "sends email via", ("queue", "write"): "enqueues to",
     ("file", "write"): "writes", ("auth", "read"): "checks", ("auth", "write"): "changes",
     ("process", "write"): "runs", ("process", "unknown"): "runs", ("process", "read"): "runs",
+    ("unresolved", "unknown"): "makes",
 }
 
 
@@ -94,6 +98,11 @@ class _Tracer:
                 flow.risk = rules.HIGH if entry.method == "DELETE" else rules.LOW
                 flow.reasons.append(RiskReason(
                     flow.risk, "write route handler is unresolved; effects and risk are unverified", where
+                ))
+            elif entry.framework in _UNRESOLVED_NEVER_READ:
+                flow.risk = rules.LOW
+                flow.reasons.append(RiskReason(
+                    flow.risk, "handler is unresolved; effects and risk are unverified", where
                 ))
             flow.authenticated = rules.is_authenticated(entry, False)
             if flow.authenticated is False and entry.method in {"POST", "PUT", "PATCH", "DELETE"}:

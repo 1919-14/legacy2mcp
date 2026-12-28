@@ -61,6 +61,7 @@ LANGUAGE_BY_EXT = {
     ".f": "fortran",
     ".f90": "fortran",
     ".for": "fortran",
+    ".php": "php",
 }
 
 # Files with no extension that are still source: Play's route table lives at
