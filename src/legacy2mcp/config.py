@@ -19,13 +19,12 @@ from __future__ import annotations
 import codecs
 import ipaddress
 import json
-import math
 import os
 import re
 import ssl
 import unicodedata
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 import yaml
@@ -37,6 +36,31 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+# A timeout passed to a socket/HTTP/database client must be usable: YAML
+# can express .inf/.nan, and gt=0 alone still admits infinity.
+PositiveFiniteFloat = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+
+# Unicode categories that must never appear in a SOAP operation name:
+# control (Cc, incl. the YAML line breaks CR/LF/NEL), format (Cf, incl.
+# bidi marks/overrides, zero-width characters and BOM), surrogates
+# (Cs), and the line/paragraph separators (Zl/Zp). A WSDL is untrusted
+# input and an XML attribute can smuggle e.g. a newline in as &#10;;
+# no real operation name (an XML NCName) contains any of these, so a
+# name carrying one is malformed and must fail closed everywhere:
+# dropped from generated configs, refused in include/exclude lists,
+# and never exposed as a tool. Broader than has_control_characters()
+# below, which deliberately tolerates Cf in e.g. folder names.
+_MALFORMED_OPERATION_NAME_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+
+
+def has_malformed_operation_name_characters(text: str) -> bool:
+    """True if a SOAP operation name carries a control/format character
+    (see _MALFORMED_OPERATION_NAME_CATEGORIES)."""
+    return any(
+        unicodedata.category(char) in _MALFORMED_OPERATION_NAME_CATEGORIES
+        for char in text
+    )
 
 
 class ConfigError(Exception):
@@ -254,7 +278,7 @@ class SoapAdapterSettings(BaseModel):
     # Safety default: SOAP operations that look like writes (Create/Update/
     # Delete/Cancel/...) require this flag before they're exposed at all.
     allow_write_operations: bool = False
-    timeout_seconds: float = 15.0
+    timeout_seconds: PositiveFiniteFloat = 15.0
 
     @model_validator(mode="after")
     def _allowlist_needs_include_operations(self) -> SoapAdapterSettings:
@@ -265,6 +289,25 @@ class SoapAdapterSettings(BaseModel):
                 "names, or use operation_policy: heuristic."
             )
         return self
+
+    @field_validator("include_operations", "exclude_operations")
+    @classmethod
+    def _operation_names_are_well_formed(
+        cls, value: list[str] | None
+    ) -> list[str] | None:
+        # Fail closed at load: a blank name matches nothing (an
+        # allowlist of blanks would silently expose zero tools), and a
+        # name with control/format characters is malformed -- it must
+        # never be listed, let alone matched against the WSDL. The
+        # offending name is not echoed: it may carry terminal escapes.
+        for name in value or []:
+            if not name.strip() or has_malformed_operation_name_characters(name):
+                raise ValueError(
+                    "include_operations/exclude_operations entries must be "
+                    "non-blank operation names without control or format "
+                    "characters."
+                )
+        return value
 
     @field_validator("service_address")
     @classmethod
@@ -359,7 +402,7 @@ class DbAdapterSettings(BaseModel):
     tables: list[DbTableSettings] = Field(default_factory=list)
     queries: list[DbQuerySettings] = Field(default_factory=list)
     procedures: list[DbProcedureSettings] = Field(default_factory=list)
-    timeout_seconds: float = 15.0
+    timeout_seconds: PositiveFiniteFloat = 15.0
 
     @model_validator(mode="after")
     def _check_procedures(self) -> DbAdapterSettings:
@@ -403,7 +446,7 @@ class CassandraAdapterSettings(BaseModel):
     password_env: str | None = None
     allow_write_operations: bool = False
     tables: list[CassandraTableSettings] = Field(default_factory=list)
-    timeout_seconds: float = 15.0
+    timeout_seconds: PositiveFiniteFloat = 15.0
 
     @model_validator(mode="after")
     def _check_tables(self) -> CassandraAdapterSettings:
@@ -480,7 +523,7 @@ class RestAdapterSettings(BaseModel):
     auth: RestAuthConfig = Field(default_factory=NoAuthConfig)
     accept: str | None = None
     allow_write_operations: bool = False
-    timeout_seconds: float = 15.0
+    timeout_seconds: PositiveFiniteFloat = 15.0
     endpoints: list[RestEndpointSettings] = Field(default_factory=list)
 
     @field_validator("accept")
@@ -529,7 +572,7 @@ class GraphQLAdapterSettings(BaseModel):
     auth: RestAuthConfig = Field(default_factory=NoAuthConfig)
     # Mutations are writes: none is exposed unless this is true.
     allow_write_operations: bool = False
-    timeout_seconds: float = Field(default=15.0, gt=0)
+    timeout_seconds: PositiveFiniteFloat = Field(default=15.0)
     # Custom scalars a variable may use, mapped to the JSON type the server
     # accepts them as (e.g. DateTime: string). Any other non-built-in type
     # is a config error rather than an unchecked object.
@@ -617,15 +660,9 @@ class ElasticsearchAdapterSettings(BaseModel):
     username_env: str | None = Field(default=None, min_length=1)
     password_env: str | None = Field(default=None, min_length=1)
     api_key_env: str | None = Field(default=None, min_length=1)
-    timeout_seconds: float = Field(default=15.0, gt=0)
+    timeout_seconds: PositiveFiniteFloat = Field(default=15.0)
     indices: list[SearchIndexSettings] = Field(min_length=1)
 
-    @field_validator("timeout_seconds")
-    @classmethod
-    def _finite_timeout(cls, value: float) -> float:
-        if not math.isfinite(value):
-            raise ValueError("timeout_seconds must be finite")
-        return value
 
     @field_validator("username_env", "password_env", "api_key_env")
     @classmethod
@@ -822,7 +859,7 @@ class QueueAdapterSettings(BaseModel):
     sasl_mechanism: Literal["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"] | None = None
     # Publishing (or putting) is a write: no write tool exists unless this is true.
     allow_write_operations: bool = False
-    timeout_seconds: float = Field(default=5.0, gt=0)
+    timeout_seconds: PositiveFiniteFloat = Field(default=5.0)
     # Largest body a write may send; a read body beyond it is cut short.
     max_body_bytes: int = Field(default=65536, ge=1)
     queues: list[QueueSettings] = Field(default_factory=list)
@@ -1064,7 +1101,7 @@ class JmsAdapterSettings(BaseModel):
     url_env: str = Field(min_length=1)
     # Sending is a write: no send tool exists unless this is true.
     allow_write_operations: bool = False
-    timeout_seconds: float = Field(default=5.0, gt=0)
+    timeout_seconds: PositiveFiniteFloat = Field(default=5.0)
     # Largest body a send may publish; a longer browsed body is cut short.
     max_body_bytes: int = Field(default=65536, ge=1)
     destinations: list[JmsDestinationSettings] = Field(default_factory=list)
@@ -1172,7 +1209,7 @@ class MqttAdapterSettings(BaseModel):
     # Publishing is a write: no publish tool exists unless this is true.
     allow_write_operations: bool = False
     # Connecting, and waiting for the broker to confirm a subscribe or a QoS 1 publish.
-    timeout_seconds: float = Field(default=5.0, gt=0)
+    timeout_seconds: PositiveFiniteFloat = Field(default=5.0)
     # How long a latest call waits for messages after subscribing. A retained
     # message arrives at once; without one, only what's published meanwhile is seen.
     wait_seconds: float = Field(default=2.0, gt=0, le=60)
@@ -1269,7 +1306,7 @@ class OpcUaAdapterSettings(BaseModel):
     # the clear. Set this only for a lab or an isolated network.
     allow_insecure_credentials: bool = False
     # Covers the whole call: connect, secure channel, session, read, close.
-    timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+    timeout_seconds: PositiveFiniteFloat = Field(default=5.0, le=60)
     nodes: list[OpcUaNodeSettings] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -1374,7 +1411,7 @@ class RedisAdapterSettings(BaseModel):
     # SET/DEL are writes: no write tool exists unless this is true, and each
     # key also needs writes: true.
     allow_write_operations: bool = False
-    timeout_seconds: float = Field(default=5.0, gt=0)
+    timeout_seconds: PositiveFiniteFloat = Field(default=5.0)
     # Largest list, set or hash read, whatever a key's own max_items says.
     max_items: int = Field(default=100, ge=1, le=1000)
     # Longest string, hash value, list element or set member returned; anything
@@ -1491,7 +1528,7 @@ class MongoAdapterSettings(BaseModel):
     database: str = Field(min_length=1)
     # No write tools exist yet; kept so the safety default is explicit in config.
     allow_write_operations: bool = False
-    timeout_seconds: float = Field(default=15.0, gt=0)
+    timeout_seconds: PositiveFiniteFloat = Field(default=15.0)
     collections: list[MongoCollectionSettings] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -1599,7 +1636,7 @@ class SapAdapterSettings(BaseModel):
     connection: SapConnectionSettings
     functions: list[SapFunctionSettings] = Field(default_factory=list)
     allow_write_operations: bool = False
-    timeout_seconds: float = Field(default=15.0, gt=0)
+    timeout_seconds: PositiveFiniteFloat = Field(default=15.0)
 
     @model_validator(mode="after")
     def _safe_distinct_functions(self) -> SapAdapterSettings:
@@ -1841,7 +1878,7 @@ class FileDropAdapterSettings(BaseModel):
     # the drop sets `write: true`.
     allow_write_operations: bool = False
     # Covers a whole call: connect, log in, transfer.
-    timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+    timeout_seconds: PositiveFiniteFloat = Field(default=30.0, le=300)
     max_list_results: int = Field(default=100, ge=1, le=1000)
     drops: list[FileDropSettings] = Field(min_length=1)
 
@@ -1936,7 +1973,7 @@ class Iso8583AdapterSettings(BaseModel):
 
     # Kept for the adapter convention; no write tools are implemented.
     allow_write_operations: bool = False
-    timeout_seconds: float = Field(default=5.0, gt=0)
+    timeout_seconds: PositiveFiniteFloat = Field(default=5.0)
     # Bound the raw message bytes accepted from a caller.
     max_message_bytes: int = Field(default=4096, ge=1, le=1_048_576)
     # Bound spec files read from disk.
@@ -2206,7 +2243,7 @@ class Hl7AdapterSettings(BaseModel):
     # flag exists so every adapter reads the same, and has no effect today:
     # there is no write tool to turn on.
     allow_write_operations: bool = False
-    timeout_seconds: float = Field(default=10.0, gt=0, le=600)
+    timeout_seconds: PositiveFiniteFloat = Field(default=10.0, le=600)
     # Largest MLLP response (and largest message to parse), in bytes. Parsing
     # can take several hundred times that in memory.
     max_response_bytes: int = Field(default=1_048_576, ge=1024)
@@ -2390,7 +2427,7 @@ class GrpcAdapterSettings(BaseModel):
     # instead of the default roots.
     ca_bundle_env: str | None = Field(default=None, min_length=1)
     # The bounds also refuse inf and NaN.
-    timeout_seconds: float = Field(default=15.0, gt=0, le=300)
+    timeout_seconds: PositiveFiniteFloat = Field(default=15.0, le=300)
     max_response_bytes: int = Field(default=4 * 1024 * 1024, ge=1, le=_GRPC_MAX_RESPONSE_BYTES)
     allow_write_operations: bool = False
     operations: list[GrpcOperationSettings] = Field(default_factory=list)

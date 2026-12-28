@@ -156,7 +156,10 @@ through the exact SOAP service and port recorded during tool discovery.
 The allowlist only ever narrows. In both modes `exclude_operations` is a
 veto, and an operation whose name looks like a write (`Create*`, `send*`,
 `reset*`, …) still needs `allow_write_operations: true` even when it is
-listed. Listing an operation is never, by itself, permission to write.
+listed. Listing an operation is never, by itself, permission to write. Operation
+names carrying control or format characters are malformed and fail closed:
+they are refused in `include_operations`/`exclude_operations`, dropped from
+generated configs, and never exposed as tools.
 
 `legacy2mcp init --wsdl-url ...` reads the WSDL and generates
 `operation_policy: allowlist` with `include_operations` pre-filled with the

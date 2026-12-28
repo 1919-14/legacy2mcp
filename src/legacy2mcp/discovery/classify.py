@@ -18,8 +18,10 @@ be turned on.
 
 from __future__ import annotations
 
+import logging
 from urllib.parse import urlsplit
 
+from legacy2mcp.config import has_malformed_operation_name_characters
 from legacy2mcp.discovery.contract import ContractError, ContractOperation, LegacyInterfaceContract
 from legacy2mcp.discovery.heuristics import looks_like_write
 from legacy2mcp.discovery.llm import OpenAiLlmClient
@@ -31,6 +33,8 @@ from legacy2mcp.discovery.scan import DbFinding, RouteFinding, ScanResult, SoapF
 # `procedures:`) -- they get skipped with an explanatory TODO rather than
 # silently dropped.
 _INVOCABLE_SOURCE_KINDS = {"rest", "queue"}
+
+logger = logging.getLogger(__name__)
 
 # What a queue contract's side_effect says about the queue's direction.
 # "unknown" (the contract's spelling of `direction: both`) gets both tools.
@@ -94,6 +98,28 @@ def _soap_config(
     if operation_names is not None:
         # Deduplicate, keeping WSDL order.
         names = list(dict.fromkeys(operation_names))
+        # A WSDL is untrusted input, and write-looking names are spliced
+        # into the generated YAML as comment lines: a name containing a
+        # newline could break out of its comment and inject config keys
+        # (service_address, allow_write_operations). Drop any name with
+        # control/format characters outright, read- or write-looking alike --
+        # no real operation name contains one. The warning counts them
+        # without echoing a name, since TODOs are written into the YAML
+        # header as comments too.
+        dropped = [name for name in names if has_malformed_operation_name_characters(name)]
+        if dropped:
+            names = [name for name in names if not has_malformed_operation_name_characters(name)]
+            logger.warning(
+                "Dropping %d SOAP operation name(s) containing control "
+                "or format characters from the generated config: %r",
+                len(dropped),
+                dropped,
+            )
+            todos.append(
+                f"Dropped {len(dropped)} SOAP operation name(s) containing "
+                "control or format characters -- they are not listed in this config. "
+                "Check the WSDL for malformed operation names."
+            )
         reads = [name for name in names if not looks_like_write(name)]
         writes = [name for name in names if looks_like_write(name)]
         if reads:

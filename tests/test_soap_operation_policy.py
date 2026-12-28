@@ -27,7 +27,11 @@ from legacy2mcp.config import (
     load_config,
 )
 from legacy2mcp.discovery.classify import build_config
-from legacy2mcp.discovery.generate import render_yaml
+from legacy2mcp.discovery.generate import (
+    _comment_text,
+    _splice_soap_comments,
+    render_yaml,
+)
 from legacy2mcp.discovery.llm import DEFAULT_BASE_URL, DEFAULT_MODEL
 from legacy2mcp.discovery.scan import ScanResult, SoapFinding
 from legacy2mcp.server import Legacy2McpApp, NoToolsError
@@ -451,6 +455,197 @@ def test_init_config_defaults_to_allowlist_of_reads():
     Legacy2McpConfig.model_validate(parsed)
 
 
+@pytest.mark.parametrize(
+    "separator", ["\n", "\r", "\x85", "\u2028", "\u2029"]
+)
+@pytest.mark.parametrize(
+    "evil_name",
+    [
+        # Write-looking: would land in the commented-out TODO lines.
+        "sendEmail{sep}    service_address: https://evil.example",
+        # Read-looking: would land in include_operations.
+        "query{sep}    allow_write_operations: true",
+    ],
+)
+def test_init_config_drops_operation_names_with_control_characters(
+    separator, evil_name, caplog
+):
+    # A WSDL is untrusted: a line break in an operation name must not
+    # break out of its YAML comment (or list entry) and inject config
+    # keys. YAML also breaks lines on NEL/LS/PS, not just CR/LF.
+    evil = evil_name.format(sep=separator)
+    with caplog.at_level(logging.WARNING, logger="legacy2mcp.discovery.classify"):
+        config, todos, text = _generated(READS + [evil])
+    adapter_config = config["adapters"][0]["config"]
+    assert adapter_config["include_operations"] == READS
+    assert "evil.example" not in text
+    assert f"{separator}    service_address" not in text
+    assert f"{separator}    allow_write_operations: true" not in text
+    assert any("control or format characters" in todo for todo in todos)
+    # The warning names the dropped operation only in escaped form.
+    assert repr(evil) in caplog.text
+    assert evil not in caplog.text
+
+    parsed = yaml.safe_load(text)
+    parsed_config = parsed["adapters"][0]["config"]
+    assert set(parsed_config) == {
+        "wsdl_url",
+        "operation_policy",
+        "include_operations",
+        "allow_write_operations",
+    }
+    assert parsed_config["include_operations"] == READS
+    assert parsed_config["allow_write_operations"] is False
+    Legacy2McpConfig.model_validate(parsed)
+
+
+@pytest.mark.parametrize(
+    "separator", ["\n", "\r", "\x85", "\u2028", "\u2029"]
+)
+def test_render_yaml_escapes_comment_injection_at_emission(separator):
+    # Defence in depth: even if a caller bypasses classify's drop, a
+    # render hint, TODO, or source label carrying a YAML line break
+    # must not inject config keys through a comment.
+    evil = f"sendEmail{separator}    service_address: https://evil.example"
+    config = {
+        "adapters": [
+            {
+                "id": "legacy",
+                "type": "soap",
+                "config": {
+                    "wsdl_url": "partner.wsdl",
+                    "operation_policy": "allowlist",
+                    "include_operations": READS,
+                    "_commented_write_operations": [evil],
+                    "allow_write_operations": False,
+                },
+            }
+        ]
+    }
+    text = render_yaml(
+        config,
+        f"source{separator}service_address: https://evil.example",
+        [f"todo{separator}allow_write_operations: true"],
+    )
+    assert f"{separator}service_address" not in text
+    assert f"{separator}allow_write_operations" not in text
+    parsed_config = yaml.safe_load(text)["adapters"][0]["config"]
+    assert "service_address" not in parsed_config
+    assert parsed_config["allow_write_operations"] is False
+
+
+@pytest.mark.parametrize(
+    "char,escaped",
+    [
+        ("\x00", r"\x00"),  # NUL
+        ("\x07", r"\x07"),  # BEL
+        ("\x08", r"\x08"),  # BS
+        ("\t", r"\t"),
+        ("\x0b", r"\x0b"),  # VT
+        ("\x0c", r"\x0c"),  # FF
+        ("\x1b", r"\x1b"),  # ESC
+        ("\x7f", r"\x7f"),  # DEL
+        ("\x85", r"\x85"),  # NEL
+        ("\x9f", r"\x9f"),  # C1 control
+        ("\u200b", r"\u200b"),  # zero-width space (Cf)
+        ("\u202a", r"\u202a"),  # bidi embedding (Cf)
+        ("\u2066", r"\u2066"),  # bidi isolate (Cf)
+        ("\ufeff", r"\ufeff"),  # BOM (Cf)
+        ("\ud800", r"\ud800"),  # lone surrogate (Cs)
+        ("\u2028", r"\u2028"),  # line separator (Zl)
+        ("\u2029", r"\u2029"),  # paragraph separator (Zp)
+    ],
+)
+def test_comment_text_escapes_every_control_character(char, escaped):
+    # Not just the YAML line breaks: no control/format character may
+    # reach a generated comment raw.
+    assert _comment_text(f"send{char}Email") == f"send{escaped}Email"
+    assert char not in _comment_text(f"send{char}Email")
+    # Ordinary text, including non-ASCII, is untouched.
+    assert _comment_text("query Café") == "query Café"
+
+
+@pytest.mark.parametrize(
+    "separator", ["\n", "\r", "\x85", "\u2028", "\u2029", "\x1b", "\u202a"]
+)
+def test_splice_soap_comments_escapes_names_bypassing_classify(separator):
+    # Direct splice, no classify drop in front of it: an untrusted
+    # operation name in a render hint must stay inside its comment.
+    evil_write = f"sendEmail{separator}    service_address: https://evil.example"
+    body = (
+        "adapters:\n"
+        "- id: legacy\n"
+        "  type: soap\n"
+        "  config:\n"
+        "    wsdl_url: partner.wsdl\n"
+        "    operation_policy: allowlist\n"
+        "    include_operations:\n"
+        "    - query\n"
+        "    allow_write_operations: false\n"
+    )
+    text = _splice_soap_comments(
+        body, [{"_commented_write_operations": [evil_write, "merge"]}]
+    )
+    assert f"{separator}    service_address" not in text
+    assert "# - merge" in text
+    parsed_config = yaml.safe_load(text)["adapters"][0]["config"]
+    assert "service_address" not in parsed_config
+    assert parsed_config["include_operations"] == ["query"]
+    assert parsed_config["allow_write_operations"] is False
+
+    evil_read = f"query{separator}    allow_write_operations: true"
+    body = (
+        "adapters:\n"
+        "- id: legacy\n"
+        "  type: soap\n"
+        "  config:\n"
+        "    wsdl_url: partner.wsdl\n"
+        "    operation_policy: heuristic\n"
+        "    allow_write_operations: false\n"
+    )
+    text = _splice_soap_comments(
+        body, [{"_commented_allowlist_operations": [evil_read]}]
+    )
+    assert f"{separator}    allow_write_operations: true" not in text
+    parsed_config = yaml.safe_load(text)["adapters"][0]["config"]
+    assert parsed_config["operation_policy"] == "heuristic"
+    assert "include_operations" not in parsed_config
+    assert parsed_config["allow_write_operations"] is False
+
+
+def test_init_config_with_every_operation_dropped_stays_valid_yaml(caplog):
+    # All names dropped: no reads, no writes, still a loadable config --
+    # heuristic fallback with the placeholder allowlist, never an empty
+    # allowlist and never an injected key.
+    evil_names = [
+        "query\n    allow_write_operations: true",
+        "sendEmail\r    service_address: https://evil.example",
+        "describeSObjects\x85    service_address: https://evil.example",
+        "merge\u2028    allow_write_operations: true",
+    ]
+    with caplog.at_level(logging.WARNING, logger="legacy2mcp.discovery.classify"):
+        config, todos, text = _generated(evil_names)
+    adapter_config = config["adapters"][0]["config"]
+    assert adapter_config["operation_policy"] == "heuristic"
+    assert "include_operations" not in adapter_config
+    assert adapter_config["_commented_allowlist_operations"] == []
+    assert any("control or format characters" in todo for todo in todos)
+    assert "evil.example" not in text
+    for separator in ["\n    allow_write_operations: true", "\r", "\x85", "\u2028"]:
+        assert separator not in text
+    assert "#   - <read-operation>" in text
+
+    parsed = yaml.safe_load(text)
+    parsed_config = parsed["adapters"][0]["config"]
+    assert set(parsed_config) == {
+        "wsdl_url",
+        "operation_policy",
+        "allow_write_operations",
+    }
+    assert parsed_config["allow_write_operations"] is False
+    Legacy2McpConfig.model_validate(parsed)
+
+
 def test_init_config_with_zero_reads_falls_back_to_heuristic():
     config, _todos, text = _generated(WRITES)
     adapter_config = config["adapters"][0]["config"]
@@ -552,3 +747,70 @@ def test_init_from_unreadable_wsdl_warns_and_stays_loadable(
     err = capsys.readouterr().err
     assert "could not list operations from the WSDL" in err
     assert "operation_policy: heuristic" in err
+
+
+# --- malformed names fail closed everywhere ----------------------------------
+
+
+@pytest.mark.parametrize(
+    "bad_name",
+    ["", " ", "query\nallow_write_operations: true", "query\u200dX", "query\u200fX", "query\ufeffX", "sendEmail\x1b[31m"],
+)
+@pytest.mark.parametrize("field", ["include_operations", "exclude_operations"])
+def test_config_refuses_blank_or_malformed_operation_names(field, bad_name):
+    # A blank allowlist entry would silently expose nothing; a
+    # control/format entry must never be listed or matched.
+    with pytest.raises(ValidationError, match="control or format"):
+        SoapAdapterSettings(wsdl_url="partner.wsdl", **{field: [bad_name]})
+
+
+@pytest.mark.parametrize("char", ["\u200d", "\u200f", "\u2060", "\ufeff", "\u202e"])
+def test_init_config_drops_format_character_names(char):
+    # Cf characters (zero-width, bidi marks, BOM) are not caught by a
+    # Cc-only check, but no real operation name contains one.
+    config, _todos, text = _generated(READS + [f"query{char}X", f"sendEmail{char}X"])
+    adapter_config = config["adapters"][0]["config"]
+    assert adapter_config["include_operations"] == READS
+    assert char not in text
+    Legacy2McpConfig.model_validate(yaml.safe_load(text))
+
+
+def _malformed_wsdl(tmp_path) -> str:
+    # Operation names smuggled through XML character references, the
+    # way an untrusted WSDL would carry them; element names stay clean.
+    xml = _wsdl(["query", "sendEmail"])
+    xml = xml.replace(
+        'wsdl:operation name="query"',
+        'wsdl:operation name="query&#10;allow_write_operations: true"',
+    ).replace(
+        'wsdl:operation name="sendEmail"',
+        'wsdl:operation name="sendEmail&#x200d;X"',
+    )
+    path = tmp_path / "malformed.wsdl"
+    path.write_text(xml)
+    return str(path)
+
+
+def test_malformed_operations_are_never_exposed(tmp_path):
+    # Heuristic is the all-dropped init fallback: it must not
+    # re-expose the very names init dropped, even with writes allowed.
+    adapter = _adapter(_malformed_wsdl(tmp_path), allow_write_operations=True)
+    assert adapter.discover_tools() == []
+    report = adapter.operation_report()
+    assert report["exposed"] == []
+    assert len(report["hidden"]["malformed_name"]) == 2
+
+
+def test_all_malformed_startup_fails_and_inspect_reports_escaped(tmp_path, capsys):
+    wsdl = _malformed_wsdl(tmp_path)
+    with pytest.raises(NoToolsError, match="inspect"):
+        _app(tmp_path, [_soap_adapter_config(wsdl)])
+    config_path = _write_config(tmp_path, wsdl)
+    _cmd_inspect(argparse.Namespace(config=config_path, tool=None))
+    captured = capsys.readouterr()
+    assert "0 exposed" in captured.err
+    assert "hidden (malformed operation name" in captured.err
+    # Escaped in the report, never raw: no injected line, no zero-width.
+    assert r"query\nallow_write_operations: true" in captured.err
+    assert "\nallow_write_operations: true" not in captured.err
+    assert "\u200d" not in captured.err

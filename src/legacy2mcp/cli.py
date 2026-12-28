@@ -104,14 +104,25 @@ def _print_soap_operation_reports(app: Legacy2McpApp) -> None:
             f"{len(exposed)} exposed, {hidden_count} hidden",
             file=sys.stderr,
         )
-        print(f"  exposed: {', '.join(exposed) or 'none'}", file=sys.stderr)
+        # Operation names come from the untrusted WSDL: escape any
+        # control/format characters before printing, so a malformed
+        # name cannot inject terminal escapes or fake report lines.
+        print(
+            f"  exposed: {', '.join(generate._comment_text(n) for n in exposed) or 'none'}",
+            file=sys.stderr,
+        )
         for reason, label in HIDDEN_REASON_LABELS.items():
             names = hidden.get(reason) or []
             if names:
-                print(f"  hidden ({label}): {', '.join(names)}", file=sys.stderr)
+                print(
+                    f"  hidden ({label}): "
+                    f"{', '.join(generate._comment_text(n) for n in names)}",
+                    file=sys.stderr,
+                )
         for name in report["unmatched_include_operations"]:
             print(
-                f"  warning: include_operations name '{name}' matches no operation "
+                f"  warning: include_operations name '{generate._comment_text(name)}' "
+                "matches no operation "
                 "in the WSDL (names are case-sensitive); it exposes nothing.",
                 file=sys.stderr,
             )

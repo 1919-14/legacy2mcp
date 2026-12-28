@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import math
 import re
 import threading
 import time
@@ -47,7 +48,12 @@ from zeep.transports import Transport
 from zeep.wsdl.bindings.soap import SoapBinding
 
 from legacy2mcp.adapters.base import AdapterError, BaseAdapter, ToolDefinition
-from legacy2mcp.config import BasicAuthConfig, OAuth2AuthConfig, SoapAdapterSettings
+from legacy2mcp.config import (
+    BasicAuthConfig,
+    OAuth2AuthConfig,
+    SoapAdapterSettings,
+    has_malformed_operation_name_characters,
+)
 from legacy2mcp.discovery.heuristics import looks_like_write as _looks_like_write
 from legacy2mcp.schema.xsd_enumerations import XsdEnumerations
 from legacy2mcp.schema.xsd_to_jsonschema import operation_input_schema, operation_output_schema
@@ -57,6 +63,7 @@ logger = logging.getLogger("legacy2mcp.soap")
 # Why an operation is not exposed, as reported by `inspect` (#241). The
 # keys are stable identifiers; the labels are what the CLI prints.
 HIDDEN_REASON_LABELS = {
+    "malformed_name": "malformed operation name (control/format characters)",
     "excluded": "excluded by exclude_operations",
     "not_in_allowlist": "not in allowlist",
     "not_in_include_operations": "not in include_operations",
@@ -125,8 +132,13 @@ class OAuth2BearerAuth:
             expires_in = float(raw_expires) if raw_expires is not None else 3600.0
         except (ValueError, TypeError):
             expires_in = 3600.0
-        buffer = min(60.0, expires_in / 2.0)
-        self._expires_at = time.time() + expires_in - buffer
+        if not math.isfinite(expires_in):
+            expires_in = 3600.0
+        if expires_in <= 0:
+            self._expires_at = 0.0
+        else:
+            buffer = min(60.0, expires_in / 2.0)
+            self._expires_at = time.time() + expires_in - buffer
         self._access_token = str(token)
         return self._access_token
 
@@ -691,12 +703,20 @@ class SoapAdapter(BaseAdapter):
     def _hidden_reason(self, operation_name: str) -> str | None:
         """Why `operation_name` is not exposed, or None if it is (#241).
 
-        Order matters when several rules apply: an explicit
-        exclude_operations veto is reported first, then the candidate
-        gate (allowlist / include list), then the write check -- so a
-        listed write-looking operation with writes off reports the write
-        check, and an unlisted one reports the allowlist.
+        Order matters when several rules apply: a malformed name is
+        reported first, then an explicit exclude_operations veto, then
+        the candidate gate (allowlist / include list), then the write
+        check -- so a listed write-looking operation with writes off
+        reports the write check, and an unlisted one reports the
+        allowlist.
         """
+        # Fail closed: a name carrying control/format characters is
+        # malformed (no real operation name contains one) and is never
+        # exposed -- not under heuristic, not when writes are allowed.
+        # Without this, the heuristic fallback generated when every
+        # name was dropped at init would re-expose exactly those names.
+        if has_malformed_operation_name_characters(operation_name):
+            return "malformed_name"
         if operation_name in self.settings.exclude_operations:
             return "excluded"
         include = self.settings.include_operations
@@ -859,6 +879,7 @@ class SoapAdapter(BaseAdapter):
                         "wsdl_port": port_name,
                         "service_address": self._effective_service_address(port),
                         "single_output_field": single_output_field,
+                        "write": _looks_like_write(op_name),
                     },
                 )
             )
