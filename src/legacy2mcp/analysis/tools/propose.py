@@ -245,6 +245,8 @@ def propose_tools(analysis: Analysis) -> list[ToolProposal]:
                 notes.append(f"method {flow.method or '?'} isn't concrete; `generate` can't wire it without review")
         if flow.authenticated is False and not safe:
             notes.append("no authentication detected on this write")
+        if flow.truncated:
+            notes.append("flow was cut at the depth or step limit; check the rest of the route before exposing")
         if not flow.steps:
             notes.append("handler not resolved; inputs may be incomplete")
             if flow.entry_kind == "http_route" and flow.method in {"POST", "PUT", "PATCH", "DELETE"}:
