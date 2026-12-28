@@ -529,6 +529,22 @@ def _issue(name, issuer=None, *, is_ca=False):
             x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer_key.public_key()),
             critical=False,
         )
+        # Python 3.13 turned on VERIFY_X509_STRICT in ssl.create_default_context(),
+        # which refuses a CA certificate without a key usage extension.
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=not is_ca,
+                key_cert_sign=is_ca,
+                crl_sign=is_ca,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
         .sign(issuer_key, hashes.SHA256())
     )
     return cert, key

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Python 3.13 is tested and declared as supported** (#430): CI runs the full
+  suite on 3.13 alongside 3.10-3.12, and the package classifiers list it.
+
 ## [0.13.0] - 2026-12-28
 
 ### Fixed
