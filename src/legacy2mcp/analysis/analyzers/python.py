@@ -54,6 +54,38 @@ _PAYMENT_LIBS = (
     "lemonsqueezy.",
 )
 _PAYMENT_READ_VERBS = {"retrieve", "list", "search", "find", "get"}
+# Calls that run another program. The command is "dynamic" (high-risk) unless
+# every part of it is a string literal.
+_PROCESS_CALLS = {
+    "subprocess.run", "subprocess.call", "subprocess.check_call", "subprocess.check_output",
+    "subprocess.Popen", "subprocess.getoutput", "subprocess.getstatusoutput",
+    "os.system", "os.popen", "os.startfile",
+    "asyncio.create_subprocess_exec", "asyncio.create_subprocess_shell",
+    "pty.spawn", "commands.getoutput", "commands.getstatusoutput",
+}
+_PROCESS_PREFIXES = ("os.exec", "os.spawn", "os.posix_spawn")
+
+
+def _process_effect(call: ast.Call, qualified: str) -> tuple[str, str] | None:
+    """(verb, detail) when `call` runs another program."""
+    if qualified not in _PROCESS_CALLS and not qualified.startswith(_PROCESS_PREFIXES):
+        return None
+    name = qualified.rpartition(".")[2]
+    command = call.args[0] if call.args else next(
+        (kw.value for kw in call.keywords if kw.arg in {"args", "cmd", "command", "path", "file"}), None)
+    if command is None:
+        return "dynamic", ""
+    parts = command.elts if isinstance(command, (ast.List, ast.Tuple)) else [command]
+    literal = [_str_const(part) for part in parts]
+    if any(part is None for part in literal):
+        return "dynamic", ""
+    # exec*/spawn* and asyncio's exec variant take the arguments separately.
+    for arg in call.args[1:]:
+        if name.startswith(("exec", "spawn", "posix_spawn", "create_subprocess_exec")) and _str_const(arg) is None:
+            return "dynamic", " ".join(literal)[:120]
+    return name, " ".join(literal)[:120]
+
+
 _EMAIL_LIBS = ("smtplib.", "django.core.mail.", "sendgrid.", "flask_mail.", "yagmail.")
 _EMAIL_CALLS = {
     "send_mail", "sendmail", "send_email", "send_mass_mail", "send_templated_mail",
@@ -556,6 +588,10 @@ def classify_call(
     def effect(kind: str, op: str, detail: str | None = "", verb: str | None = None) -> SideEffect:
         return SideEffect(kind=kind, op=op, call=qualified, line=line, detail=detail or "",
                           verb=verb if verb is not None else qualified.split(".")[-1].rstrip("()[]"))
+
+    process = _process_effect(call, qualified)
+    if process is not None:
+        return effect("process", "write", process[1], verb=process[0])
 
     if qualified.startswith(_PAYMENT_LIBS):
         return effect("payment", "read" if last in _PAYMENT_READ_VERBS else "write", segs[0])

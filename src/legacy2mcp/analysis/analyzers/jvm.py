@@ -70,6 +70,15 @@ def classify(
 ) -> SideEffect | None:
     """Classify a JVM receiver/method call into a side effect, if any."""
 
+    # 0. Running another program. A command that isn't one string literal,
+    # including every ProcessBuilder (its command is set elsewhere), is dynamic.
+    if method_name == "exec" and (receiver_type == "Runtime" or "Runtime" in obj_text):
+        verb = "exec" if first_arg is not None else "dynamic"
+        return SideEffect(kind="process", op="write", call=display_call, line=line,
+                          detail=(first_arg or "")[:120], verb=verb)
+    if method_name == "start" and (receiver_type == "ProcessBuilder" or "ProcessBuilder" in obj_text):
+        return SideEffect(kind="process", op="write", call=display_call, line=line, verb="dynamic")
+
     # 1. SQL / Database queries
     if first_arg:
         parsed_sql = sql_effect(first_arg)

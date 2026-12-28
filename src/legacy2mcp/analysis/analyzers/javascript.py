@@ -262,6 +262,44 @@ class _Imports:
         return f"{target}{head[len(bare):]}{sep}{rest}"
 
 
+_PROCESS_MODULES = {"child_process", "node:child_process"}
+_PROCESS_CALLS = {"exec", "execSync", "execFile", "execFileSync", "spawn", "spawnSync", "fork"}
+
+
+def _literal_js(node) -> str | None:
+    """The text of a string literal with no `${...}`, else None."""
+    if node is None or (node.type == "template_string"
+                        and any(c.type == "template_substitution" for c in node.named_children)):
+        return None
+    return _string_value(node)
+
+
+def _js_process_effect(segs: list[str], args: list) -> tuple[str, str] | None:
+    """(verb, detail) when the call runs another program: child_process, execa or shelljs."""
+    root, last = segs[0], segs[-1]
+    module_call = root in _PROCESS_MODULES and last in _PROCESS_CALLS and len(segs) <= 3
+    if not (module_call or root == "execa" or (root == "shelljs" and last == "exec")):
+        return None
+    parts = []
+    for arg in args[:2]:
+        if arg.type == "array":
+            items = [_literal_js(item) for item in arg.named_children]
+            if any(item is None for item in items):
+                return "dynamic", " ".join(parts)[:120]
+            parts.extend(items)
+        elif arg.type in ("string", "template_string"):
+            literal = _literal_js(arg)
+            if literal is None:
+                return "dynamic", " ".join(parts)[:120]
+            parts.append(literal)
+        elif arg is args[0] or arg.type not in ("object", "function_expression", "arrow_function", "function"):
+            # The command, or an argument list held in a variable, is built at run time.
+            return "dynamic", " ".join(parts)[:120]
+    if not parts:
+        return "dynamic", ""
+    return last, " ".join(parts)[:120]
+
+
 def classify_js_call(call, name: str, qualified: str) -> SideEffect | None:
     segs = [s.rstrip("()[]") for s in qualified.split(".")]
     last = segs[-1]
@@ -279,6 +317,10 @@ def classify_js_call(call, name: str, qualified: str) -> SideEffect | None:
         return any(root == p.rstrip("/") or (p.endswith("/") and root.startswith(p)) for p in prefixes)
 
     orig = [s.rstrip("()[]") for s in name.split(".")]
+
+    process = _js_process_effect(segs, args)
+    if process is not None:
+        return effect("process", "write", process[1], verb=process[0])
 
     if pkg(_PAYMENT_PACKAGES) or root.lower() == "stripe":
         return effect("payment", "read" if last in _PAYMENT_READ else "write", root.split("/")[0].lstrip("@").lower() or root)

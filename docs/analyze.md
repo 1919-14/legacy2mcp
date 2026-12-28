@@ -155,12 +155,22 @@ fails the test.
 | `auth` | `read` | read-only | reads never add risk |
 | `auth` | `write` | high-risk write | changes credentials or issues tokens |
 | `auth` | `unknown` | high-risk write | changes credentials or issues tokens |
-| `process` | `read` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
-| `process` | `write` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
-| `process` | `unknown` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
+| `process` | `read` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
+| `process` | `write` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
+| `process` | `unknown` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
 | `unresolved` | `read` | read-only | never recorded: an unresolved call is always `unknown` |
 | `unresolved` | `write` | low-risk write | never recorded: an unresolved call is always `unknown` |
 | `unresolved` | `unknown` | low-risk write | a call, include or unparsed code whose effects aren't known (PHP only) |
+
+**Running another program** is a `process` effect in every analyzer: Python
+`subprocess`, `os.system`/`os.popen`/`os.exec*`/`os.spawn*` and asyncio
+subprocesses; Node `child_process`, `execa` and `shelljs.exec`; Java and Kotlin
+`Runtime.exec` and `ProcessBuilder.start`; Go `exec.Command`/`CommandContext`,
+`syscall.Exec` and `os.StartProcess`; VB.NET `Process.Start` and `Shell()`;
+C/C++ `system`/`popen`/`exec*`; Fortran `execute_command_line`; T-SQL
+`xp_cmdshell`. A command made only of string literals is a low-risk write. Any
+other argument (request input, a variable, a concatenation or a
+`ProcessBuilder`, whose command is set elsewhere) makes it high-risk.
 
 The entry point itself adds two rules. An HTTP `DELETE` is a high-risk write,
 and a `POST`/`PUT`/`PATCH` whose handler shows no write is a low-risk write

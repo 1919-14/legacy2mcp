@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **`analyze` reports a route that runs another program in every language.**
+  Python, JavaScript/TypeScript, Java, Kotlin, Go and VB.NET didn't see
+  `subprocess`, `os.system`, `child_process`, `Runtime.exec`/`ProcessBuilder`,
+  `exec.Command`, `Process.Start` or `Shell()`, so such a route could come out
+  read-only with its tool selected. These calls are now `process` effects, as
+  in the C++, Fortran and T-SQL analyzers. A command built from anything but
+  string literals is high-risk, a fixed command is a low-risk write, and either
+  way the tool starts unselected. Re-run `analyze`, then `generate`.
 - **`analyze` no longer offers a flow it didn't finish reading as read-only**: a
   flow is cut after 8 levels of functions or 150 steps, but it kept the risk
   found so far. A `GET` route that deleted rows past the limit came out
