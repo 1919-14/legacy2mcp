@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `plugins/legacy2mcp/skills/legacy2mcp/`; a test keeps every manifest's
   version equal to `pyproject.toml`'s.
 
+### Fixed
+- **REST tool errors include a short, redacted excerpt of the response body**
+  (capped at 200 characters, stripped of control characters, with configured auth
+  secrets redacted before truncation), while keeping response bodies out of the
+  audit log.
+
 ## [0.13.0] - 2026-12-28
 
 ### Fixed

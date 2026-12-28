@@ -392,7 +392,9 @@ class Legacy2McpApp:
             self.audit.log_call_error(name, started_at, logged, identity=identity)
             raise ValueError(str(exc)) from exc
         except AdapterError as exc:
-            self.audit.log_call_error(name, started_at, str(exc), identity=identity)
+            self.audit.log_call_error(
+                name, started_at, exc.audit_message or str(exc), identity=identity
+            )
             raise ValueError(str(exc)) from exc
         except Exception as exc:  # defensive catch-all
             # Any text could quote a value here, so a redacting tool logs only the type.
