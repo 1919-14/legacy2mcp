@@ -5,9 +5,9 @@ Python analyzer for `legacy2mcp analyze`, built on the standard library's
 Per file it extracts imports (alias -> fully qualified name), functions and
 methods with their call sites, classes, side effects at each call site
 (database, outbound HTTP, email, payment, queue, file, auth), and entry
-points: Flask/FastAPI route decorators, Django URLconfs, click/typer
-commands, argparse sub-commands, Celery tasks, APScheduler jobs and Django
-management commands.
+points: Flask/FastAPI route decorators, Django URLconfs, Starlette route
+tables, click/typer commands, argparse sub-commands, Celery tasks, APScheduler
+jobs and Django management commands.
 
 Static analysis is best effort. A call through a variable whose type isn't
 visible locally (`client.get(...)` where `client` came from elsewhere) is
@@ -30,6 +30,15 @@ from legacy2mcp.analysis.walk import SourceFile
 HTTP_METHODS = ("get", "post", "put", "patch", "delete")
 _SKIP_PARAMS = {"self", "cls", "request", "req", "response", "res"}
 _FLASK_PATH_RE = re.compile(r"<(?:[\w]+:)?(\w+)>")
+# Starlette's `{order_id:int}` path converters
+_STARLETTE_PATH_RE = re.compile(r"\{(\w+):\w+\}")
+_STARLETTE_ROUTE = "starlette.routing.Route"
+_STARLETTE_MOUNT = "starlette.routing.Mount"
+# FastAPI's app and router are subclasses of Starlette's, so they can hold its routes too
+_FASTAPI_ROUTERS = {f"fastapi.{name}" for name in ("FastAPI", "applications.FastAPI", "APIRouter", "routing.APIRouter")}
+# objects that take `routes=[...]`, with the position of that argument
+_STARLETTE_ROUTERS = {"starlette.applications.Starlette": 1, "starlette.routing.Router": 0,
+                      **dict.fromkeys(_FASTAPI_ROUTERS, 0)}
 _DJANGO_REGEX_GROUP_RE = re.compile(r"\(\?P<(\w+)>[^)]*\)")
 
 _HTTP_LIBS = ("requests.", "httpx.", "aiohttp.", "urllib.request.", "urllib3.")
@@ -113,7 +122,11 @@ _REQUEST_CONTAINERS = {
 }
 # set_defaults(<key>=handler) keys that name the function a sub-command dispatches to.
 _ARGPARSE_HANDLER_KWARGS = {"func", "handler", "callback", "command", "cmd"}
-_DB_RECEIVER_HINT = re.compile(r"(cursor|conn|connection|session|db|engine)", re.IGNORECASE)
+# `cur`, `curs` and `con` count only as a whole word, so `current_task` and `icon` don't.
+_DB_RECEIVER_HINT = re.compile(
+    r"(cursor|conn|connection|session|db|engine|(?<![a-z])(?:curs?|con)(?![a-z]))", re.IGNORECASE
+)
+_DB_EXECUTE = {"execute", "executemany", "executescript"}
 
 
 def module_name_for(rel: str) -> str:
@@ -531,6 +544,7 @@ def classify_call(
     redis_vars: frozenset[str] = frozenset(),
     es_vars: frozenset[str] = frozenset(),
     email_vars: frozenset[str] = frozenset(),
+    db_vars: frozenset[str] = frozenset(),
 ) -> SideEffect | None:
     """Tag one call site with a side-effect kind, or None if it has none we can see."""
     qualified = imports.qualify(name)
@@ -598,7 +612,7 @@ def classify_call(
     ):
         op = "write" if last in _ES_WRITE else "read"
         return effect("db", op, _index_name(call))
-    if last in {"execute", "executemany"} and _DB_RECEIVER_HINT.search(receiver):
+    if last in _DB_EXECUTE and (_DB_RECEIVER_HINT.search(receiver) or name.rpartition(".")[0] in db_vars):
         sql = _str_template(call.args[0]) if call.args else None
         parsed = sql_effect(sql) if sql else None
         if parsed:
@@ -632,11 +646,13 @@ class _FunctionVisitor(ast.NodeVisitor):
         redis_vars: frozenset[str] = frozenset(),
         es_vars: frozenset[str] = frozenset(),
         email_vars: frozenset[str] = frozenset(),
+        db_vars: frozenset[str] = frozenset(),
     ):
         self.imports = imports
         self.redis_vars = redis_vars
         self.es_vars = es_vars
         self.email_vars = email_vars
+        self.db_vars = db_vars
         self.calls: set[str] = set()
         self.effects: list[SideEffect] = []
         self.request_methods: set[str] = set()
@@ -658,7 +674,7 @@ class _FunctionVisitor(ast.NodeVisitor):
             effect = None
             if id(node) not in self._chained:
                 effect = classify_call(
-                    node, name, self.imports, self.redis_vars, self.es_vars, self.email_vars
+                    node, name, self.imports, self.redis_vars, self.es_vars, self.email_vars, self.db_vars
                 )
                 if effect:
                     self.effects.append(effect)
@@ -722,6 +738,25 @@ class _FunctionVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
 
+_FASTAPI_DEPENDENCIES = {"Depends", "Security"}
+_FASTAPI_LOCATIONS = {
+    "Path": "path", "Query": "query", "Header": "header", "Cookie": "cookie", "Body": "body", "Form": "form",
+}
+
+
+def _call_name(node: ast.AST | None) -> str:
+    """`Depends` for `Depends(get_db)` or `fastapi.Depends(get_db)`, "" when it isn't a call."""
+    return (dotted(node.func) or "").split(".")[-1] if isinstance(node, ast.Call) else ""
+
+
+def _split_annotated(annotation: ast.expr | None) -> tuple[ast.expr | None, set[str]]:
+    """`Annotated[int, Query(le=100)]` -> the `int` node and {"Query"}. Any other annotation is kept as is."""
+    if (isinstance(annotation, ast.Subscript) and (dotted(annotation.value) or "").split(".")[-1] == "Annotated"
+            and isinstance(annotation.slice, ast.Tuple) and annotation.slice.elts):
+        return annotation.slice.elts[0], {_call_name(extra) for extra in annotation.slice.elts[1:]}
+    return annotation, set()
+
+
 def _params(func: ast.FunctionDef | ast.AsyncFunctionDef) -> list[Param]:
     args = func.args
     positional = args.posonlyargs + args.args
@@ -731,13 +766,15 @@ def _params(func: ast.FunctionDef | ast.AsyncFunctionDef) -> list[Param]:
     for arg, default in pairs:
         if arg.arg in _SKIP_PARAMS:
             continue
-        if isinstance(default, ast.Call) and (dotted(default.func) or "").split(".")[-1] == "Depends":
+        annotation, extras = _split_annotated(arg.annotation)
+        if _FASTAPI_DEPENDENCIES & {_call_name(default), *extras}:
             continue  # FastAPI dependency injection, not a caller-supplied input
         params.append(
             Param(
                 name=arg.arg,
-                type=ast.unparse(arg.annotation) if arg.annotation is not None else None,
+                type=ast.unparse(annotation) if annotation is not None else None,
                 required=default is None,
+                location=next((_FASTAPI_LOCATIONS[e] for e in sorted(extras) if e in _FASTAPI_LOCATIONS), None),
             )
         )
     return params
@@ -945,6 +982,205 @@ class _BlueprintNames:
         return False
 
 
+class _StarletteRoutes:
+    """Routes from Starlette's route tables: `Route(path, endpoint, methods=[...])` in a
+    list, `Router` or `Starlette`, and `app.add_route(...)`.
+
+    A prefix from a `Mount` around the route is applied here. A table that is held in a
+    variable and mounted elsewhere, in this file or another, becomes a `Mount` for the
+    pipeline to join. A prefix that isn't a string literal is not followed.
+
+    FastAPI's own `@app.get(...)` routes are found by `_decorator_entry_points`, never
+    here. A FastAPI app only matters here as something that is mounted or mounts."""
+
+    def __init__(self, tree: ast.Module, rel: str, imports: _Imports):
+        self.rel = rel
+        self.imports = imports
+        self.entry_points: list[EntryPoint] = []
+        # (entry point, variable holding its table)
+        self.tables: list[tuple[EntryPoint, str]] = []
+        self.mounts: list[Mount] = []
+        self.enclosing_class: str | None = None
+        if not any(t.split(".")[0] in {"starlette", "fastapi"} for t in imports.map.values()):
+            return
+        nodes = list(ast.walk(tree))
+        self.classes = {n.name for n in nodes if isinstance(n, ast.ClassDef)}
+        self.functions = {n.name for n in nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        # a name given two tables may hold either one, so it is not followed
+        held = Counter(name for n in nodes if (name := self._assigned(n)))
+        self.names = {name for name, count in held.items() if count == 1}
+        self.fastapi = {name for n in nodes if (name := self._assigned(n)) and isinstance(n.value, ast.Call)
+                        and self._called(n.value) in _FASTAPI_ROUTERS}
+        self._visit(tree)
+
+    def _assigned(self, node: ast.AST) -> str | None:
+        """`x` in `x = [Route(...)]`, `x = Router(...)` and the like."""
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            target = node.target
+        else:
+            return None
+        return target.id if isinstance(target, ast.Name) and self._is_table(node.value) else None
+
+    @staticmethod
+    def _operands(node: ast.AST | None) -> list[ast.AST]:
+        """`a + b + c` -> [a, b, c]. A loop, since generated code can join thousands."""
+        found: list[ast.AST] = []
+        stack = [node] if node is not None else []
+        while stack:
+            node = stack.pop()
+            if isinstance(node, ast.BinOp):
+                stack += [node.right, node.left]
+            else:
+                found.append(node)
+        return found
+
+    def _is_table(self, node: ast.AST | None) -> bool:
+        return any(
+            isinstance(part, (ast.List, ast.Tuple)) or isinstance(part, ast.Call)
+            and self._called(part) in {_STARLETTE_ROUTE, _STARLETTE_MOUNT, *_STARLETTE_ROUTERS}
+            for part in self._operands(node)
+        )
+
+    def _called(self, call: ast.Call) -> str:
+        return self.imports.qualify(dotted(call.func) or "")
+
+    def _visit(self, root: ast.AST) -> None:
+        """Look for tables in code that isn't part of one."""
+        outer = self.enclosing_class
+        stack = [(root, outer)]
+        while stack:
+            node, self.enclosing_class = stack.pop()
+            if self._read(node):
+                continue
+            inner = self.enclosing_class
+            if isinstance(node, ast.ClassDef):
+                inner = f"{inner}.{node.name}" if inner else node.name
+            stack += [(child, inner) for child in reversed(list(ast.iter_child_nodes(node)))]
+        self.enclosing_class = outer
+
+    def _read(self, node: ast.AST) -> bool:
+        """Read `node` if it declares a table, or adds to one."""
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and self._is_table(node.value):
+            name = self._assigned(node)
+            self._table(node.value, "", name if name in self.names else None)
+        elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name) and node.target.id in self.names:
+            self._table(node.value, "", node.target.id)
+        elif isinstance(node, ast.Call) and self._is_table(node):
+            self._table(node, "", None)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            receiver = dotted(node.func.value)
+            owner = receiver if receiver in self.names else None
+            if node.func.attr == "add_route":
+                self._route(node, "", owner)
+            elif node.func.attr == "mount":
+                self._mount(node, "", owner)
+            elif owner and node.func.attr in {"append", "extend", "insert"} and node.args:
+                self._table(node.args[-1], "", owner)
+            else:
+                return False
+        else:
+            return False
+        return True
+
+    def _table(self, node: ast.AST | None, prefix: str, owner: str | None) -> None:
+        """Read `node` as (part of) the table held in `owner`, served under `prefix`."""
+        if isinstance(node, (ast.List, ast.Tuple)):
+            for item in node.elts:
+                # `[orders.router, users.router]` can be a list of FastAPI routers to include,
+                # so an imported name is followed as `*orders.routes`, not as an element
+                if not isinstance(item, (ast.Name, ast.Attribute)) or dotted(item) in self.names - self.fastapi:
+                    self._table(item, prefix, owner)
+        elif isinstance(node, ast.Starred):
+            self._table(node.value, prefix, owner)
+        elif isinstance(node, ast.BinOp):
+            for part in self._operands(node):
+                self._table(part, prefix, owner)
+        elif isinstance(node, (ast.Name, ast.Attribute)):
+            self._reference(node, prefix, owner)
+        elif isinstance(node, ast.Call):
+            called = self._called(node)
+            if called == _STARLETTE_ROUTE:
+                self._route(node, prefix, owner)
+            elif called == _STARLETTE_MOUNT:
+                self._mount(node, prefix, owner)
+            elif called in _STARLETTE_ROUTERS:
+                position = _STARLETTE_ROUTERS[called]
+                routes = next((kw.value for kw in node.keywords if kw.arg == "routes"), None)
+                self._table(routes or (node.args[position] if len(node.args) > position else None), prefix, owner)
+            else:  # e.g. an app wrapped in a middleware, or a list built by a helper
+                for child in ast.iter_child_nodes(node):
+                    self._visit(child)
+        elif node is not None:
+            self._visit(node)
+
+    def _mount(self, call: ast.Call, prefix: str, owner: str | None) -> None:
+        """`Mount(path, app=None, routes=None)` and `app.mount(path, app)`."""
+        kwargs = {kw.arg: kw.value for kw in call.keywords if kw.arg}
+        path = _str_const(call.args[0] if call.args else kwargs.get("path"))
+        inner = [*call.args[1:3], *(kwargs[name] for name in ("app", "routes") if name in kwargs)]
+        for table in inner:
+            if path is not None:
+                self._table(table, join_route(prefix, path).rstrip("/"), owner)
+            elif not isinstance(table, (ast.Name, ast.Attribute)):
+                self._table(table, prefix, owner)
+
+    def _reference(self, node: ast.Name | ast.Attribute, prefix: str, owner: str | None) -> None:
+        name = dotted(node)
+        if not name or "()" in name or "[]" in name or name == owner:
+            return
+        if name in self.names:
+            target, router = self.imports.module_name, name
+        elif name.partition(".")[0] in self.imports.map:
+            target = self.imports.qualify(name)
+            router = target.rpartition(".")[2]
+        else:
+            return
+        self.mounts.append(Mount(framework="starlette", prefix=prefix, target=target, file=self.rel,
+                                 line=node.lineno, router=router, via=owner))
+
+    def _route(self, call: ast.Call, prefix: str, owner: str | None) -> None:
+        """`Route(path, endpoint, methods=None)` and `app.add_route(path, route, methods=None)`."""
+        kwargs = {kw.arg: kw.value for kw in call.keywords if kw.arg}
+        raw_path = _str_const(call.args[0] if call.args else kwargs.get("path"))
+        view = call.args[1] if len(call.args) > 1 else kwargs.get("endpoint") or kwargs.get("route")
+        target = dotted(view) if view is not None else None
+        if raw_path is None or not target or "()" in target or "[]" in target:
+            return
+        # an endpoint that isn't defined in this file is taken for a class by its name
+        is_class = target in self.classes or (
+            target not in self.functions and target.rpartition(".")[2][:1].isupper())
+        receiver, _, attr = target.rpartition(".")
+        if receiver == "self" and self.enclosing_class:
+            target, local = f"{self.enclosing_class}.{attr}", True
+        else:
+            local = not receiver and target not in self.imports.map
+        path = _STARLETTE_PATH_RE.sub(r"{\1}", join_route(prefix, raw_path))
+        given = kwargs.get("methods") or (call.args[2] if len(call.args) > 2 else None)
+        for method in self._methods(given, is_class):
+            self.entry_points.append(
+                EntryPoint(
+                    kind="http_route", framework="starlette",
+                    handler=f"{self.rel}::{target}" if local else self.imports.qualify(target),
+                    file=self.rel, line=call.lineno, name=f"{method} {path}", method=method, path=path,
+                )
+            )
+            if owner:
+                self.tables.append((self.entry_points[-1], owner))
+
+    def _methods(self, given: ast.AST | None, is_class: bool) -> list[str]:
+        """The methods a route answers. "ANY" when they can't be read, and for a class
+        (`HTTPEndpoint`), which the pipeline expands into the verbs it defines."""
+        if given is None or isinstance(given, ast.Constant) and given.value is None:
+            return ["ANY"] if is_class else ["GET"]  # Starlette's default for a function is GET
+        if isinstance(given, (ast.List, ast.Tuple, ast.Set)) and given.elts:
+            methods = [_str_const(e) for e in given.elts]
+            if all(methods):
+                return list(dict.fromkeys(m.upper() for m in methods if m))
+        return ["ANY"]
+
+
 class PythonAnalyzer:
     languages = ("python",)
 
@@ -987,9 +1223,10 @@ class PythonAnalyzer:
         redis_vars = self._client_vars(tree, imports, _REDIS_CLIENTS)
         es_vars = self._client_vars(tree, imports, _ES_CLIENTS)
         email_vars = self._client_vars(tree, imports, _EMAIL_CLIENTS)
+        db_vars = self._db_vars(tree, imports)
 
         def add_function(node: ast.FunctionDef | ast.AsyncFunctionDef, qualname: str) -> None:
-            visitor = _FunctionVisitor(imports, redis_vars, es_vars, email_vars)
+            visitor = _FunctionVisitor(imports, redis_vars, es_vars, email_vars, db_vars)
             for stmt in node.body:
                 visitor.visit(stmt)
             http_methods = set(visitor.request_methods)
@@ -1050,6 +1287,13 @@ class PythonAnalyzer:
         if any(ep.framework == "flask" for ep in call_eps):
             result.frameworks.add("flask")
         result.entry_points.extend(call_eps)
+
+        starlette = _StarletteRoutes(tree, source.rel, imports)
+        if starlette.entry_points:
+            result.frameworks.add("starlette")
+        result.entry_points.extend(starlette.entry_points)
+        result.route_tables.extend(starlette.tables)
+        result.mounts.extend(starlette.mounts)
         return result
 
     # -- frameworks ---------------------------------------------------------
@@ -1419,6 +1663,31 @@ class PythonAnalyzer:
             if (isinstance(target, ast.Name) and isinstance(value, ast.Call)
                     and imports.qualify(dotted(value.func) or "") in client_ctors):
                 found.add(target.id)
+        return frozenset(found)
+
+    @staticmethod
+    def _db_vars(tree: ast.Module, imports: _Imports) -> frozenset[str]:
+        """Names, such as `c` or `self.c`, bound to a database cursor or connection
+        anywhere in the file: the result of a `.cursor()` or `connect()` call, also
+        when awaited or wrapped in `contextlib.closing()`."""
+        found: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                targets, value = node.targets, node.value
+            elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)):
+                targets, value = [node.target], node.value
+            elif isinstance(node, ast.withitem):
+                targets, value = [node.optional_vars], node.context_expr
+            else:
+                continue
+            if isinstance(value, ast.Await):
+                value = value.value
+            if isinstance(value, ast.Call) and value.args \
+                    and imports.qualify(dotted(value.func) or "") == "contextlib.closing":
+                value = value.args[0]
+            if isinstance(value, ast.Call) \
+                    and _segments(imports.qualify(dotted(value.func) or ""))[-1] in {"cursor", "connect"}:
+                found.update(name for name in map(dotted, filter(None, targets)) if name)
         return frozenset(found)
 
     @staticmethod
