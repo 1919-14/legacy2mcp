@@ -493,3 +493,23 @@ def test_discover_applies_path_level_parameters(monkeypatch):
     assert params["order_id"].location == "path"
     assert params["order_id"].type == "integer"
     assert params["order_id"].required is True
+
+
+def test_operation_names_only_use_allowed_characters_and_stay_unique():
+    spec = {
+        "paths": {
+            "/accounts({accountid})": {"get": {}},
+            "/a(b)": {"get": {}},
+            "/a_b_": {"get": {}},
+            "/things": {"get": {"operationId": "list things/all"}},
+        }
+    }
+
+    contract = openapi.contract_from_spec(spec, "spec.json")
+
+    assert [op.name for op in contract.operations] == [
+        "get__accounts_accountid_",
+        "get__a_b_",
+        "get__a_b__2",
+        "list_things_all",
+    ]
