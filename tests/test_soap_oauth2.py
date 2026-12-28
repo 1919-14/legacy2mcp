@@ -640,6 +640,7 @@ async def test_soap_adapter_oauth2_401_token_revocation_retry(tmp_path):
         # Second attempt after refresh: success
         return {"success": True}
 
+    fake_client.bind.return_value = fake_client.service
     setattr(fake_client.service, "op", fake_operation)
 
     result = await adapter.invoke("test_op", {})

@@ -148,3 +148,31 @@ def test_duplicate_operation_across_ports_does_not_crash_startup():
         assert names == ["calc_Add"]  # exposed once, not once per port
     finally:
         app.close()
+
+
+@pytest.mark.asyncio
+async def test_invoke_binds_recorded_service_and_port_without_wsse():
+    from unittest.mock import MagicMock
+
+    from legacy2mcp.adapters.soap_adapter import SoapAdapter
+    from legacy2mcp.config import SoapAdapterSettings
+
+    adapter = SoapAdapter("orders", SoapAdapterSettings(wsdl_url=f"{ENDPOINT}?wsdl"))
+    adapter._tool_index["orders_GetOrder"] = ("OrderService", "OrderPortV2", "GetOrder", None)
+
+    default_proxy = MagicMock()
+    default_proxy.GetOrder.return_value = {"source": "default"}
+    bound_proxy = MagicMock()
+    bound_proxy.GetOrder.return_value = {"source": "bound"}
+
+    fake_client = MagicMock()
+    fake_client.service = default_proxy
+    fake_client.bind.return_value = bound_proxy
+    adapter._client = fake_client
+
+    result = await adapter.invoke("orders_GetOrder", {"orderId": 42})
+
+    assert result == {"source": "bound"}
+    fake_client.bind.assert_called_once_with("OrderService", "OrderPortV2")
+    bound_proxy.GetOrder.assert_called_once_with(orderId=42)
+    default_proxy.GetOrder.assert_not_called()

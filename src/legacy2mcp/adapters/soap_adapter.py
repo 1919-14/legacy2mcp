@@ -791,10 +791,7 @@ class SoapAdapter(BaseAdapter):
         client = self._get_client()
         service_proxy = self._service_overrides.get((service_name, port_name))
         if service_proxy is None:
-            service_proxy = (
-                client.bind(service_name, port_name) if self._uses_wsse() else client.service
-            )
-
+            service_proxy = client.bind(service_name, port_name)
         for attempt in (1, 2):
             try:
                 operation_callable = getattr(service_proxy, op_name)
