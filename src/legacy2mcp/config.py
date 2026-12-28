@@ -723,7 +723,27 @@ class QueueSettings(BaseModel):
     # maxReceiveCount, so a peek can move messages to its dead-letter queue.
     # False leaves peeks refused on a queue that has a redrive policy.
     allow_redrive_peek: bool = False
+    # MSMQ only: explicit queue allowlist entry via Windows COM FormatName
+    # (e.g. "DIRECT=OS:host\\private$\\orders") or PathName (e.g. ".\\private$\\orders").
+    format_name: str | None = None
+    path_name: str | None = None
     fields: list[QueueFieldSettings] = Field(default_factory=list)
+
+    @field_validator("format_name", "path_name")
+    @classmethod
+    def _valid_msmq_target(cls, value: str | None, info: Any) -> str | None:
+        if value is None:
+            return value
+        if not value.strip() or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+            raise ValueError(
+                f"{info.field_name} must be a non-empty string without control characters"
+            )
+        if info.field_name == "format_name" and value.lower().startswith("formatname:"):
+            stripped = value[len("formatname:") :].strip()
+            if not stripped:
+                raise ValueError("format_name must include a queue address after 'FormatName:'")
+            return stripped
+        return value.strip()
 
     @field_validator("url")
     @classmethod
@@ -758,10 +778,12 @@ class QueueAdapterSettings(BaseModel):
     # `rabbitmq` speaks AMQP through pika; `ibmmq` speaks MQI through pymqi;
     # `kafka` speaks the Kafka protocol through confluent-kafka, with each
     # queue `name` being a topic; `sqs` speaks Amazon SQS through boto3, with
-    # each queue `name` carrying its own allowlisted `url`. Each broker reads
-    # its own connection keys (below); mixing them is a config error rather
-    # than a silently ignored key.
-    broker: Literal["rabbitmq", "ibmmq", "kafka", "sqs"] = "rabbitmq"
+    # each queue `name` carrying its own allowlisted `url`; `msmq` speaks
+    # Microsoft Message Queuing through COM (win32com.client) on Windows,
+    # with each queue `name` carrying its own `format_name` or `path_name`.
+    # Each broker reads its own connection keys (below); mixing them is a
+    # config error rather than a silently ignored key.
+    broker: Literal["rabbitmq", "ibmmq", "kafka", "sqs", "msmq"] = "rabbitmq"
     # RabbitMQ: names the environment variable holding the broker URL
     # (amqp(s)://user:pass@host/vhost). Kafka: names the environment variable
     # holding the bootstrap servers (host:9092[,host2:9092]). Never the value
@@ -864,6 +886,27 @@ class QueueAdapterSettings(BaseModel):
                 if queue.allow_redrive_peek:
                     raise ValueError(
                         f"queue '{queue.name}': allow_redrive_peek only applies to broker 'sqs'"
+                    )
+        if self.broker == "msmq":
+            if self.url_env:
+                raise ValueError("url_env only applies to broker 'rabbitmq' or 'kafka'")
+            if found := stray((*_IBMMQ_KEYS, *_KAFKA_KEYS, *_CREDENTIAL_KEYS)):
+                raise ValueError(f"{', '.join(found)} does not apply to broker 'msmq'")
+            for queue in self.queues:
+                if bool(queue.format_name) == bool(queue.path_name):
+                    raise ValueError(
+                        f"queue '{queue.name}': set either format_name or path_name "
+                        "(and not both) for broker 'msmq'"
+                    )
+        else:
+            for queue in self.queues:
+                if queue.format_name:
+                    raise ValueError(
+                        f"queue '{queue.name}': format_name only applies to broker 'msmq'"
+                    )
+                if queue.path_name:
+                    raise ValueError(
+                        f"queue '{queue.name}': path_name only applies to broker 'msmq'"
                     )
         return self
 

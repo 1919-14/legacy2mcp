@@ -888,6 +888,59 @@ For `authorization`, its tools are `depth_<queue>`, `peek_<queue>` and
 [security.md](security.md#queue-adapter-amazon-sqs) for what a peek and a
 publish do to a live queue.
 
+## Point it at a Microsoft Message Queuing (MSMQ) queue
+
+The same `queue` adapter reads and writes Microsoft Message Queuing (MSMQ)
+on Windows through COM (`pywin32` / `win32com.client`), with `broker: msmq`.
+Each queue `name` carries its own allowlisted `format_name` or `path_name`,
+and the tools are `peek_<queue>` and `send_<queue>`.
+
+```bash
+pip install "legacy2mcp[msmq]"   # Windows only; adds pywin32
+```
+
+```yaml
+# config.yaml
+adapters:
+  - id: orders_msmq
+    type: queue
+    config:
+      broker: msmq
+      allow_write_operations: false
+      timeout_seconds: 5
+      max_body_bytes: 65536
+      queues:                         # same queue fields as RabbitMQ, plus format_name or path_name
+        - name: order-events
+          format_name: DIRECT=OS:queuehost.internal\private$\order-events
+          direction: both             # read -> peek, write -> send, both -> both
+          max_messages: 10
+          peek: true                  # false: no peek tool for this queue
+          fields:
+            - { name: orderId, type: integer, required: true }
+            - { name: status, type: string }
+```
+
+Each queue gets fixed tools; no tool takes a queue format name or path, and
+queues are allowlisted individually with either `format_name` or `path_name`:
+
+- **`orders_msmq_peek_order_events`** (read-only, for `read` and `both` queues)
+  opens the queue with `MQ_PEEK_ACCESS` and walks `PeekCurrent` / `PeekNext`.
+  It never opens the queue for receive or calls `Receive` / `ReceiveCurrent`,
+  so every message stays in place and nothing is removed. Message `id`,
+  `label`, `correlation_id`, `sent_time` and `app_specific` come back in
+  `headers`, and a body over `max_body_bytes` is cut short and flagged
+  `"body_truncated": true`.
+- **`orders_msmq_send_order_events`** (a write, for `write` and `both` queues)
+  only exists with `allow_write_operations: true`. Its arguments are the
+  queue's `fields`, sent as one UTF-8 JSON message outside a transaction
+  (`MQ_NO_TRANSACTION`).
+
+An MSMQ config is written by hand from
+[`examples/msmq/config.template.yaml`](../examples/msmq/config.template.yaml).
+For `authorization`, its tools are `peek_<queue>` and `send_<queue>` without
+the adapter prefix. See
+[security.md](security.md#queue-adapter-msmq) for the safety rules.
+
 ## Point it at a Redis key space
 
 ```bash
@@ -1804,7 +1857,7 @@ to use `auth` and environment variables, independently of this media type.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `adapters[].config.broker` | `rabbitmq` | `rabbitmq` (AMQP, through pika), `ibmmq` (MQI, through pymqi), `kafka` (through confluent-kafka; each queue `name` is a topic) or `sqs` (through boto3; each queue `name` carries its own allowlisted `url`). Each reads only its own connection keys below |
+| `adapters[].config.broker` | `rabbitmq` | `rabbitmq` (AMQP, through pika), `ibmmq` (MQI, through pymqi), `kafka` (through confluent-kafka; each queue `name` is a topic), `sqs` (through boto3; each queue `name` carries its own allowlisted `url`) or `msmq` (MSMQ through pywin32 COM on Windows; each queue `name` carries its own allowlisted `format_name` or `path_name`). Each reads only its own connection keys below |
 | `adapters[].config.url_env` | — | RabbitMQ and Kafka, required: env var holding the broker URL (`amqp(s)://user:pass@host/vhost`) or the Kafka bootstrap servers (`host:9092[,host2:9092]`) |
 | `adapters[].config.region` | unset | SQS only: region; when unset, `AWS_REGION` / the AWS chain decides |
 | `adapters[].config.access_key_id_env` / `.secret_access_key_env` | unset | SQS only: env vars for explicit credentials; must be set together. Omit to use the standard AWS chain |
@@ -1823,6 +1876,7 @@ to use `auth` and environment variables, independently of this media type.
 | `adapters[].config.max_body_bytes` | `65536` | largest body a write sends; longer read bodies are cut short |
 | `adapters[].config.queues[].name` / `.description` | — | one allowlisted queue (on Kafka, a topic) |
 | `adapters[].config.queues[].url` | — | SQS only, required: the queue URL (`https://`; `http://` only for localhost; no credentials). No `ListQueues` |
+| `adapters[].config.queues[].format_name` / `.path_name` | — | MSMQ only, set one: allowlisted COM `FormatName` (e.g. `DIRECT=OS:host\private$\q`) or `PathName` (e.g. `.\private$\q`) |
 | `adapters[].config.queues[].direction` | `both` | `read` (depth/peek/browse tools), `write` (publish/put tool), or `both` |
 | `adapters[].config.queues[].max_messages` | `10` | most messages one peek or browse returns; at most 10 for SQS |
 | `adapters[].config.queues[].peek` | `true` | `false` drops this queue's read tool (on RabbitMQ a peek requeues, which sets `redelivered` and counts toward a quorum queue's `delivery-limit`; an IBM MQ browse and a Kafka peek change nothing; SQS counts the receive toward `maxReceiveCount`) |

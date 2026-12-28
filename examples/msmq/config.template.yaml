@@ -1,0 +1,64 @@
+# ---------------------------------------------------------------------------
+# Production-shaped template: exposing Microsoft Message Queuing (MSMQ)
+# queues on a Windows host to an AI agent as an MCP server.
+#
+# The LLM never names a queue: each queue listed below gets fixed tools,
+#   <id>_peek_<queue>   read-only: walks PeekCurrent / PeekNext with
+#                       MQ_PEEK_ACCESS; never receives or removes messages
+#   <id>_send_<queue>   a write: sends one JSON message outside a
+#                       transaction (MQ_NO_TRANSACTION), and only exists when
+#                       allow_write_operations is true
+# ("order-events" becomes "order_events" in a tool name).
+#
+# On Windows:
+#     pip install "legacy2mcp[msmq]"
+#     legacy2mcp inspect --config config.yaml   # dry-run: list the tools
+#     legacy2mcp run     --config config.yaml   # start the MCP server
+# ---------------------------------------------------------------------------
+
+server:
+  name: legacy-mcp
+  transport: stdio
+
+adapters:
+  - id: orders_msmq
+    type: queue
+    enabled: true
+    config:
+      broker: msmq
+
+      # Sending is a write. Keep this false until you've reviewed which
+      # queues an agent should be able to send to.
+      allow_write_operations: false
+
+      # Connect/peek wait timeout in seconds.
+      timeout_seconds: 5
+
+      # Largest message a send may write; a longer peeked body is cut short
+      # and flagged body_truncated.
+      max_body_bytes: 65536
+
+      queues:
+        # Each queue sets either format_name (direct/public/private format
+        # name) or path_name (local/AD queue path), never exposed as a tool arg.
+        - name: order-events
+          format_name: DIRECT=OS:queuehost.internal\private$\order-events
+          description: Published when an order's status changes.
+          direction: both          # read -> peek, write -> send, both -> both
+          max_messages: 10
+          fields:                  # the send tool's arguments
+            - { name: orderId, type: integer, required: true }
+            - { name: status, type: string }
+
+        # A read-only queue can address a local private queue by path_name.
+        - name: payment-events
+          path_name: .\private$\payment-events
+          direction: read
+          peek: true
+
+        # A write-only queue gets only the send tool (when writes are on).
+        - name: payment-commands
+          format_name: DIRECT=OS:queuehost.internal\private$\payment-commands
+          direction: write
+          fields:
+            - { name: paymentId, type: string, required: true }
