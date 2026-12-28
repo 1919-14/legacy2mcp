@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import stat
 from pathlib import Path
 from typing import Any
@@ -47,7 +48,8 @@ _EDIFACT_MESSAGE_NAMES = {
 
 
 def _split_edifact_tokens(text: str, delimiter: str, release: str) -> list[str]:
-    """Split `text` on unescaped `delimiter`, unescaping `release` pairs."""
+    """Split `text` on unescaped `delimiter`, keeping `release` pairs as they are:
+    a token may still have to be split on another delimiter."""
     tokens: list[str] = []
     buf: list[str] = []
     escaped = False
@@ -56,16 +58,24 @@ def _split_edifact_tokens(text: str, delimiter: str, release: str) -> list[str]:
             buf.append(ch)
             escaped = False
         elif release and ch == release:
+            buf.append(ch)
             escaped = True
         elif ch == delimiter:
             tokens.append("".join(buf))
             buf.clear()
         else:
             buf.append(ch)
-    if escaped:
-        buf.append(release)
     tokens.append("".join(buf))
     return tokens
+
+
+def _parse_edifact_element(text: str, component_sep: str, release: str) -> str | list[str]:
+    """One data element with its `release` pairs unescaped: a list if it is composite."""
+    components = [
+        re.sub(re.escape(release) + "(.)", r"\1", component, flags=re.DOTALL)
+        for component in _split_edifact_tokens(text, component_sep, release)
+    ]
+    return components if len(components) > 1 else components[0]
 
 
 def _x12_summary(code: str, segments: list[dict[str, Any]]) -> dict[str, Any]:
@@ -307,7 +317,7 @@ def _parse_edifact(raw: str) -> dict[str, Any]:
             raise AdapterError("Invalid EDIFACT document: truncated UNA service string advice.")
         component_sep = text[3]
         element_sep = text[4]
-        release_char = text[6]
+        release_char = text[6].strip()  # a space means no release character is used
         segment_term = text[8]
         text = text[9:]
 
@@ -331,10 +341,7 @@ def _parse_edifact(raw: str) -> dict[str, Any]:
             continue
 
         elements = [
-            _split_edifact_tokens(el, component_sep, release_char)
-            if component_sep in el
-            else _split_edifact_tokens(el, "\x00", release_char)[0]
-            for el in raw_elements
+            _parse_edifact_element(el, component_sep, release_char) for el in raw_elements
         ]
 
         if tag == "UNB":

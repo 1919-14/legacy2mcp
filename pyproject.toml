@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "legacy2mcp"
-version = "0.11.0"
+version = "0.12.0"
 description = "OWASP legacy2mcp: understand any Python, JS/TS or Java codebase and turn its business flows, SOAP/WSDL services, databases, and REST APIs into safe, typed, audit-logged MCP servers for AI agents."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -29,7 +29,10 @@ classifiers = [
 ]
 dependencies = [
     "mcp==2.3.0",
-    "zeep>=4.3,<5",
+    # zeep 5 fixes XML Signature Wrapping in WS-Security verification
+    # (GHSA-26xg-pprf-xrpv) but needs Python 3.11+, so 3.10 keeps zeep 4.
+    "zeep>=4.3,<5; python_version < '3.11'",
+    "zeep>=5,<6; python_version >= '3.11'",
     "jsonschema>=4.21,<5",
     "pydantic>=2.6,<3",
     "PyYAML>=6.0,<7",
@@ -51,7 +54,7 @@ dev = [
     "tree-sitter-kotlin>=1.1,<2",
     "anthropic>=2.13,<3",
     "graphql-core>=3.2,<4",
-    "ruff==0.17.7",
+    "ruff==0.17.8",
     # The Redis adapter's tests run against an in-memory server, like the
     # queue tests run against a fake broker.
     "fakeredis>=2.23,<3",
@@ -75,6 +78,8 @@ dev = [
     "asyncua>=1.1,<2",
     # The ISO 8583 adapter tests decode offline synthetic captures with pyiso8583.
     "pyiso8583>=4.0,<5",
+    # The file drop adapter's SFTP tests run against paramiko's own server side.
+    "paramiko>=5.1,<6",
 ]
 # `legacy2mcp analyze` (whole-codebase analysis). Kept out of the core install
 # so the SOAP/DB/REST server path stays as light as it is today. Python is
@@ -134,12 +139,19 @@ mqtt = ["paho-mqtt>=2.1,<3"]
 opcua = ["asyncua>=1.1,<2"]
 # ISO 8583 read-only decoder client, imported lazily when decode_message runs.
 iso8583 = ["pyiso8583>=4.0,<5"]
+# File drop adapter client for SFTP, imported lazily when a tool is called.
+# FTPS and FTP drops use the standard library.
+sftp = ["paramiko>=5.1,<6"]
 # HL7 v2 adapter parser, imported lazily when an HL7 tool is called. MLLP
 # itself is plain sockets.
 hl7 = ["hl7>=0.4.5,<1"]
 # SOAP WS-Security XML Signature. Kept optional because xmlsec may need
 # platform native libraries and is imported only when signature is configured.
-wsse = ["xmlsec>=1.3,<2", "zeep>=4.3,<5"]
+wsse = [
+    "xmlsec>=1.3,<2",
+    "zeep>=4.3,<5; python_version < '3.11'",
+    "zeep>=5,<6; python_version >= '3.11'",
+]
 # GraphQL adapter: graphql-core parses each allowlisted document to tell a
 # query from a mutation and build its input schema. HTTP goes through
 # `requests` (already core).

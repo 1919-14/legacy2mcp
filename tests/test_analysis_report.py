@@ -116,6 +116,217 @@ def test_report_has_copy_as_markdown(html):
     assert "navigator.clipboard.writeText" in js
 
 
+def test_report_has_flow_keyboard_navigation(html):
+    js = _app_js(html)
+    assert "function initFlowKeyboard" in js
+    assert 'document.addEventListener("keydown"' in js
+    assert "event.ctrlKey || event.altKey || event.metaKey" in js
+    assert "target.isContentEditable" in js
+    assert '"#flows .flow:not(.hidden)"' in js
+    assert "summary.focus()" in js
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_codebase_map_table_view_renders_and_filters(html, tmp_path):
+    js = _app_js(html)
+    data = _embedded(html)
+    harness = tmp_path / "map_table_test.js"
+    harness.write_text(
+        """
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+class FakeClassList {
+  constructor(el) { this.el = el; this._set = new Set(); }
+  _sync() { this.el._attrs.class = Array.from(this._set).join(" "); }
+  add(...names) { for (const n of names) if (n) this._set.add(n); this._sync(); }
+  remove(...names) { for (const n of names) this._set.delete(n); this._sync(); }
+  toggle(name, force) {
+    const on = force === undefined ? !this._set.has(name) : Boolean(force);
+    if (on) this._set.add(name); else this._set.delete(name);
+    this._sync();
+    return on;
+  }
+  contains(name) { return this._set.has(name); }
+}
+
+class FakeNode {
+  constructor(tag) {
+    this.tagName = tag ? tag.toUpperCase() : "";
+    this.children = [];
+    this.parentNode = null;
+    this._attrs = {};
+    this.dataset = {};
+    this.style = {};
+    this.listeners = {};
+    this.classList = new FakeClassList(this);
+  }
+  set hidden(v) { if (v) this._attrs.hidden = ""; else delete this._attrs.hidden; }
+  get hidden() { return "hidden" in this._attrs; }
+  set className(v) {
+    this.classList._set = new Set(String(v || "").split(/\\s+/).filter(Boolean));
+    this.classList._sync();
+  }
+  get className() { return this._attrs.class || ""; }
+  set id(v) { this._attrs.id = String(v); }
+  get id() { return this._attrs.id || ""; }
+  set textContent(v) { this.children = [new FakeText(String(v))]; }
+  get textContent() { return this.children.map((c) => c.textContent).join(""); }
+  setAttribute(k, v) {
+    if (k === "class") this.className = v;
+    else this._attrs[k] = String(v);
+  }
+  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
+  removeAttribute(k) { delete this._attrs[k]; }
+  append(...nodes) {
+    for (const n of nodes.flat(Infinity)) {
+      if (n === null || n === undefined || n === false) continue;
+      const node = typeof n === "string" ? new FakeText(n) : n;
+      node.parentNode = this;
+      this.children.push(node);
+    }
+  }
+  replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+  remove() {
+    if (this.parentNode) {
+      this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+    }
+  }
+  addEventListener(evt, fn) { (this.listeners[evt] ||= []).push(fn); }
+  click() { for (const fn of this.listeners.click || []) fn({ target: this }); }
+}
+
+class FakeText {
+  constructor(t) { this.textContent = t; this.parentNode = null; }
+}
+
+function walk(node, out = []) {
+  if (!(node instanceof FakeNode)) return out;
+  out.push(node);
+  for (const c of node.children) walk(c, out);
+  return out;
+}
+
+function findAll(root, pred) { return walk(root).filter(pred); }
+
+const body = new FakeNode("body");
+const app = new FakeNode("div"); app.id = "app";
+const toc = new FakeNode("ol"); toc.id = "toc";
+const search = new FakeNode("input"); search.id = "search"; search.value = "";
+const themeToggle = new FakeNode("button"); themeToggle.id = "theme-toggle";
+const printBtn = new FakeNode("button"); printBtn.id = "print";
+const tooltip = new FakeNode("div"); tooltip.id = "tooltip";
+const dataEl = new FakeNode("script"); dataEl.id = "analysis-data";
+dataEl.textContent = fs.readFileSync(process.argv[2], "utf8");
+body.append(app, toc, search, themeToggle, printBtn, tooltip, dataEl);
+
+const docEl = new FakeNode("html");
+const document = {
+  documentElement: docEl,
+  body,
+  createElement: (tag) => new FakeNode(tag),
+  createTextNode: (t) => new FakeText(t),
+  getElementById: (id) => findAll(body, (n) => n.id === id)[0] || null,
+  // the flow list's keyboard shortcuts (#370) listen on the document
+  addEventListener: () => {},
+  querySelector: (sel) => document.querySelectorAll(sel)[0] || null,
+  querySelectorAll: (sel) => {
+    if (sel === "#flows .flow") return [];
+    if (sel === "#flows tbody tr" || sel === "#tools tbody tr") return [];
+    if (sel === "#toc a") return findAll(toc, (n) => n.tagName === "A");
+    if (sel === "section.card") return findAll(app, (n) => n.tagName === "SECTION" && n.classList.contains("card"));
+    return findAll(body, (n) => "#" + n.id === sel);
+  },
+};
+
+const ctx = {
+  document,
+  Node: FakeNode,
+  window: {
+    innerWidth: 1280,
+    localStorage: { getItem: () => null, setItem: () => {} },
+    addEventListener: () => {},
+  },
+  location: { hash: "" },
+  navigator: { clipboard: { writeText: async () => {} } },
+  getComputedStyle: () => ({ getPropertyValue: () => "#ffffff" }),
+  matchMedia: () => ({ addEventListener: () => {} }),
+  IntersectionObserver: class { observe() {} },
+  requestAnimationFrame: () => {},
+  setTimeout: (fn) => { fn(); return 1; },
+  clearTimeout: () => {},
+  CSS: { escape: (s) => s },
+};
+ctx.window.window = ctx.window;
+vm.runInNewContext(fs.readFileSync(process.argv[3], "utf8"), ctx);
+assert.equal(ctx.window.__legacy2mcpReady, true);
+
+const map = document.getElementById("map");
+assert.ok(map);
+const buttons = findAll(map, (n) => n.tagName === "BUTTON");
+const graphBtn = buttons.find((b) => b.textContent === "Graph");
+const tableBtn = buttons.find((b) => b.textContent === "Table");
+const graphWrap = findAll(map, (n) => n.classList.contains("graph-wrap"))[0];
+const tableWrap = findAll(map, (n) => n.classList.contains("table-wrap"))[0];
+const panel = findAll(map, (n) => n.classList.contains("panel"))[0];
+
+assert.equal(graphBtn.getAttribute("aria-pressed"), "true");
+assert.equal(tableBtn.getAttribute("aria-pressed"), "false");
+assert.equal(graphWrap.hidden, false);
+assert.equal(tableWrap.hidden, true);
+
+tableBtn.click();
+assert.equal(graphBtn.getAttribute("aria-pressed"), "false");
+assert.equal(tableBtn.getAttribute("aria-pressed"), "true");
+assert.equal(graphWrap.hidden, true);
+assert.equal(tableWrap.hidden, false);
+
+const headers = findAll(tableWrap, (n) => n.tagName === "TH").map((n) => n.textContent);
+assert.deepEqual(headers, ["Module", "Language", "Lines", "Functions", "Side effects"]);
+
+const dataRows = findAll(tableWrap, (n) => n.tagName === "TR" && n.dataset.path);
+const analysis = JSON.parse(dataEl.textContent);
+assert.equal(dataRows.length, analysis.modules.length);
+assert.ok(dataRows.every((r) => !r.classList.contains("hidden")));
+
+const firstMod = dataRows[0].dataset.path;
+const firstBtn = findAll(dataRows[0], (n) => n.tagName === "BUTTON")[0];
+firstBtn.click();
+assert.ok(panel.textContent.includes(firstMod));
+assert.equal(firstBtn.getAttribute("aria-current"), "true");
+
+// Filtering by query narrows table rows synchronously (setTimeout runs immediately in stub).
+const targetMod = analysis.modules[0];
+search.value = targetMod.path;
+for (const fn of search.listeners.input || []) fn({ target: search });
+const visibleRows = dataRows.filter((r) => !r.classList.contains("hidden"));
+assert.ok(visibleRows.some((r) => r.dataset.path === targetMod.path));
+
+// Filtering out everything reveals the empty-state row.
+search.value = "__no_such_module__";
+for (const fn of search.listeners.input || []) fn({ target: search });
+const emptyRow = findAll(tableWrap, (n) => n.tagName === "TR" && !n.dataset.path && n.parentNode.tagName === "TBODY")[0];
+assert.equal(emptyRow.classList.contains("hidden"), false);
+
+graphBtn.click();
+assert.equal(graphWrap.hidden, false);
+assert.equal(tableWrap.hidden, true);
+""",
+        encoding="utf-8",
+    )
+    data_path = tmp_path / "data.json"
+    data_path.write_text(json.dumps(data), encoding="utf-8")
+    js_path = tmp_path / "app.js"
+    js_path.write_text(js, encoding="utf-8")
+    result = subprocess.run(
+        ["node", str(harness), str(data_path), str(js_path)],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_inline_scripts_parse(html, tmp_path):
     scripts = _inline_js(html)

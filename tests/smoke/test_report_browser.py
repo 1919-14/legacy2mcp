@@ -70,3 +70,24 @@ def test_copy_as_markdown(tmp_path):
         browser.close()
     assert copied.startswith("## ")
     assert "Steps" in copied
+
+
+def test_codebase_map_table_toggle(tmp_path):
+    path = write_report(run_analysis(FIXTURES / "express_store"), tmp_path / "report.html")
+    with playwright.sync_playwright() as p:
+        try:
+            browser = p.chromium.launch()
+        except Exception:
+            browser = p.chromium.launch(channel="chrome")
+        page = browser.new_page()
+        page.goto(path.as_uri())
+        page.wait_for_function("window.__legacy2mcpReady === true", timeout=10000)
+        map_section = page.locator("#map")
+        map_section.get_by_role("button", name="Table").click()
+        rows = map_section.locator("table.data tbody tr[data-path]:not(.hidden)")
+        assert rows.count() > 0
+        rows.first.locator("button.fn-btn").click()
+        assert map_section.locator(".panel h3").text_content()
+        map_section.get_by_role("button", name="Graph").click()
+        assert not map_section.locator(".graph-wrap").is_hidden()
+        browser.close()

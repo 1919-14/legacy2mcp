@@ -7,7 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Go static analysis:** syntax-only Tree-sitter parsing detects standard
+  `net/http` routes, Gin routes and groups, and Cobra commands without
+  executing scanned code or invoking the Go toolchain.
+
+## [0.12.0] - 2026-12-27
+
+### Removed
+- **Removed the stale `uv.lock`.** It had not been updated since October,
+  listed only 5 of the current extras, pinned a zeep version flagged by
+  GHSA-26xg-pprf-xrpv, and could no longer be regenerated. Nothing installed
+  from it: CI uses pip, and `uvx` installs from PyPI.
+
 ### Security
+- **zeep 5 on Python 3.11+ (GHSA-26xg-pprf-xrpv).** zeep before 5.0.0 can accept a
+  WS-Security signed message whose processed SOAP Body was never signed (XML
+  Signature Wrapping). legacy2mcp's own response check already required the
+  signed Body to be the Envelope's single direct child with a unique `wsu:Id`,
+  so its signature verification was not open to this; the dependency now
+  allows `zeep>=5,<6` on Python 3.11+ anyway. zeep 5 needs Python 3.11, so
+  Python 3.10 installs stay on zeep 4.
 - **The local test chat is locked to this machine and session.** The chat that
   `init` and `demo` open runs real tools, so it now binds only a loopback
   address, answers only requests addressed to localhost (no DNS rebinding),
@@ -23,9 +43,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Plain `http://` and local paths are refused; use `--local-path` for a checkout.
 
 ### Added
-- **Go static analysis:** syntax-only Tree-sitter parsing detects standard
-  `net/http` routes, Gin routes and groups, and Cobra commands without
-  executing scanned code or invoking the Go toolchain.
+- **Starlette routes in the Python analyzer** (#348): `Route(path, endpoint,
+  methods=[...])` in a route list, `Router` or `Starlette(routes=...)`, and
+  `app.add_route(...)`, are entry points. A function's default method is `GET`,
+  an `HTTPEndpoint` class gives one route per verb it defines, and a route whose
+  `methods` can't be read is reported as `ANY`. `Mount` and `app.mount()`
+  prefixes apply to nested routes, to route lists held in a variable, and across
+  files. FastAPI apps are built on Starlette: their own routes are still listed
+  once, and get the prefix of an app they are mounted in. A prefix that isn't a
+  string literal is not followed, and WebSocket routes are not reported.
+- **NestJS `@UseGuards()` metadata** (#337): the JavaScript/TypeScript
+  analyzer records static method- and controller-level guards on each route,
+  combining inherited and local guards without duplicates. Authentication
+  inference recognizes `Auth`/`Jwt` guards conservatively; role,
+  permission and throttling guards do not alone imply authentication. Global
+  guard registration is not yet detected.
+- **Table view for the codebase map** (#373): added a Graph / Table toggle to
+  the Codebase map toolbar in `legacy2mcp analyze` / `legacy2mcp report`,
+  offering an accessible table of analyzed modules (language, line count,
+  function count, and side effects) that honors language filters, global
+  search, and the module detail side panel.
+- **Keyboard navigation for flow cards in the HTML report** (#367): `j` and `k`
+  move focus through the visible flows (respecting risk and search filters),
+  skipping the hidden ones, and `Enter` expands or collapses the focused flow.
+  The shortcuts do nothing while typing in the search box or when Ctrl, Alt or
+  Cmd is held.
 - **More email SDKs in the Python analyzer** (#329): Amazon SES through boto3
   (`send_raw_email`, `send_templated_email` and the bulk sends, besides
   `send_email`), Postmark (`postmarker` and `postmark-python`) and Mailgun
@@ -60,8 +102,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   no network or send path. `decode_message` declares `audit_log_arguments` so
   the audit log keeps only the allowlisted spec name and redacts the capture;
   `pyiso8583` is a lazy `legacy2mcp[iso8583]` extra.
+- **SFTP and FTP file drop adapter** (#125): a new `type: file_drop` adapter for
+  CSV and fixed-width files in allowlisted folders on an SFTP, FTPS or FTP
+  server. Each drop gets `list_<drop>` and `read_<drop>` tools, and `put_<drop>`
+  only with `allow_write_operations: true` and `write: true` on the drop. Tools
+  take a file name, never a path; anything the server reports as a link is
+  refused, reads are capped by size, and a put refuses a name that is taken.
+  SFTP refuses a server whose key isn't the configured one, and plain FTP
+  refuses a username and password unless `allow_insecure_credentials: true`.
+  SFTP needs `pip install "legacy2mcp[sftp]"`; FTPS and FTP need no extra
+  package.
 
 ### Changed
+- **Generated REST tools keep every URL path parameter**: a UUID, enum or date in
+  the path was left out as a structured object, so the tool could never be called.
+  A path parameter whose type isn't recognised is now sent as text, and the report
+  shows its type. `UUID`, `Long`, `Double`, `BigDecimal` and similar types are also
+  recognised in query strings and JSON bodies, where they used to be left as a TODO.
 - **`analyze` applies Flask `register_blueprint()` prefixes** (#338): a route on a
   blueprint registered with `url_prefix="/api"` is now `/api/users`, not `/users`.
   As in Flask, that prefix replaces the blueprint's own `url_prefix`, nested
@@ -81,6 +138,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   re-export selections after re-running `analyze`.
 
 ### Fixed
+- **`analyze` sees Python SQL run on a cursor called `cur`** (#382): `execute()` counted
+  as a database call only when the variable's name contained `cursor`, `conn`,
+  `session`, `db` or `engine`. With `cur = conn.cursor()`, a route running
+  `cur.execute("DELETE FROM orders")` had no database effect and came out
+  read-only with its tool selected. Any name bound to a `.cursor()` or
+  `connect()` call in the file is now recognised, as are `cur`, `curs` and `con`
+  when passed in, and sqlite3's `executescript()`. Re-run `analyze` on Python
+  code to check tools that were selected as read-only.
+- **EDIFACT values that contain an escaped delimiter are read whole** (#386): the `edi`
+  adapter unescaped the release character while it was still splitting the
+  message, so `PO?+42` came back as the document number `PO`, and the elements
+  after it moved one place to the right. `?+`, `?:` and `??` now stay in the
+  value they belong to. A space in the release position of `UNA` now means that
+  no release character is used, so spaces are no longer dropped from the text.
+- **`describe_capabilities` reports DB inserts and SOAP write operations as writes**
+  (#364). DB insert tools now set `write: true` in their metadata, and SOAP tools
+  set `write` from the same write-operation check that decides whether they are
+  exposed, so both `describe_capabilities` and the web UI's read-only badge label
+  them correctly. REST, queries, and procedures already carried the flag.
+- **`analyze` reports SQL writes that follow a statement it doesn't recognise**
+  (follow-up to #343): `BEGIN; DELETE FROM orders; COMMIT` and
+  `SET ...; UPDATE orders ...` are now database writes, as is a write inside a
+  `BEGIN ... END` block or after a leading comment. They were left unclassified,
+  and some calls, such as `db.run(...)` in JavaScript, then came out read-only
+  with their tools selected. If no write follows, the string stays unclassified
+  instead of being called a read.
+- **`analyze` reads FastAPI parameters declared with `Annotated`** (#387):
+  `db: Annotated[Session, Depends(get_db)]` is no longer a required tool input,
+  and `limit: Annotated[int, Query(le=100)]` is an integer query parameter.
+  Both were reported as structured objects, so `generate` left the query
+  parameter out of the config, and a tool for a route that requires one always
+  failed. `Security(...)` dependencies are skipped like `Depends(...)`.
+- **Fewer dropped connections for refused HTTP callers.** `legacy2mcp run` over
+  HTTP answered a request without a valid token before reading its body, which
+  could reset the connection before the caller read the 401. It now reads the
+  body first, stopping after about 64 KB or a second, so a larger or slower
+  request can still be cut off.
+- **Postgres tools work again after an error**: a statement that Postgres
+  rejected, such as a filter with an invalid date, left the connection in an
+  aborted transaction, and every later call failed until legacy2mcp was
+  restarted. A failed call is now rolled back, so a write whose result couldn't
+  be read is no longer saved by the next call either. A connection that was lost,
+  for example because the server restarted, is replaced on the next call. The
+  call that failed is not repeated.
+- **`analyze` reads Java fields used through `this.`**: `this.owners.deleteById(id)`
+  now has the same database, HTTP, email, queue, payment or file effect as
+  `owners.deleteById(id)`, and a call on another of the app's classes is followed.
+  Before, a `GET` route that deletes this way was shown as read-only and offered
+  as a tool. Inherited fields are still not resolved.
+- **`analyze` sees more Elixir writes**: `Repo.insert_or_update`, `transact` and
+  `query_many`, `File.rm_rf`, `rmdir`, `cp_r`, `copy`, `ln_s`, `chgrp`, `write_stat`
+  and `open` for writing, and the `!` forms of `File` calls such as `rename!`.
+  Before, a `GET` route that made only such a call was shown as read-only and
+  selected as a tool. `Repo.delete!` is now high risk, like `Repo.delete`.
 - **`analyze` reports more SQL writes that start with a read keyword** (#342):
   `EXPLAIN ANALYZE` of a write, `SELECT ... INTO` a table or file, and a string
   with several statements, such as `SELECT 1; DELETE FROM orders`, are no longer
