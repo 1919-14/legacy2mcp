@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **`analyze` no longer offers a flow it didn't finish reading as read-only**: a
+  flow is cut after 8 levels of functions or 150 steps, but it kept the risk
+  found so far. A `GET` route that deleted rows past the limit came out
+  read-only with its tool selected. A cut flow is now at least a low-risk
+  write, with a reason that says the rest is unverified, and its tool starts
+  unselected with a note to check the route. Re-run `analyze`, then `generate`:
+  an existing `config.yaml` or saved selections file keeps the old choice.
+
 ## [0.12.0] - 2026-12-27
 
 ### Removed

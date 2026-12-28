@@ -136,6 +136,79 @@ def test_writes_start_excluded_and_reads_included():
     assert checkout.input_schema["required"] == ["order_id", "card_token"]
 
 
+def _flask_route(tmp_path, handler_body: list[str], functions: str):
+    """The one flow and one tool of a Flask app with a single `GET /orders`."""
+    (tmp_path / "app.py").write_text(
+        "import sqlite3\n"
+        "from flask import Flask\n\n"
+        "app = Flask(__name__)\n"
+        "conn = sqlite3.connect('shop.db')\n\n"
+        f"{functions}\n"
+        "@app.route('/orders')\n"
+        "def orders():\n" + "".join(f"    {line}\n" for line in handler_body),
+        encoding="utf-8",
+    )
+    analysis = run_analysis(tmp_path)
+    (flow,), (tool,) = analysis.flows, analysis.tools
+    return flow, tool
+
+
+def _helper_chain(length: int, sql: str) -> str:
+    """step1() calls step2() and so on; only the last helper runs `sql`."""
+    calls = "".join(f"def step{n}():\n    step{n + 1}()\n\n" for n in range(1, length))
+    return calls + f"def step{length}():\n    conn.execute('{sql}')\n\n"
+
+
+def _assert_unverified(flow, tool):
+    assert flow.truncated
+    assert flow.risk != "read_only"
+    assert any(r.level == flow.risk and "unverified" in r.text for r in flow.reasons)
+    assert not tool.safe
+    assert not tool.include
+    # `generate` sets needs_review from the notes if a user selects it anyway.
+    assert any("flow was cut" in n for n in tool.notes)
+
+
+def test_flow_cut_at_the_depth_limit_is_not_offered_as_read_only(tmp_path):
+    # The handler is depth 0, so the 8th helper is the first one not opened.
+    flow, tool = _flask_route(tmp_path, ["step1()"], _helper_chain(8, "DELETE FROM orders"))
+    _assert_unverified(flow, tool)
+
+
+def test_flow_cut_at_the_step_limit_is_not_offered_as_read_only(tmp_path):
+    # Entering the handler is step 1, so the 150th call no longer fits and
+    # the DELETE after it is never reached. Each call needs its own helper:
+    # repeated calls to one function are a single edge in the call graph.
+    helpers = "".join(f"def noop{n}():\n    pass\n\n" for n in range(150))
+    body = [f"noop{n}()" for n in range(150)] + ["conn.execute('DELETE FROM orders')"]
+    flow, tool = _flask_route(tmp_path, body, helpers)
+    _assert_unverified(flow, tool)
+
+
+def test_cut_flow_that_is_already_high_risk_keeps_its_level_and_gets_the_note(tmp_path):
+    body = ["conn.execute('DELETE FROM carts')", "step1()"]
+    flow, tool = _flask_route(tmp_path, body, _helper_chain(8, "SELECT * FROM orders"))
+    assert flow.truncated
+    assert flow.risk == "high_risk"
+    assert [r.level for r in flow.reasons if "unverified" in r.text] == ["info"]
+    assert any("flow was cut" in n for n in tool.notes)
+
+
+def test_function_cut_on_one_path_but_read_on_another_does_not_cut_the_flow(tmp_path):
+    # step8 is too deep through step1, but the handler also calls it directly.
+    flow, tool = _flask_route(tmp_path, ["step1()", "step8()"], _helper_chain(8, "SELECT * FROM orders"))
+    assert not flow.truncated
+    assert flow.risk == "read_only"
+    assert tool.safe and tool.include
+
+
+def test_read_only_flow_just_inside_the_depth_limit_stays_included(tmp_path):
+    flow, tool = _flask_route(tmp_path, ["step1()"], _helper_chain(7, "SELECT * FROM orders"))
+    assert not flow.truncated
+    assert flow.risk == "read_only"
+    assert tool.safe and tool.include
+
+
 def test_non_http_flows_get_no_tools_and_any_method_is_not_exposable(tmp_path):
     a = run_analysis(FIXTURES / "express_store")
     assert {t.flow_id for t in a.tools} <= {f.id for f in a.flows if f.entry_kind == "http_route"}
