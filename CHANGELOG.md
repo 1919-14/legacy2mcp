@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **LDAP / Active Directory adapter, read-only** (#101): a new `type: ldap`
+  adapter with up to four tools, only those listed under `operations`:
+  `find_user`, `find_group`, `user_groups` and a paged, capped
+  `group_members`. Their arguments are the `search_attributes` (exact
+  values); the adapter escapes each value (RFC 4515) and builds every
+  filter, so the model never sends filter text. Only `return_attributes`
+  come back, and password and key attributes (`userPassword`, `unicodePwd`,
+  LAPS passwords, ...) are dropped from both lists and every result. Every
+  search carries a size and time limit, a password bind needs `ldaps://` or
+  StartTLS unless `allow_insecure_credentials: true`, and the URL and bind
+  credentials come from environment variables. `ldap3` is an optional extra
+  (`legacy2mcp[ldap]`).
 - **Cursor plugin rule and one-click install.** The agent plugin now has a
   Cursor manifest (`.cursor-plugin/plugin.json`) with a safety rule (writes
   off, secrets in environment variables, inspect before trusting), and the

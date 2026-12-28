@@ -34,6 +34,7 @@ from legacy2mcp.adapters.grpc_adapter import GrpcAdapter
 from legacy2mcp.adapters.hl7_adapter import Hl7Adapter
 from legacy2mcp.adapters.iso8583_adapter import Iso8583Adapter
 from legacy2mcp.adapters.jms_adapter import JmsAdapter
+from legacy2mcp.adapters.ldap_adapter import LdapAdapter
 from legacy2mcp.adapters.mongodb_adapter import MongoAdapter
 from legacy2mcp.adapters.mqtt_adapter import MqttAdapter
 from legacy2mcp.adapters.opcua_adapter import OpcUaAdapter
@@ -85,6 +86,8 @@ def build_adapter(adapter_config: AdapterConfig) -> BaseAdapter:
         return SwiftMtAdapter(adapter_config.id, adapter_config.swift_mt_settings())
     if adapter_config.type == "mongodb":
         return MongoAdapter(adapter_config.id, adapter_config.mongodb_settings())
+    if adapter_config.type == "ldap":
+        return LdapAdapter(adapter_config.id, adapter_config.ldap_settings())
     if adapter_config.type == "mqtt":
         return MqttAdapter(adapter_config.id, adapter_config.mqtt_settings())
     if adapter_config.type == "hl7":
