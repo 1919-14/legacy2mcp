@@ -21,7 +21,7 @@ from typing import Any
 from urllib.parse import quote
 
 from legacy2mcp.adapters.base import AdapterError, BaseAdapter, ToolDefinition
-from legacy2mcp.config import BasicAuthConfig, BearerAuthConfig, RestAdapterSettings, RestEndpointSettings
+from legacy2mcp.config import ApiKeyAuthConfig, BasicAuthConfig, BearerAuthConfig, RestAdapterSettings, RestEndpointSettings
 
 logger = logging.getLogger("legacy2mcp.rest")
 
@@ -141,6 +141,11 @@ class RestAdapter(BaseAdapter):
         headers: dict[str, str] = {}
         if isinstance(self.settings.auth, BearerAuthConfig):
             headers["Authorization"] = f"Bearer {self.settings.auth.resolve_token()}"
+        elif isinstance(self.settings.auth, ApiKeyAuthConfig):
+            try:
+                headers[self.settings.auth.header_name] = self.settings.auth.resolve_key()
+            except ValueError as exc:
+                raise AdapterError(str(exc)) from None
         if self.settings.accept is not None:
             headers["Accept"] = self.settings.accept
         return headers
@@ -169,6 +174,7 @@ class RestAdapter(BaseAdapter):
 
         import requests
 
+        api_key_auth = isinstance(self.settings.auth, ApiKeyAuthConfig)
         try:
             response = requests.request(
                 endpoint.method,
@@ -178,9 +184,19 @@ class RestAdapter(BaseAdapter):
                 auth=self._auth(),
                 headers=self._headers(),
                 timeout=self.settings.timeout_seconds,
+                # requests strips Authorization on cross-host redirects, but
+                # does not know that a custom header contains a credential.
+                allow_redirects=not api_key_auth,
             )
+            if api_key_auth and 300 <= response.status_code < 400:
+                raise AdapterError(f"HTTP {response.status_code} calling '{tool_name}': redirects are disabled for API key auth.")
             response.raise_for_status()
         except requests.exceptions.RequestException as exc:
+            if api_key_auth:
+                # Invalid-header errors and backend reason phrases can
+                # contain credential values; don't expose raw exception text.
+                detail = f"HTTP {exc.response.status_code}" if exc.response is not None else type(exc).__name__
+                raise AdapterError(f"HTTP error calling '{tool_name}': {detail}") from None
             raise AdapterError(f"HTTP error calling '{tool_name}' ({endpoint.method} {url}): {exc}") from exc
 
         if not response.content:
