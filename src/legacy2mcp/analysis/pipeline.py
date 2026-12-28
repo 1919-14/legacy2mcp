@@ -647,6 +647,9 @@ def _resolve_handlers(entry_points: list[EntryPoint], resolver: Resolver) -> lis
 
 _ROUTE_DECORATORS = {"route", "get", "post", "put", "patch", "delete", "head", "options", "api_view"}
 _JS_FRAMEWORKS = {"express", "nextjs", "fastify"}
+# C++ HTTP frameworks: the handler signature is request/response plumbing,
+# not caller inputs.
+_CPP_FRAMEWORKS = {"crow", "drogon", "pistache", "cpprestsdk", "boost-beast"}
 _RUBY_FRAMEWORKS = {"rails", "sinatra"}
 # Perl's `param` merges query and body values the same way, so its frameworks
 # take the same rule.
@@ -683,6 +686,8 @@ def _locate_params(ep: EntryPoint) -> EntryPoint:
             continue  # Elixir underscore-prefixed parameters are intentionally unused.
         if ep.framework in _JS_FRAMEWORKS and p.location is None:
             continue  # handler signature (req, res, { params }) is plumbing; inputs come from req.*
+        if ep.framework in _CPP_FRAMEWORKS and p.location is None:
+            continue  # request/response/callback parameters are plumbing
         if ep.method in {"GET", "HEAD", "DELETE"} and p.location in {"form", "body"}:
             continue  # read by another method's branch of the same view
         if p.name in path_names:

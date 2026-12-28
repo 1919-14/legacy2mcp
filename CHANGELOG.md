@@ -76,6 +76,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `include_operations`/`exclude_operations`, dropped from generated
   configs (a newline in a WSDL operation name cannot break out of a YAML
   comment and inject config keys), and never exposed as tools.
+### Added
+- **C++ analyzer** (#84): `.cpp`, `.cc`, `.cxx` and `.hpp` files are parsed with
+  tree-sitter-cpp (lazily imported, added to the `analyze` extra; nothing is
+  compiled or executed). It extracts namespaces, classes and bases, functions
+  and methods with params and doc comments, and HTTP routes for Crow, Drogon
+  (`ADD_METHOD_TO`/`METHOD_ADD`/`PATH_ADD`), Pistache, cpprestsdk `http_listener`
+  and best-effort Boost.Beast handlers. Inline handler lambdas become synthetic
+  functions. Side effects cover ODBC/OTL/SOCI/libpqxx/Qt/Drogon SQL, libcurl and
+  cpprest `http_client`, `ofstream`/`fstream`/`fopen`/`open` writes, auth name
+  heuristics and process calls. Inputs from query/header/cookie/path are
+  recorded for each framework.
+- **Shared `process` side-effect kind**: running a program outside the analyzed
+  code (`system`, `popen`, `Shell`/DLL calls, `execute_command_line`,
+  `xp_cmdshell`) is always a write, low-risk by default and high-risk when the
+  command is request-derived or known to be dangerous. The risk table in
+  `docs/analyze.md` documents it.
 
 ## [0.12.0] - 2026-12-27
 
