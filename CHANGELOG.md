@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-28
+
 ### Fixed
 - **`analyze` reports a route that runs another program in every language.**
   Python, JavaScript/TypeScript, Java, Kotlin, Go and VB.NET didn't see
