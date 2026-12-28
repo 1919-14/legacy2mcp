@@ -2,21 +2,41 @@
 
 from __future__ import annotations
 
-from legacy2mcp.analysis.analyzers import elixir, java, javascript, kotlin, perl, ruby, scala
+from legacy2mcp.analysis.analyzers import (
+    cpp,
+    elixir,
+    fortran,
+    go,
+    java,
+    javascript,
+    kotlin,
+    perl,
+    php,
+    ruby,
+    scala,
+)
+from legacy2mcp.analysis.analyzers.asp import AspAnalyzer
 from legacy2mcp.analysis.analyzers.base import Analyzer, FileResult, Mount
 from legacy2mcp.analysis.analyzers.cfml import CFMLAnalyzer
 from legacy2mcp.analysis.analyzers.elixir import ElixirAnalyzer
+from legacy2mcp.analysis.analyzers.fortran import FortranAnalyzer
+from legacy2mcp.analysis.analyzers.go import GoAnalyzer
 from legacy2mcp.analysis.analyzers.java import JavaAnalyzer
 from legacy2mcp.analysis.analyzers.kotlin import KotlinAnalyzer
 from legacy2mcp.analysis.analyzers.perl import PerlAnalyzer
+from legacy2mcp.analysis.analyzers.php import PhpAnalyzer
 from legacy2mcp.analysis.analyzers.plsql import PLSQLAnalyzer
 from legacy2mcp.analysis.analyzers.python import PythonAnalyzer
 from legacy2mcp.analysis.analyzers.ruby import RubyAnalyzer
 from legacy2mcp.analysis.analyzers.scala import ScalaAnalyzer
+from legacy2mcp.analysis.analyzers.tsql import TSQLAnalyzer
+from legacy2mcp.analysis.analyzers.vbnet import VBnetAnalyzer
 
 
 def default_analyzers() -> list[Analyzer]:
-    analyzers: list[Analyzer] = [PythonAnalyzer(), PLSQLAnalyzer(), CFMLAnalyzer()]
+    analyzers: list[Analyzer] = [
+        PythonAnalyzer(), PLSQLAnalyzer(), TSQLAnalyzer(), CFMLAnalyzer(), AspAnalyzer(), VBnetAnalyzer(),
+    ]
     if javascript.available():
         analyzers.append(javascript.JavaScriptAnalyzer())
     if java.available():
@@ -31,21 +51,36 @@ def default_analyzers() -> list[Analyzer]:
         analyzers.append(ruby.RubyAnalyzer())
     if perl.available():
         analyzers.append(perl.PerlAnalyzer())
+    if cpp.available():
+        analyzers.append(cpp.CppAnalyzer())
+    if fortran.available():
+        analyzers.append(fortran.FortranAnalyzer())
+    if php.available():
+        analyzers.append(php.PhpAnalyzer())
+    if go.available():
+        analyzers.append(go.GoAnalyzer())
     return analyzers
 
 
 __all__ = [
     "Analyzer",
+    "AspAnalyzer",
     "CFMLAnalyzer",
+    "CppAnalyzer",
     "ElixirAnalyzer",
     "FileResult",
+    "FortranAnalyzer",
+    "GoAnalyzer",
     "JavaAnalyzer",
     "KotlinAnalyzer",
     "Mount",
     "PLSQLAnalyzer",
     "PerlAnalyzer",
+    "PhpAnalyzer",
     "PythonAnalyzer",
     "RubyAnalyzer",
     "ScalaAnalyzer",
+    "TSQLAnalyzer",
+    "VBnetAnalyzer",
     "default_analyzers",
 ]

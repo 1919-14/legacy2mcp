@@ -27,9 +27,11 @@ call in `call_procedure()`. Postgres, SQL Server and Oracle implement it so far.
 
 from __future__ import annotations
 
+import contextlib
 import re
 import unicodedata
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -37,7 +39,22 @@ from typing import Any
 
 from legacy2mcp.adapters.base import AdapterError
 
-_PARAM_TOKEN = re.compile(r":([A-Za-z_][A-Za-z0-9_]*)")
+_PARAM_TOKEN_OR_SKIP = re.compile(
+    r"'(?:''|[^'])*'"  # single-quoted string literal ('' escapes)
+    r'|"(?:""|[^"])*"'  # double-quoted identifier ("" escapes)
+    r"|--[^\r\n]*"  # line comment
+    r"|/\*[\s\S]*?\*/"  # block comment
+    r"|::[A-Za-z_][A-Za-z0-9_]*"  # ::type cast
+    r"|:([A-Za-z_][A-Za-z0-9_]*)"  # named bind parameter
+)
+
+
+def _replace_named_params(sql: str, replace: Callable[[re.Match[str]], str]) -> str:
+    """Replace `:name` bind parameters, skipping literals, comments, and `::cast`."""
+    return _PARAM_TOKEN_OR_SKIP.sub(
+        lambda m: replace(m) if m.group(1) is not None else m.group(0),
+        sql,
+    )
 
 
 def _split_odbc_connection_string(value: str) -> list[str]:
@@ -228,6 +245,11 @@ class DbDialect(ABC):
         """Open a DB-API connection. Raises on failure."""
         raise NotImplementedError
 
+    def is_closed(self, conn: Any) -> bool:
+        """True when the driver already knows `conn` is gone, so the adapter
+        opens a new one for the next call. No query is sent to find out."""
+        return False
+
     @abstractmethod
     def list_tables(self, conn: Any, db_schema: str | None) -> list[str]:
         """The base tables (no views) of `db_schema`, or of the dialect's
@@ -310,7 +332,7 @@ class DbDialect(ABC):
             order.append(m.group(1))
             return "?"
 
-        translated = _PARAM_TOKEN.sub(_replace, sql)
+        translated = _replace_named_params(sql, _replace)
         values = [params[name] for name in order]
         cur = conn.cursor()
         cur.execute(translated, values)
@@ -344,6 +366,20 @@ class PostgresDialect(DbDialect):
         import psycopg
 
         return psycopg.connect(dsn, connect_timeout=timeout_seconds)
+
+    def is_closed(self, conn: Any) -> bool:
+        return bool(conn.closed)
+
+    def _rollback(self, conn: Any) -> None:
+        # Leave the cached connection usable: a failed statement aborts the
+        # whole Postgres transaction until it's rolled back. If that fails
+        # too, close it so the next call gets a new one. Nothing is raised
+        # here: the first error is the one to report.
+        try:
+            conn.rollback()
+        except Exception:
+            with contextlib.suppress(Exception):
+                conn.close()
 
     def list_tables(self, conn: Any, db_schema: str | None) -> list[str]:
         sql = (
@@ -390,12 +426,16 @@ class PostgresDialect(DbDialect):
     def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         # psycopg reads `%` in the SQL text as a placeholder, so a literal
         # one (a LIKE pattern) is doubled first.
-        translated = _PARAM_TOKEN.sub(lambda m: f"%({m.group(1)})s", sql.replace("%", "%%"))
-        with conn.cursor() as cur:
-            cur.execute(translated, params)
-            rows = self._rows_from_cursor(cur)
+        translated = _replace_named_params(sql.replace("%", "%%"), lambda m: f"%({m.group(1)})s")
+        try:
+            with conn.cursor() as cur:
+                cur.execute(translated, params)
+                rows = self._rows_from_cursor(cur)
             conn.commit()
-            return rows
+        except Exception:
+            self._rollback(conn)
+            raise
+        return rows
 
     def describe_procedure(self, conn: Any, name: str, db_schema: str | None) -> ProcedureInfo:
         # Grouped by specific_name rather than routine_name so overloads
@@ -496,9 +536,7 @@ class PostgresDialect(DbDialect):
                 rows = self._rows_from_cursor(cur)
             conn.commit()
         except Exception:
-            # Leave the cached connection usable: a failed statement aborts
-            # the whole Postgres transaction until it's rolled back.
-            conn.rollback()
+            self._rollback(conn)
             raise
         return rows
 
@@ -909,7 +947,7 @@ class Db2Dialect(DbDialect):
             order.append(match.group(1))
             return "?"
 
-        translated = _PARAM_TOKEN.sub(_replace, sql)
+        translated = _replace_named_params(sql, _replace)
         values = [params[name] for name in order]
         cur = conn.cursor()
         cur.execute(translated, values)
@@ -1033,7 +1071,7 @@ class TeradataDialect(DbDialect):
             order.append(match.group(1))
             return "?"
 
-        translated = _PARAM_TOKEN.sub(_replace, sql)
+        translated = _replace_named_params(sql, _replace)
         values = [params[name] for name in order]
         cur = conn.cursor()
         cur.execute(translated, values)
@@ -1131,7 +1169,7 @@ class FirebirdDialect(DbDialect):
             order.append(match.group(1))
             return "?"
 
-        translated = _PARAM_TOKEN.sub(_replace, sql)
+        translated = _replace_named_params(sql, _replace)
         cur = conn.cursor()
         cur.execute(translated, [params[name] for name in order])
         rows = self._rows_from_cursor(cur)
@@ -1226,7 +1264,7 @@ class SqlAnywhereDialect(DbDialect):
             order.append(match.group(1))
             return "?"
 
-        translated = _PARAM_TOKEN.sub(_replace, sql)
+        translated = _replace_named_params(sql, _replace)
         values = [params[name] for name in order]
         cur = conn.cursor()
         cur.execute(translated, values)
@@ -1691,7 +1729,7 @@ class MySqlDialect(DbDialect):
     def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         # PyMySQL fills placeholders in with Python's % operator, so a
         # literal `%` (a LIKE pattern) is doubled first.
-        translated = _PARAM_TOKEN.sub(lambda m: f"%({m.group(1)})s", sql.replace("%", "%%"))
+        translated = _replace_named_params(sql.replace("%", "%%"), lambda m: f"%({m.group(1)})s")
         with conn.cursor() as cur:
             cur.execute(translated, params)
             return self._rows_from_cursor(cur)
@@ -2171,7 +2209,7 @@ class InformixDialect(DbDialect):
             order.append(match.group(1))
             return "?"
 
-        translated = _PARAM_TOKEN.sub(_replace, sql)
+        translated = _replace_named_params(sql, _replace)
         cur = conn.cursor()
         cur.execute(translated, [params[name] for name in order])
         # No commit(): the connection is in autocommit mode (see connect()).

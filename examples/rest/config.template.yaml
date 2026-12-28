@@ -22,6 +22,7 @@ adapters:
       base_url: "https://api.example.com"
 
       # none | {type: basic, username, password_env} | {type: bearer, token_env}
+      # or {type: api_key, header_name: APIKey, key_env: ORDERS_API_KEY}
       auth:
         type: bearer
         token_env: "ORDERS_API_TOKEN"

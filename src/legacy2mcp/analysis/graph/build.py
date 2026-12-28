@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from urllib.parse import urlparse
 
+from legacy2mcp._url_userinfo import strip_url_userinfo
 from legacy2mcp.analysis.graph.resolve import Resolver
 from legacy2mcp.analysis.model import (
     CallEdge,
@@ -34,23 +35,37 @@ _KIND_LABEL = {
     "queue": "queue",
     "file": "filesystem",
     "auth": "auth / credentials",
+    "process": "external program",
+    "unresolved": "unresolved calls",
 }
 
 
 def resource_for(effect: SideEffect) -> Resource:
     kind, detail = effect.kind, effect.detail.strip()
     if kind == "http_out":
-        if detail.startswith("/"):
+        # `//host/path` is a scheme-relative external URL, not the app's own API.
+        if detail.startswith("/") and not detail.startswith("//"):
             return Resource(id="http:self", kind=kind, label="own API (relative URL)")
+        # A credential in the URL must not reach the resource id or label:
+        # drop the userinfo first (callers may hand in a detail the pipeline
+        # has not cleaned yet), then refuse to publish an authority that
+        # still carries a literal `@`. The caller's effect is never rewritten.
+        stripped = strip_url_userinfo(detail)
         # A malformed authority (a bad IPv6 literal like "[::1/", or characters
         # invalid under NFKC normalization) must not abort the whole analysis.
         try:
-            host = urlparse(detail).netloc if "://" in detail else ""
+            host = (
+                urlparse(stripped).netloc
+                if "://" in stripped or stripped.startswith("//")
+                else ""
+            )
         except ValueError:
             host = ""
+        if "@" in host:
+            host = ""  # an unstripped authority is not a publishable host
         key = host or "external"
         return Resource(id=f"http:{key}", kind=kind, label=host or _KIND_LABEL[kind])
-    if kind in ("email", "auth"):
+    if kind in ("email", "auth", "unresolved"):
         return Resource(id=kind, kind=kind, label=_KIND_LABEL[kind])
     if kind == "file":
         return Resource(

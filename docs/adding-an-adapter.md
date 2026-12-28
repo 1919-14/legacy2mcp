@@ -147,7 +147,7 @@ in-process fake (or a temp directory, or SQLite) and cover at least:
   [`tests/test_end_to_end.py`](../tests/test_end_to_end.py)).
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev,analyze]"
 pytest tests/ -q
 ```
 

@@ -29,6 +29,9 @@ from legacy2mcp.analysis.risk import rules
 
 MAX_DEPTH = 8
 MAX_STEPS = 150
+# PHP: a flow whose handler is unresolved, or that is too long to follow to its
+# end, is not read-only, whatever its method.
+_UNRESOLVED_NEVER_READ = {"laravel", "symfony", "php"}
 _OP_RANK = {"read": 0, "unknown": 1, "write": 2}
 _EFFECT_VERB = {
     ("db", "read"): "reads", ("db", "write"): "writes", ("db", "unknown"): "queries",
@@ -36,6 +39,8 @@ _EFFECT_VERB = {
     ("payment", "read"): "looks up", ("payment", "write"): "charges/changes via",
     ("email", "write"): "sends email via", ("queue", "write"): "enqueues to",
     ("file", "write"): "writes", ("auth", "read"): "checks", ("auth", "write"): "changes",
+    ("process", "write"): "runs", ("process", "unknown"): "runs", ("process", "read"): "runs",
+    ("unresolved", "unknown"): "makes",
 }
 
 
@@ -94,6 +99,11 @@ class _Tracer:
                 flow.reasons.append(RiskReason(
                     flow.risk, "write route handler is unresolved; effects and risk are unverified", where
                 ))
+            elif entry.framework in _UNRESOLVED_NEVER_READ:
+                flow.risk = rules.LOW
+                flow.reasons.append(RiskReason(
+                    flow.risk, "handler is unresolved; effects and risk are unverified", where
+                ))
             flow.authenticated = rules.is_authenticated(entry, False)
             if flow.authenticated is False and entry.method in {"POST", "PUT", "PATCH", "DELETE"}:
                 flow.reasons.append(RiskReason(
@@ -102,6 +112,7 @@ class _Tracer:
             return flow
 
         expanded: set[str] = set()
+        too_deep: set[str] = set()
         resources: dict[str, str] = {}
         level = rules.READ_ONLY
         reasons: list[RiskReason] = []
@@ -162,10 +173,13 @@ class _Tracer:
                     if depth + 1 < MAX_DEPTH and target in self.functions:
                         visit(target, depth + 1, background or is_async)
                     elif depth + 1 >= MAX_DEPTH:
-                        flow.truncated = True
+                        too_deep.add(target)
 
         add(FlowStep(0, 0, "enter", entry.handler, handler.line, f"{entry.name} -> {short(entry.handler)}"))
         visit(entry.handler, 0, False)
+        # A function too deep on one path may have been read on a shorter one.
+        if too_deep - expanded:
+            flow.truncated = True
 
         reasons += rules.entry_reasons(entry, level, short(entry.handler))
         level = rules.max_level(level, *(r.level for r in reasons))
@@ -174,7 +188,13 @@ class _Tracer:
             reasons.append(RiskReason("info", "writes data but no authentication middleware or check was detected -- verify access control",
                                       f"{entry.file}:{entry.line}"))
         if flow.truncated:
-            reasons.append(RiskReason("info", f"flow truncated (depth > {MAX_DEPTH} or > {MAX_STEPS} steps)"))
+            # Nothing past the limit was looked at, so it can't be certified read-only.
+            cut_level = rules.LOW if level == rules.READ_ONLY else "info"
+            reasons.append(RiskReason(
+                cut_level, f"flow truncated (depth > {MAX_DEPTH} or > {MAX_STEPS} steps); effects past the limit are unverified",
+                f"{entry.file}:{entry.line}",
+            ))
+            level = rules.max_level(level, cut_level)
         flow.risk = level
         flow.reasons = reasons
         flow.functions = sorted(expanded)

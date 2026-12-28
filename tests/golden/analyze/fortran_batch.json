@@ -1,0 +1,1209 @@
+{
+  "schema_version": "1",
+  "project": "fortran_batch",
+  "summary": {
+    "files": 2,
+    "lines": 62,
+    "languages": {
+      "fortran": {
+        "files": 2,
+        "lines": 62
+      }
+    },
+    "frameworks": [
+      "fortran"
+    ],
+    "entry_points": 5,
+    "functions": 8,
+    "side_effects": {
+      "db": 1,
+      "file": 4,
+      "http_out": 1,
+      "process": 1
+    },
+    "flows": 5,
+    "risk": {
+      "read_only": 1,
+      "low_risk_write": 1,
+      "high_risk": 3
+    }
+  },
+  "scan": {
+    "included_files": 2,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "src/billing.f90",
+      "language": "fortran",
+      "name": "billing",
+      "lines": 50,
+      "imports": {},
+      "exports": {
+        "read_policy": "billing.read_policy",
+        "write_reserve": "billing.write_reserve",
+        "void_policy": "billing.void_policy",
+        "dispatch_alert": "billing.dispatch_alert"
+      },
+      "functions": [
+        {
+          "qualname": "billing.read_policy",
+          "line": 7,
+          "end_line": 15,
+          "params": [
+            {
+              "name": "policy_id",
+              "type": "integer",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "premium",
+              "type": "real",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "file",
+              "op": "read",
+              "call": "open",
+              "line": 11,
+              "detail": "data/policies.csv",
+              "verb": "open"
+            },
+            {
+              "kind": "file",
+              "op": "read",
+              "call": "read",
+              "line": 12,
+              "detail": "data/policies.csv",
+              "verb": "read"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "billing.write_reserve",
+          "line": 16,
+          "end_line": 26,
+          "params": [
+            {
+              "name": "policy_id",
+              "type": "integer",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "amount",
+              "type": "real",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "run_archive"
+          ],
+          "side_effects": [
+            {
+              "kind": "file",
+              "op": "write",
+              "call": "open",
+              "line": 21,
+              "detail": "out/reserves.dat",
+              "verb": "open"
+            },
+            {
+              "kind": "file",
+              "op": "write",
+              "call": "write",
+              "line": 22,
+              "detail": "out/reserves.dat",
+              "verb": "write"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "run_archive": 24
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "billing.run_archive",
+          "line": 27,
+          "end_line": 30,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "system"
+          ],
+          "side_effects": [
+            {
+              "kind": "process",
+              "op": "write",
+              "call": "system",
+              "line": 28,
+              "detail": "gzip -f out/reserves.dat",
+              "verb": "execute"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "system": 28
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "billing.void_policy",
+          "line": 31,
+          "end_line": 35,
+          "params": [
+            {
+              "name": "policy_id",
+              "type": "integer",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "delete_reserve"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "delete_reserve": 33
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "billing.delete_reserve",
+          "line": 36,
+          "end_line": 40,
+          "params": [
+            {
+              "name": "policy_id",
+              "type": "integer",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "EXEC SQL",
+              "line": 38,
+              "detail": "reserves",
+              "verb": "DELETE"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "billing.dispatch_alert",
+          "line": 41,
+          "end_line": 45,
+          "params": [
+            {
+              "name": "policy_id",
+              "type": "integer",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "notify_actuary"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "notify_actuary": 43
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "billing.notify_actuary",
+          "line": 46,
+          "end_line": 50,
+          "params": [
+            {
+              "name": "policy_id",
+              "type": "integer",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "execute_command_line"
+          ],
+          "side_effects": [
+            {
+              "kind": "http_out",
+              "op": "write",
+              "call": "execute_command_line",
+              "line": 48,
+              "detail": "https://hooks.example.com/reserves",
+              "verb": "POST"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "execute_command_line": 48
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "src/nightly.f90",
+      "language": "fortran",
+      "name": "nightly",
+      "lines": 12,
+      "imports": {
+        "billing": "billing"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "nightly_batch",
+          "line": 1,
+          "end_line": 13,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "dispatch_alert",
+            "read_policy",
+            "void_policy",
+            "write_reserve"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "read_policy": 8,
+            "write_reserve": 9,
+            "void_policy": 10,
+            "dispatch_alert": 11
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "cli_command",
+      "framework": "fortran",
+      "handler": "src/billing.f90::billing.dispatch_alert",
+      "file": "src/billing.f90",
+      "line": 41,
+      "name": "billing.dispatch_alert",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "policy_id",
+          "type": "integer",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "fortran",
+      "handler": "src/billing.f90::billing.read_policy",
+      "file": "src/billing.f90",
+      "line": 7,
+      "name": "billing.read_policy",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "policy_id",
+          "type": "integer",
+          "required": true,
+          "location": null
+        },
+        {
+          "name": "premium",
+          "type": "real",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "fortran",
+      "handler": "src/billing.f90::billing.void_policy",
+      "file": "src/billing.f90",
+      "line": 31,
+      "name": "billing.void_policy",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "policy_id",
+          "type": "integer",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "fortran",
+      "handler": "src/billing.f90::billing.write_reserve",
+      "file": "src/billing.f90",
+      "line": 16,
+      "name": "billing.write_reserve",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "policy_id",
+          "type": "integer",
+          "required": true,
+          "location": null
+        },
+        {
+          "name": "amount",
+          "type": "real",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "fortran",
+      "handler": "src/nightly.f90::nightly_batch",
+      "file": "src/nightly.f90",
+      "line": 1,
+      "name": "nightly_batch",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "src/billing.f90::billing.dispatch_alert",
+        "target": "src/billing.f90::billing.notify_actuary",
+        "kind": "call",
+        "line": 43
+      },
+      {
+        "source": "src/billing.f90::billing.void_policy",
+        "target": "src/billing.f90::billing.delete_reserve",
+        "kind": "call",
+        "line": 33
+      },
+      {
+        "source": "src/billing.f90::billing.write_reserve",
+        "target": "src/billing.f90::billing.run_archive",
+        "kind": "call",
+        "line": 24
+      },
+      {
+        "source": "src/nightly.f90::nightly_batch",
+        "target": "src/billing.f90::billing.dispatch_alert",
+        "kind": "call",
+        "line": 11
+      },
+      {
+        "source": "src/nightly.f90::nightly_batch",
+        "target": "src/billing.f90::billing.read_policy",
+        "kind": "call",
+        "line": 8
+      },
+      {
+        "source": "src/nightly.f90::nightly_batch",
+        "target": "src/billing.f90::billing.void_policy",
+        "kind": "call",
+        "line": 10
+      },
+      {
+        "source": "src/nightly.f90::nightly_batch",
+        "target": "src/billing.f90::billing.write_reserve",
+        "kind": "call",
+        "line": 9
+      }
+    ],
+    "module_edges": [
+      {
+        "source": "src/nightly.f90",
+        "target": "src/billing.f90",
+        "names": [
+          "billing"
+        ]
+      }
+    ],
+    "resources": [
+      {
+        "id": "db:reserves",
+        "kind": "db",
+        "label": "reserves"
+      },
+      {
+        "id": "file:data/policies.csv",
+        "kind": "file",
+        "label": "data/policies.csv"
+      },
+      {
+        "id": "file:out/reserves.dat",
+        "kind": "file",
+        "label": "out/reserves.dat"
+      },
+      {
+        "id": "http:hooks.example.com",
+        "kind": "http_out",
+        "label": "hooks.example.com"
+      },
+      {
+        "id": "process:gzip -f out/reserves.dat",
+        "kind": "process",
+        "label": "gzip -f out/reserves.dat"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "src/billing.f90::billing.delete_reserve",
+        "resource": "db:reserves",
+        "op": "write"
+      },
+      {
+        "function": "src/billing.f90::billing.notify_actuary",
+        "resource": "http:hooks.example.com",
+        "op": "write"
+      },
+      {
+        "function": "src/billing.f90::billing.read_policy",
+        "resource": "file:data/policies.csv",
+        "op": "read"
+      },
+      {
+        "function": "src/billing.f90::billing.run_archive",
+        "resource": "process:gzip -f out/reserves.dat",
+        "op": "write"
+      },
+      {
+        "function": "src/billing.f90::billing.write_reserve",
+        "resource": "file:out/reserves.dat",
+        "op": "write"
+      }
+    ],
+    "stats": {
+      "internal_calls": 7,
+      "unresolved_calls": 2,
+      "external_packages": []
+    }
+  },
+  "flows": [
+    {
+      "id": "billing-dispatch-alert",
+      "name": "billing.dispatch_alert",
+      "entry_kind": "cli_command",
+      "entry_name": "billing.dispatch_alert",
+      "handler": "src/billing.f90::billing.dispatch_alert",
+      "framework": "fortran",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/billing.f90::billing.dispatch_alert",
+          "line": 41,
+          "label": "billing.dispatch_alert -> billing.dispatch_alert",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/billing.f90::billing.notify_actuary",
+          "line": 43,
+          "label": "calls billing.notify_actuary",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/billing.f90::billing.notify_actuary",
+          "line": 48,
+          "label": "sends to hooks.example.com",
+          "effect_kind": "http_out",
+          "op": "write",
+          "resource": "http:hooks.example.com",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "src/billing.f90::billing.dispatch_alert",
+        "src/billing.f90::billing.notify_actuary"
+      ],
+      "resources": [
+        {
+          "resource": "http:hooks.example.com",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "sends data to an external service (hooks.example.com)",
+          "where": "src/billing.f90:48"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "billing-read-policy",
+      "name": "billing.read_policy",
+      "entry_kind": "cli_command",
+      "entry_name": "billing.read_policy",
+      "handler": "src/billing.f90::billing.read_policy",
+      "framework": "fortran",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/billing.f90::billing.read_policy",
+          "line": 7,
+          "label": "billing.read_policy -> billing.read_policy",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "src/billing.f90::billing.read_policy",
+          "line": 11,
+          "label": "file read data/policies.csv",
+          "effect_kind": "file",
+          "op": "read",
+          "resource": "file:data/policies.csv",
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "src/billing.f90::billing.read_policy",
+          "line": 12,
+          "label": "file read data/policies.csv",
+          "effect_kind": "file",
+          "op": "read",
+          "resource": "file:data/policies.csv",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "src/billing.f90::billing.read_policy"
+      ],
+      "resources": [
+        {
+          "resource": "file:data/policies.csv",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "billing-void-policy",
+      "name": "billing.void_policy",
+      "entry_kind": "cli_command",
+      "entry_name": "billing.void_policy",
+      "handler": "src/billing.f90::billing.void_policy",
+      "framework": "fortran",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/billing.f90::billing.void_policy",
+          "line": 31,
+          "label": "billing.void_policy -> billing.void_policy",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/billing.f90::billing.delete_reserve",
+          "line": 33,
+          "label": "calls billing.delete_reserve",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/billing.f90::billing.delete_reserve",
+          "line": 38,
+          "label": "writes reserves",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:reserves",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "src/billing.f90::billing.delete_reserve",
+        "src/billing.f90::billing.void_policy"
+      ],
+      "resources": [
+        {
+          "resource": "db:reserves",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes reserves records",
+          "where": "src/billing.f90:38"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "billing-write-reserve",
+      "name": "billing.write_reserve",
+      "entry_kind": "cli_command",
+      "entry_name": "billing.write_reserve",
+      "handler": "src/billing.f90::billing.write_reserve",
+      "framework": "fortran",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/billing.f90::billing.write_reserve",
+          "line": 16,
+          "label": "billing.write_reserve -> billing.write_reserve",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "src/billing.f90::billing.write_reserve",
+          "line": 21,
+          "label": "writes out/reserves.dat",
+          "effect_kind": "file",
+          "op": "write",
+          "resource": "file:out/reserves.dat",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "src/billing.f90::billing.write_reserve",
+          "line": 22,
+          "label": "writes out/reserves.dat",
+          "effect_kind": "file",
+          "op": "write",
+          "resource": "file:out/reserves.dat",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/billing.f90::billing.run_archive",
+          "line": 24,
+          "label": "calls billing.run_archive",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 5,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/billing.f90::billing.run_archive",
+          "line": 28,
+          "label": "runs gzip -f out/reserves.dat",
+          "effect_kind": "process",
+          "op": "write",
+          "resource": "process:gzip -f out/reserves.dat",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "src/billing.f90::billing.run_archive",
+        "src/billing.f90::billing.write_reserve"
+      ],
+      "resources": [
+        {
+          "resource": "file:out/reserves.dat",
+          "op": "write"
+        },
+        {
+          "resource": "process:gzip -f out/reserves.dat",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes files (out/reserves.dat)",
+          "where": "src/billing.f90:21"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "runs a program outside the analyzed code; verify its effects",
+          "where": "src/billing.f90:28"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "nightly-batch",
+      "name": "nightly_batch",
+      "entry_kind": "cli_command",
+      "entry_name": "nightly_batch",
+      "handler": "src/nightly.f90::nightly_batch",
+      "framework": "fortran",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "src/nightly.f90::nightly_batch",
+          "line": 1,
+          "label": "nightly_batch -> nightly_batch",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/billing.f90::billing.read_policy",
+          "line": 8,
+          "label": "calls billing.read_policy",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/billing.f90::billing.read_policy",
+          "line": 11,
+          "label": "file read data/policies.csv",
+          "effect_kind": "file",
+          "op": "read",
+          "resource": "file:data/policies.csv",
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/billing.f90::billing.read_policy",
+          "line": 12,
+          "label": "file read data/policies.csv",
+          "effect_kind": "file",
+          "op": "read",
+          "resource": "file:data/policies.csv",
+          "risk": "read_only"
+        },
+        {
+          "order": 5,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/billing.f90::billing.write_reserve",
+          "line": 9,
+          "label": "calls billing.write_reserve",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 6,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/billing.f90::billing.write_reserve",
+          "line": 21,
+          "label": "writes out/reserves.dat",
+          "effect_kind": "file",
+          "op": "write",
+          "resource": "file:out/reserves.dat",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 7,
+          "depth": 1,
+          "kind": "effect",
+          "function": "src/billing.f90::billing.write_reserve",
+          "line": 22,
+          "label": "writes out/reserves.dat",
+          "effect_kind": "file",
+          "op": "write",
+          "resource": "file:out/reserves.dat",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 8,
+          "depth": 2,
+          "kind": "call",
+          "function": "src/billing.f90::billing.run_archive",
+          "line": 24,
+          "label": "calls billing.run_archive",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 9,
+          "depth": 2,
+          "kind": "effect",
+          "function": "src/billing.f90::billing.run_archive",
+          "line": 28,
+          "label": "runs gzip -f out/reserves.dat",
+          "effect_kind": "process",
+          "op": "write",
+          "resource": "process:gzip -f out/reserves.dat",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 10,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/billing.f90::billing.void_policy",
+          "line": 10,
+          "label": "calls billing.void_policy",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 11,
+          "depth": 2,
+          "kind": "call",
+          "function": "src/billing.f90::billing.delete_reserve",
+          "line": 33,
+          "label": "calls billing.delete_reserve",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 12,
+          "depth": 2,
+          "kind": "effect",
+          "function": "src/billing.f90::billing.delete_reserve",
+          "line": 38,
+          "label": "writes reserves",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:reserves",
+          "risk": "high_risk"
+        },
+        {
+          "order": 13,
+          "depth": 1,
+          "kind": "call",
+          "function": "src/billing.f90::billing.dispatch_alert",
+          "line": 11,
+          "label": "calls billing.dispatch_alert",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 14,
+          "depth": 2,
+          "kind": "call",
+          "function": "src/billing.f90::billing.notify_actuary",
+          "line": 43,
+          "label": "calls billing.notify_actuary",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 15,
+          "depth": 2,
+          "kind": "effect",
+          "function": "src/billing.f90::billing.notify_actuary",
+          "line": 48,
+          "label": "sends to hooks.example.com",
+          "effect_kind": "http_out",
+          "op": "write",
+          "resource": "http:hooks.example.com",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "src/billing.f90::billing.delete_reserve",
+        "src/billing.f90::billing.dispatch_alert",
+        "src/billing.f90::billing.notify_actuary",
+        "src/billing.f90::billing.read_policy",
+        "src/billing.f90::billing.run_archive",
+        "src/billing.f90::billing.void_policy",
+        "src/billing.f90::billing.write_reserve",
+        "src/nightly.f90::nightly_batch"
+      ],
+      "resources": [
+        {
+          "resource": "db:reserves",
+          "op": "write"
+        },
+        {
+          "resource": "file:data/policies.csv",
+          "op": "read"
+        },
+        {
+          "resource": "file:out/reserves.dat",
+          "op": "write"
+        },
+        {
+          "resource": "http:hooks.example.com",
+          "op": "write"
+        },
+        {
+          "resource": "process:gzip -f out/reserves.dat",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes files (out/reserves.dat)",
+          "where": "src/billing.f90:21"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "runs a program outside the analyzed code; verify its effects",
+          "where": "src/billing.f90:28"
+        },
+        {
+          "level": "high_risk",
+          "text": "deletes reserves records",
+          "where": "src/billing.f90:38"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends data to an external service (hooks.example.com)",
+          "where": "src/billing.f90:48"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    }
+  ],
+  "tools": [],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "operations-agent",
+        "name": "Operations agent",
+        "role": "operations",
+        "description": "Knows the 5 background flow(s) (scheduled jobs, queue consumers, CLI commands) so other agents can explain delayed effects. It has no tools; these flows aren't exposed directly.",
+        "domain": "operations",
+        "flows": [
+          "billing-dispatch-alert",
+          "billing-read-policy",
+          "billing-void-policy",
+          "billing-write-reserve",
+          "nightly-batch"
+        ],
+        "tool_flows": [],
+        "risk": "high_risk"
+      }
+    ],
+    "approvals": [],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "document",
+      "title": "Document intake",
+      "description": "Let an agent read uploaded or emailed documents (PDFs, receipts, spreadsheets) and fill these flows' inputs, with the extracted fields shown to a person before any write.",
+      "flows": [
+        "billing-read-policy",
+        "billing-write-reserve",
+        "nightly-batch"
+      ],
+      "evidence": [
+        "billing.read_policy: file",
+        "billing.write_reserve: file",
+        "nightly_batch: file"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "No read-only HTTP flows were found; start by adding a lookup endpoint or review the excluded paths.",
+        "effort": "S",
+        "effort_days": 2,
+        "risk": "read_only",
+        "tool_flows": [],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "No low-risk write tools were proposed; use this phase to put approvals and auth in place for phase 3.",
+        "effort": "S",
+        "effort_days": 2,
+        "risk": "read_only",
+        "tool_flows": [],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 0 specialist agent(s) over the phase 1-2 tools and add 1 multimodal intake path(s).",
+        "effort": "M",
+        "effort_days": 7,
+        "risk": "read_only",
+        "tool_flows": [],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

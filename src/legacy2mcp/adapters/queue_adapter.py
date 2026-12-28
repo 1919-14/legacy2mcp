@@ -1,6 +1,7 @@
 """
 Queue adapter (RabbitMQ, IBM MQ through pymqi, Kafka through
-confluent-kafka, and Amazon SQS through boto3).
+confluent-kafka, Amazon SQS through boto3, and Microsoft Message Queuing
+through pywin32 COM on Windows).
 
 Exposes tools per queue listed in config, and nothing else -- no tool takes
 a queue name as an argument, so the LLM can't reach a queue that isn't in
@@ -25,8 +26,11 @@ config:
     `allow_redrive_peek: true`. A `depth_<queue>` tool (SQS only) reads
     approximate visible, in-flight and delayed counts from
     `GetQueueAttributes`.
-  * `publish_<queue>` (`put_<queue>` on IBM MQ; direction `write` or `both`):
-    a write, so it only
+    On MSMQ, peek opens the allowlisted queue with `MQ_PEEK_ACCESS` and walks
+    `PeekCurrent` / `PeekNext` without ever opening for receive or calling
+    `Receive`/`ReceiveCurrent`, so every message stays in the queue.
+  * `publish_<queue>` (`put_<queue>` on IBM MQ, `send_<queue>` on MSMQ;
+    direction `write` or `both`): a write, so it only
     exists when `allow_write_operations: true`. The body is the tool's
     arguments as a JSON object, validated against the queue's `fields`.
 
@@ -38,8 +42,8 @@ background consumers and nothing outlives the call. Consuming for real
 The broker client sits behind the small `QueueBroker` protocol so tests can
 inject an in-memory fake, the same way `DbAdapter` takes a dialect. `pika`
 is only imported inside `RabbitMqBroker`, `pymqi` inside `IbmMqBroker`,
-`confluent_kafka` inside `KafkaBroker`, and `boto3` inside `SqsBroker`,
-when a call is made.
+`confluent_kafka` inside `KafkaBroker`, `boto3` inside `SqsBroker`, and
+`win32com.client` inside `MsmqBroker`, when a call is made.
 """
 
 from __future__ import annotations
@@ -48,8 +52,11 @@ import asyncio
 import json
 import logging
 import os
+import sys
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Protocol, cast
@@ -135,6 +142,21 @@ _BROKER_WORDING = {
             "redelivered."
         ),
         write_description="Publish one JSON message to queue '{queue}' (adapter: {adapter_id}).",
+    ),
+    "msmq": BrokerWording(
+        read_verb="peek",
+        write_verb="send",
+        read_description=(
+            "Peek up to {max_messages} message(s) waiting on MSMQ queue '{queue}' "
+            "(adapter: {adapter_id}) with MQ_PEEK_ACCESS (PeekCurrent / PeekNext): "
+            "every message stays on the queue and is never received or removed. Each "
+            "message's id, label, correlation_id, sent_time and app_specific come back "
+            "in headers."
+        ),
+        write_description=(
+            "Send one JSON message to MSMQ queue '{queue}' (adapter: {adapter_id}), "
+            "outside a transaction (MQ_NO_TRANSACTION)."
+        ),
     ),
 }
 
@@ -1069,6 +1091,233 @@ class SqsBroker:
         return None  # nothing is held between calls
 
 
+# Standard MSMQ COM constants (defined directly so importing this module
+# does not require pywin32).
+_MSMQ_MQ_PEEK_ACCESS = 32
+_MSMQ_MQ_SEND_ACCESS = 2
+_MSMQ_MQ_DENY_NONE = 0
+_MSMQ_MQ_NO_TRANSACTION = 0
+_MSMQ_ERROR_QUEUE_NOT_FOUND = -1072824317  # 0xC00E0003
+_MSMQ_ERROR_IO_TIMEOUT = -1072824293  # 0xC00E001B
+_MSMQ_ERROR_ACCESS_DENIED = -1072824283  # 0xC00E0025
+
+
+def _msmq_hresult(exc: Exception) -> int | None:
+    """Return a signed 32-bit COM HRESULT when present on an exception."""
+    raw = getattr(exc, "hresult", None)
+    if raw is None and getattr(exc, "args", None) and isinstance(exc.args[0], int):
+        raw = exc.args[0]
+    if not isinstance(raw, int):
+        return None
+    if raw >= 0x80000000:
+        return raw - 0x100000000
+    return raw
+
+
+def _msmq_error(exc: Exception) -> str:
+    """Format a COM/MSMQ error concisely without exposing sensitive internals."""
+    args = getattr(exc, "args", ())
+    if len(args) >= 3 and isinstance(args[2], tuple) and len(args[2]) >= 3 and args[2][2]:
+        return str(args[2][2]).strip()
+    hr = _msmq_hresult(exc)
+    if hr is not None:
+        return f"0x{hr & 0xFFFFFFFF:08X}"
+    return type(exc).__name__
+
+
+def _msmq_bytes(value: Any) -> bytes:
+    if value is None:
+        return b""
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value)
+    if isinstance(value, str):
+        return value.encode("utf-8")
+    if isinstance(value, (list, tuple)):
+        return bytes(value)
+    return str(value).encode("utf-8")
+
+
+def _msmq_id(value: Any) -> str:
+    if not value:
+        return ""
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value).hex()
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (list, tuple)):
+        return bytes(value).hex()
+    return str(value)
+
+
+def _msmq_time(value: Any) -> str:
+    if value is None:
+        return ""
+    isoformat = getattr(value, "isoformat", None)
+    if callable(isoformat):
+        return str(isoformat())
+    return str(value)
+
+
+def _close_msmq_quietly(handle: Any) -> None:
+    try:
+        handle.Close()
+    except Exception:  # pragma: no cover - best effort cleanup
+        logger.debug("Closing the MSMQ queue handle failed.", exc_info=True)
+
+
+@contextmanager
+def _com_apartment() -> Iterator[None]:
+    """Initialize COM on the current worker thread when pythoncom is available."""
+    try:
+        import pythoncom
+    except ImportError:
+        yield
+        return
+    pythoncom.CoInitialize()
+    try:
+        yield
+    finally:
+        pythoncom.CoUninitialize()
+
+
+class MsmqBroker:
+    """Microsoft Message Queuing (MSMQ) through Windows COM (`win32com.client`).
+
+    Each queue entry in config carries its own allowlisted `format_name` or
+    `path_name`; no tool accepts a queue address from the model. Reading opens
+    the queue with `MQ_PEEK_ACCESS` and steps via `PeekCurrent` / `PeekNext`,
+    never calling `Receive` or `ReceiveCurrent`, so every message remains in
+    place. Writing opens with `MQ_SEND_ACCESS` and sends outside a transaction
+    (`MQ_NO_TRANSACTION`). `win32com.client` is imported lazily from the
+    Windows-only optional extra (`pip install "legacy2mcp[msmq]"`).
+    """
+
+    def __init__(self, settings: QueueAdapterSettings):
+        self.settings = settings
+        self._queues: dict[str, QueueSettings] = {q.name: q for q in settings.queues}
+
+    def _queue(self, queue: str) -> QueueSettings:
+        entry = self._queues.get(queue)
+        if entry is None or (not entry.format_name and not entry.path_name):
+            raise AdapterError(f"Queue '{queue}' is not configured on this adapter.")
+        return entry
+
+    def _win32com(self) -> Any:
+        try:
+            import win32com.client
+        except ImportError as exc:
+            if sys.platform != "win32":
+                raise AdapterError(
+                    "The MSMQ queue broker only runs on Windows hosts "
+                    "(requires Microsoft Message Queuing and pywin32)."
+                ) from exc
+            raise AdapterError(
+                "The MSMQ queue broker needs pywin32: pip install 'legacy2mcp[msmq]'"
+            ) from exc
+        return win32com.client
+
+    def _open_queue(self, client: Any, entry: QueueSettings, queue: str, access: int) -> Any:
+        try:
+            info = client.Dispatch("MSMQ.MSMQQueueInfo")
+            if entry.format_name:
+                info.FormatName = entry.format_name
+            else:
+                info.PathName = entry.path_name
+            return info.Open(access, _MSMQ_MQ_DENY_NONE)
+        except Exception as exc:
+            hr = _msmq_hresult(exc)
+            if hr == _MSMQ_ERROR_QUEUE_NOT_FOUND:
+                raise AdapterError(f"MSMQ queue '{queue}' does not exist.") from exc
+            if hr == _MSMQ_ERROR_ACCESS_DENIED:
+                raise AdapterError(f"Not authorized to access MSMQ queue '{queue}'.") from exc
+            raise AdapterError(f"Could not open MSMQ queue '{queue}': {_msmq_error(exc)}") from exc
+
+    def publish(self, queue: str, body: bytes, headers: dict[str, str]) -> str | None:
+        entry = self._queue(queue)
+        client = self._win32com()
+        with _com_apartment():
+            handle = self._open_queue(client, entry, queue, _MSMQ_MQ_SEND_ACCESS)
+            try:
+                msg = client.Dispatch("MSMQ.MSMQMessage")
+                msg.Body = body
+                msg.Label = queue[:249]
+                msg.Send(handle, _MSMQ_MQ_NO_TRANSACTION)
+                return _msmq_id(getattr(msg, "Id", None)) or None
+            except AdapterError:
+                raise
+            except Exception as exc:
+                hr = _msmq_hresult(exc)
+                if hr == _MSMQ_ERROR_ACCESS_DENIED:
+                    raise AdapterError(f"Not authorized to send to MSMQ queue '{queue}'.") from exc
+                raise AdapterError(
+                    f"Sending a message to MSMQ queue '{queue}' failed: {_msmq_error(exc)}"
+                ) from exc
+            finally:
+                _close_msmq_quietly(handle)
+
+    def peek(self, queue: str, max_messages: int, timeout_s: float) -> list[QueueMessage]:
+        entry = self._queue(queue)
+        client = self._win32com()
+        deadline = time.monotonic() + max(timeout_s, 0.0)
+        first_wait_ms = max(0, int(timeout_s * 1000))
+        with _com_apartment():
+            handle = self._open_queue(client, entry, queue, _MSMQ_MQ_PEEK_ACCESS)
+            try:
+                messages: list[QueueMessage] = []
+                first = True
+                while len(messages) < max_messages:
+                    if not first and time.monotonic() >= deadline:
+                        break
+                    wait_ms = first_wait_ms if first else 0
+                    try:
+                        raw_msg = (
+                            handle.PeekCurrent(False, True, wait_ms)
+                            if first
+                            else handle.PeekNext(False, True, 0)
+                        )
+                    except Exception as exc:
+                        if _msmq_hresult(exc) == _MSMQ_ERROR_IO_TIMEOUT:
+                            break
+                        raise AdapterError(
+                            f"Peeking MSMQ queue '{queue}' failed: {_msmq_error(exc)}"
+                        ) from exc
+                    if raw_msg is None:
+                        break
+                    messages.append(self._message(raw_msg))
+                    first = False
+                return messages
+            finally:
+                _close_msmq_quietly(handle)
+
+    @staticmethod
+    def _message(raw_msg: Any) -> QueueMessage:
+        headers: dict[str, str] = {}
+        msg_id = _msmq_id(getattr(raw_msg, "Id", None))
+        if msg_id:
+            headers["id"] = msg_id
+        label = getattr(raw_msg, "Label", None)
+        if label:
+            headers["label"] = str(label)
+        correl_id = _msmq_id(getattr(raw_msg, "CorrelationId", None))
+        if correl_id and any(ch != "0" for ch in correl_id):
+            headers["correlation_id"] = correl_id
+        sent_time = _msmq_time(getattr(raw_msg, "SentTime", None))
+        if sent_time:
+            headers["sent_time"] = sent_time
+        app_specific = getattr(raw_msg, "AppSpecific", None)
+        if app_specific:
+            headers["app_specific"] = str(app_specific)
+        return QueueMessage(
+            body=_msmq_bytes(getattr(raw_msg, "Body", b"")),
+            headers=headers,
+            # MSMQ peek never moves or re-queues messages.
+            redelivered=None,
+        )
+
+    def close(self) -> None:
+        return None  # nothing is held between calls
+
+
 def build_broker(settings: QueueAdapterSettings) -> QueueBroker:
     if settings.broker == "rabbitmq":
         return RabbitMqBroker(settings)
@@ -1078,6 +1327,8 @@ def build_broker(settings: QueueAdapterSettings) -> QueueBroker:
         return KafkaBroker(settings)
     if settings.broker == "sqs":
         return SqsBroker(settings)
+    if settings.broker == "msmq":
+        return MsmqBroker(settings)
     raise ValueError(f"Unsupported queue broker: '{settings.broker}'")
 
 

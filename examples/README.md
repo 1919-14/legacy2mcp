@@ -123,6 +123,43 @@ export PLANT_MQTT_URL=mqtt://user:***@localhost:1883
 legacy2mcp inspect --config examples/mqtt/config.template.yaml
 ```
 
+## Industrial data (OPC UA)
+
+| File | What it shows |
+|------|---------------|
+| [`opcua/config.template.yaml`](opcua/config.template.yaml) | **Production-shaped template**: allowlisted OPC UA nodes, one read-only tool each with unit and optional scaling, a secured endpoint left commented out, and audit logging |
+
+```bash
+pip install "legacy2mcp[opcua]"
+export PLANT_OPCUA_URL=opc.tcp://plc.internal:4840
+legacy2mcp inspect --config examples/opcua/config.template.yaml
+```
+
+## Payment files (SWIFT MT)
+
+| File | What it shows |
+|------|---------------|
+| [`swift_mt/config.template.yaml`](swift_mt/config.template.yaml) | **Production-shaped template**: allowlisted folders of MT940 statements and MT103 payments, masked account numbers, size and count limits, and audit logging |
+
+```bash
+legacy2mcp inspect --config examples/swift_mt/config.template.yaml
+```
+
+The adapter's tests use made-up messages, not a real SWIFT system.
+
+## File drops (SFTP / FTP)
+
+| File | What it shows |
+|------|---------------|
+| [`file_drop/config.template.yaml`](file_drop/config.template.yaml) | **Production-shaped template**: CSV and fixed-width drops on an SFTP server, a pinned host key, size limits, a delivery folder that stays off until writes are enabled, and audit logging |
+
+```bash
+pip install "legacy2mcp[sftp]"
+export PARTNER_SFTP_URL=sftp://user:pass@files.internal:22
+export PARTNER_SFTP_KNOWN_HOSTS=$HOME/.ssh/known_hosts
+legacy2mcp inspect --config examples/file_drop/config.template.yaml
+```
+
 ## Healthcare messages (HL7 v2)
 
 | File | What it shows |
@@ -232,3 +269,22 @@ The SAP adapter needs SAP's NW RFC SDK and a user-provided module exposing the
 `pyrfc.Connection` API. It has not yet been tested against a live SAP system.
 See [the configuration guide](../docs/configuration.md#sap-rfc--bapi) before
 using the template.
+
+## ISO 8583
+
+| File | What it shows |
+|------|---------------|
+| [`iso8583/config.template.yaml`](iso8583/config.template.yaml) | **Read-only decoder template**: an allowlisted local spec, message/spec size limits, sensitive-field masking, and audit logging; no network or send path |
+| [`iso8583/sample_message.hex`](iso8583/sample_message.hex) | Synthetic ISO 8583 capture for the decoder |
+| [`iso8583/specs/synthetic_spec.json`](iso8583/specs/synthetic_spec.json) | Synthetic offline field table; not a real scheme profile |
+
+The spec and capture are synthetic; no real ISO 8583 switch was tested. The
+relative spec path in the template resolves against the config file's folder.
+
+```bash
+pip install "legacy2mcp[iso8583]"
+legacy2mcp inspect --config examples/iso8583/config.template.yaml
+```
+
+See [the configuration guide](../docs/configuration.md#decode-captured-iso-8583-messages)
+for the spec format and masking rules.

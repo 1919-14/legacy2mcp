@@ -3,11 +3,19 @@ Render a `classify.build_config()` result to a config.yaml, with a header
 comment block (generated-by, source, TODOs) -- PyYAML can't attach comments
 to a dumped dict, so this writes the header as plain text above the dump
 rather than trying to splice comments into the YAML tree.
+
+One exception: a generated SOAP config (#241) carries `_commented_*`
+render hints (write-looking operations to show commented out under the
+allowlist, or a whole commented allowlist block in the heuristic
+fallback). Those keys are stripped from the dumped YAML and spliced in
+as comment lines; they are never written as config keys.
 """
 
 from __future__ import annotations
 
+import copy
 import html
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,12 +23,136 @@ import yaml
 
 from legacy2mcp.discovery.contract import CONTRACT_HTML_ELEMENT_ID, LegacyInterfaceContract
 
+# Render hints classify._soap_config may leave in a SOAP adapter's config
+# dict. Stripped by render_yaml; the `_soap_policy_warning` text is for
+# the CLI to print, not for the file.
+_SOAP_RENDER_HINTS = (
+    "_commented_write_operations",
+    "_commented_allowlist_operations",
+    "_soap_policy_warning",
+)
+
+# Named escapes for the characters YAML treats as line breaks. A value
+# spliced into a comment must never carry one raw, or the text after it
+# stops being a comment and becomes config.
+_COMMENT_ESCAPES = {
+    "\t": r"\t",
+    "\n": r"\n",
+    "\r": r"\r",
+    "\x85": r"\x85",
+    "\u2028": r"\u2028",
+    "\u2029": r"\u2029",
+}
+
+# Every Unicode category that must not reach a comment raw: control
+# (Cc, incl. NEL), format (Cf, incl. bidi marks, zero-width and BOM),
+# surrogate (Cs), and the line/paragraph separators (Zl/Zp). Escaping
+# only the YAML line breaks would still leave e.g. ESC or a bidi
+# override free to spoof the comment a reviewer reads.
+_COMMENT_ESCAPED_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+
+
+def _comment_text(value: object) -> str:
+    """Escape every control/format character in text that is about to be
+    spliced into a YAML comment, defence in depth behind classify
+    dropping such operation names before they get here."""
+    parts = []
+    for char in str(value):
+        named = _COMMENT_ESCAPES.get(char)
+        if named is not None:
+            parts.append(named)
+        elif unicodedata.category(char) in _COMMENT_ESCAPED_CATEGORIES:
+            code = ord(char)
+            if code <= 0xFF:
+                parts.append(f"\\x{code:02x}")
+            elif code <= 0xFFFF:
+                parts.append(f"\\u{code:04x}")
+            else:
+                parts.append(f"\\U{code:08x}")
+        else:
+            parts.append(char)
+    return "".join(parts)
+
+
+def _splice_soap_comments(body: str, hints: list[dict]) -> str:
+    """Insert the commented-operation lines for each SOAP adapter hint,
+    in adapter order, after that adapter's include_operations list
+    (allowlist) or operation_policy line (heuristic fallback)."""
+    lines = body.splitlines()
+    search_from = 0
+    for hint in hints:
+        commented_writes = hint.get("_commented_write_operations")
+        commented_allowlist = hint.get("_commented_allowlist_operations")
+        if commented_writes is None and commented_allowlist is None:
+            continue
+        if commented_writes is not None:
+            anchor = next(
+                (
+                    i
+                    for i in range(search_from, len(lines))
+                    if lines[i].strip() == "include_operations:"
+                ),
+                None,
+            )
+            if anchor is None:
+                continue
+            indent = lines[anchor][: len(lines[anchor]) - len(lines[anchor].lstrip())]
+            end = anchor + 1
+            while end < len(lines) and lines[end].startswith(f"{indent}- "):
+                end += 1
+            comments = [
+                f"{indent}# TODO review: write-looking operations are not included above.",
+                f"{indent}# Uncomment one only if it should be exposed, and also set",
+                f"{indent}# allow_write_operations: true -- listing it alone is not enough.",
+                *[f"{indent}# - {_comment_text(name)}" for name in commented_writes],
+            ]
+            lines[end:end] = comments
+            search_from = end + len(comments)
+        else:
+            anchor = next(
+                (
+                    i
+                    for i in range(search_from, len(lines))
+                    if lines[i].strip() == "operation_policy: heuristic"
+                ),
+                None,
+            )
+            if anchor is None:
+                continue
+            indent = lines[anchor][: len(lines[anchor]) - len(lines[anchor].lstrip())]
+            if commented_allowlist:
+                listed = [
+                    f"{indent}#   - {_comment_text(name)}"
+                    for name in commented_allowlist
+                ]
+                note = [
+                    f"{indent}# The operations above look like writes; exposing one",
+                    f"{indent}# also needs allow_write_operations: true.",
+                ]
+            else:
+                listed = [f"{indent}#   - <read-operation>"]
+                note = [
+                    f"{indent}# List exactly the operations to expose; write-looking",
+                    f"{indent}# ones also need allow_write_operations: true.",
+                ]
+            comments = [
+                f"{indent}# TODO review: switch to an explicit allowlist once you have",
+                f"{indent}# checked the operation names with `legacy2mcp inspect`:",
+                f"{indent}# operation_policy: allowlist",
+                f"{indent}# include_operations:",
+                *listed,
+                *note,
+            ]
+            lines[anchor + 1 : anchor + 1] = comments
+            search_from = anchor + 1 + len(comments)
+    return "\n".join(lines) + "\n"
+
 
 def render_yaml(config: dict, source_label: str, todos: list[str], generator: str = "legacy2mcp init") -> str:
     generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = [
-        f"# Generated by `{generator}`",
-        f"# Source: {source_label}",
+        f"# Generated by `{_comment_text(generator)}`",
+        f"# Source: {_comment_text(source_label)}",
         f"# Generated: {generated_at}",
         "#",
         "# Review before running -- this was built from a static scan, a reviewed",
@@ -32,10 +164,27 @@ def render_yaml(config: dict, source_label: str, todos: list[str], generator: st
         lines.append("#")
         lines.append("# TODO:")
         for todo in todos:
-            lines.append(f"#   - {todo}")
+            lines.append(f"#   - {_comment_text(todo)}")
     lines.append("")
 
-    body = yaml.safe_dump(config, sort_keys=False, default_flow_style=False)
+    # Strip the SOAP render hints from a copy -- the caller's config dict
+    # is still used for the HTML report and the test chat.
+    rendered = copy.deepcopy(config)
+    hints: list[dict] = []
+    for adapter in rendered.get("adapters", []):
+        adapter_config = adapter.get("config") if isinstance(adapter, dict) else None
+        if not isinstance(adapter_config, dict):
+            continue
+        hint = {
+            key: adapter_config.pop(key)
+            for key in _SOAP_RENDER_HINTS
+            if key in adapter_config
+        }
+        if hint:
+            hints.append(hint)
+    body = yaml.safe_dump(rendered, sort_keys=False, default_flow_style=False)
+    if hints:
+        body = _splice_soap_comments(body, hints)
     return "\n".join(lines) + body
 
 
@@ -50,7 +199,7 @@ def render_contract_yaml(contract: LegacyInterfaceContract, source_label: str) -
 
     lines = [
         "# Generated by `legacy2mcp discover`",
-        f"# Source: {source_label}",
+        f"# Source: {_comment_text(source_label)}",
         f"# Generated: {generated_at}",
         "#",
         f"# {len(contract.operations)} operation(s) found -- "

@@ -1,6 +1,6 @@
 # `legacy2mcp analyze`, `report` and `generate`
 
-Point legacy2mcp at a local Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby, Perl, ColdFusion or Oracle PL/SQL codebase and it
+Point legacy2mcp at a local Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby, Perl, PHP, Fortran, C++, ColdFusion, Classic ASP, VB.NET, Oracle PL/SQL or T-SQL (SQL Server) codebase and it
 tells you what the code does, which business flows exist, how risky each one
 is, which MCP tools to build and in what order. It can then generate the MCP
 server for the flows you approve.
@@ -19,12 +19,23 @@ A sample report generated from a public open-source app is in
 
 ## What it finds
 
-|  | Python (stdlib `ast`) | JavaScript / TypeScript (tree-sitter) | Java (tree-sitter) | Kotlin (tree-sitter) | Scala (tree-sitter) | Elixir (tree-sitter) | Ruby (tree-sitter) | Perl (tree-sitter) | ColdFusion (tag scanner) |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| HTTP routes | Flask (incl. blueprints), FastAPI (incl. `APIRouter` and `include_router()` prefixes), Django URLconfs (`include()`, class-based views) | Express (`app.get`, `router.route().get()`, `app.use()` mounts), Fastify (`fastify.get`, `fastify.route({…})`, `fastify.register(…, { prefix })` mounts), Next.js pages router and app router, Next.js server actions (`"use server"` files, one `POST` entry point per exported async function) | Spring Boot (`@RestController`, `@RequestMapping`, `@GetMapping`/..., `@PreAuthorize`/`@Secured`), Java Servlets (`@WebServlet`, `WEB-INF/web.xml`), JAX-RS (`@Path`, `@GET`/`@POST`/...) | Spring Boot (`@RestController`, `@Controller`, `@RequestMapping`, `@GetMapping`/…, `@PreAuthorize`/`@Secured`), Ktor (`routing { }`, nesting through `route(…)`, `method(…)` and `authenticate { }`, the `get`/`post`/… verbs, same-file `fun Route.x()` route groups) | Phoenix router `scope`, `pipe_through`, `get`/`post`/`put`/`patch`/`delete` and `resources` | Rails `config/routes.rb` (`get`/`post`/…, `match`, `root`, `resources`/`resource` with `only:`/`except:`, `namespace`/`scope` prefixes, nested resources, `member`/`collection`, and routes inside `if`/`case`), Sinatra `get "/x" do … end` at the top level or in a `Sinatra::Base` subclass | CGI scripts (one route at the file's own path, `POST` when it reads form data), Mojolicious::Lite `get '/x' => sub {}`, Mojolicious route tables (`$r->get('/x')->to('orders#create')`, `$r->under('/admin')` bridges, `->route(...)->via(...)`), Dancer/Dancer2 routes with `prefix`, Catalyst `:Path`/`:Local`/`:Global`/`:Chained` with `:Args`/`:CaptureArgs` | Every `.cfm` page at its own path (`index.cfm` is its directory, `Application.cfm` is not a URL); `<cffunction access="remote">` at `/path/File.cfc?method=name`; ColdBox handler actions at `/{handler}/{action}` (the default `:handler/:action?` route, `index` at `/{handler}`); FW/1 controller actions at `/index.cfm?action={section}.{item}` |
-| Other entry points | click / typer commands, argparse sub-commands, Django management commands, Celery tasks, APScheduler and `schedule` jobs, pika consumers | commander commands, node-cron / node-schedule jobs, BullMQ workers, amqplib and kafkajs consumers | `@Async` Spring background methods | `@Scheduled` Spring jobs | None yet: routes are the only entry points a Scala file contributes | Oban worker `perform/1`; Broadway `handle_message/3` and `handle_batch/4`; literal Quantum `config ..., Scheduler, jobs: [{cron, {Module, :function, args}}]` entries. Dynamic job lists and callback closures are skipped. | ActiveJob and Sidekiq `perform`, Rake `task` blocks, `whenever` `every … do runner "Class.method" end` schedules | — no job or CLI convention is detected: a cron-driven script is analyzed for its side effects only | None yet: a scheduled task is configured in the ColdFusion administrator, not in source |
-| Side effects | SQLAlchemy, Django ORM, raw SQL (table names), PyMongo, `requests`/`httpx`/`aiohttp`, Stripe/Braintree, `smtplib`/Django mail/SendGrid, Celery/RQ queues, file writes, auth (`login_user`, `set_password`, JWT) | Prisma, Mongoose/Sequelize/TypeORM, raw SQL, `fetch`/axios, Stripe, nodemailer/Resend/SendGrid, BullMQ/amqplib/SQS, `fs` writes, jwt/bcrypt | Spring Data JPA, `JdbcTemplate`, `EntityManager`, raw SQL, `RestTemplate`/`WebClient`/`HttpClient`, Stripe/PayPal, `JavaMailSender`, `KafkaTemplate`/`JmsTemplate`/`RabbitTemplate`, `Files` writes, `PasswordEncoder` | Spring Data JPA (incl. repository interfaces declared in the same file), `JdbcTemplate`, raw SQL, Exposed (`insert`/`update`/`deleteWhere` vs `select`), `RestTemplate`/`WebClient`, Stripe, `JavaMailSender`, `KafkaTemplate`/`RabbitTemplate`, Ktor `HttpClient` (`get`, `post`/`put`/`patch`/`delete`, `submitForm`, `send`/`exchange`) | Ecto `Repo.all`/`get`/`one` and writes/transactions, raw SQL queries, HTTPoison/Req/Tesla, Swoosh/Bamboo, Stripe, `File` mutations, Oban inserts | ActiveRecord (`create`/`save`/`update`/`destroy`/`delete_all`/`update_all` vs `find`/`where`/`pluck`), raw SQL through `execute`/`find_by_sql`, `Net::HTTP`/Faraday/HTTParty/RestClient, Stripe/Braintree, ActionMailer `deliver_now`/`deliver_later`, `perform_later`/`perform_async`/Bunny `publish`, `File`/`FileUtils` writes, ActiveStorage `attach`, Devise `sign_in` and password changes | DBI `do`/`prepare`/`execute` with the table and verb taken from the SQL (heredocs included), DBIx::Class `create`/`update`/`delete` against the result class named in `->model('DB::Order')`, LWP::UserAgent/HTTP::Tiny/Mojo::UserAgent/WWW::Mechanize, Net::SMTP/Email::Sender/MIME::Lite and `open` pipes to `sendmail`, `open` writes/`unlink`/`rename`/File::Path/File::Slurp/Path::Tiny, `authenticate`/`login`/password changes | `<cfquery>` and `queryExecute()` (verb and first table), `<cfstoredproc>`, `<cfhttp>`, `<cfmail>`, `<cffile>`/`<cfdirectory>` and `fileWrite()`/`fileDelete()`, `<cflogin>`/`<cfloginuser>`/`<cflogout>`/`getAuthUser()` |
-| Inputs | signature params, `request.args`/`request.form`/`request.GET`/`request.POST`, argparse `add_argument()` | `req.body`/`req.query`/`req.params`, destructuring, `await request.json()`, `searchParams.get()` | `@PathVariable`/`@PathParam`, `@RequestParam`/`@QueryParam`, `@RequestBody`, `@FormParam`, `req.getParameter()` | `@PathVariable`, `@RequestParam` (incl. `required = false` and nullable types), `@RequestBody`, `@RequestHeader`, `@CookieValue`, `@RequestPart` | Phoenix `:id` route parameters are marked as path inputs. Other function parameters, including `params`, keep an unclassified location unless they match a route parameter; underscore-prefixed unused params and `conn` are omitted. | `params[:x]`, `params.require(:x).permit(…)`, `:id` route segments; Devise `before_action`/`skip_before_action` decide the route's `authenticated` flag | `$q->param`, `$c->param`, `route_parameters`/`body_parameters`/`query_parameters`, `$c->req->params->{x}`, `:id` route segments, and Catalyst `:Args(n)`/`:CaptureArgs(n)` captures named after the parameters they fill when the sub names them | `url.x` and `form.x` reads (including inside `<cfqueryparam>`), `<cfparam name="url.x">`, `<cfargument>`, ColdBox `event.getValue()`, FW/1 `rc.x`; a write to one of those scopes is not an input |
+|  | Python (stdlib `ast`) | JavaScript / TypeScript (tree-sitter) | Java (tree-sitter) | Kotlin (tree-sitter) | Scala (tree-sitter) | Elixir (tree-sitter) | Ruby (tree-sitter) | Perl (tree-sitter) | PHP (tree-sitter) | ColdFusion (tag scanner) | Classic ASP (tokenizer) | VB.NET (scanner) | C++ (tree-sitter) | Fortran (tree-sitter) | T-SQL (tokenizer) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| HTTP routes | Flask (incl. blueprints and `register_blueprint()` prefixes), FastAPI (incl. `APIRouter` and `include_router()` prefixes), Starlette (`Route`, `add_route()`, `HTTPEndpoint` classes, `Mount` and `app.mount()` prefixes, also in a FastAPI app), Django URLconfs (`include()`, class-based views) | Express (`app.get`, `router.route().get()`, `app.use()` mounts), Fastify (`fastify.get`, `fastify.route({…})`, `fastify.register(…, { prefix })` mounts), Next.js pages router and app router, Next.js server actions (`"use server"` files, one `POST` entry point per exported async function) | Spring Boot (`@RestController`, `@RequestMapping`, `@GetMapping`/..., `@PreAuthorize`/`@Secured`), Java Servlets (`@WebServlet`, `WEB-INF/web.xml`), JAX-RS (`@Path`, `@GET`/`@POST`/...) | Spring Boot (`@RestController`, `@Controller`, `@RequestMapping`, `@GetMapping`/…, `@PreAuthorize`/`@Secured`), Ktor (`routing { }`, nesting through `route(…)`, `method(…)` and `authenticate { }`, the `get`/`post`/… verbs, same-file `fun Route.x()` route groups) | Play `conf/routes`, Akka HTTP / Pekko directives | Phoenix router `scope`, `pipe_through`, `get`/`post`/`put`/`patch`/`delete` and `resources` | Rails `config/routes.rb` (`get`/`post`/…, `match`, `root`, `resources`/`resource` with `only:`/`except:`, `namespace`/`scope` prefixes, nested resources, `member`/`collection`, and routes inside `if`/`case`), Sinatra `get "/x" do … end` at the top level or in a `Sinatra::Base` subclass | CGI scripts (one route at the file's own path, `POST` when it reads form data), Mojolicious::Lite `get '/x' => sub {}`, Mojolicious route tables (`$r->get('/x')->to('orders#create')`, `$r->under('/admin')` bridges, `->route(...)->via(...)`), Dancer/Dancer2 routes with `prefix`, Catalyst `:Path`/`:Local`/`:Global`/`:Chained` with `:Args`/`:CaptureArgs` | Laravel `Route::get/post/put/patch/delete/match/any`, `resource`/`apiResource` (with `only`/`except`), closures and every controller form, `prefix`/`middleware`/`controller` groups, and the prefix a route file is loaded under; Symfony `#[Route]` attributes and `@Route` annotations; plain PHP pages at their own path (`POST` when the page reads `$_POST`) | Every `.cfm` page at its own path (`index.cfm` is its directory, `Application.cfm` is not a URL); `<cffunction access="remote">` at `/path/File.cfc?method=name`; ColdBox handler actions at `/{handler}/{action}` (the default `:handler/:action?` route, `index` at `/{handler}`); FW/1 controller actions at `/index.cfm?action={section}.{item}` | Each `.asp` page as a route at its path (`POST` when reading `Request.Form`, `GET` otherwise); `#include` links shared `.inc` modules | ASP.NET MVC / Web API actions from `<HttpGet>`/`<HttpPost>`/…, `<AcceptVerbs>`, `<Route>` and `<RoutePrefix>` (including `[controller]`/`[action]`, route constraints and optional/catch-all segments normalized), plus WebForms code-behind `Page_Load` and `Handles ... .Click` event handlers at the `.aspx` path | Crow (`CROW_ROUTE`, `.methods`), Drogon (`ADD_METHOD_TO`/`METHOD_ADD` inside `METHOD_LIST_BEGIN`..`END`, `PATH_ADD` inside `PATH_LIST_BEGIN`..`END`, `registerHandler`), Pistache (`Routes::Get`/... and `router->get`/`post`/.../`addRoute`), cpprestsdk (`http_listener` + `.support(methods::...)`), Boost.Beast (best-effort `target()`/`method()` checks in handlers taking a request) | — no HTTP routes: `.f`, `.f90` and `.for` files are batch programs and modules | — a database script has no routes |
+| Other entry points | click / typer commands, argparse sub-commands, Django management commands, Celery tasks, APScheduler and `schedule` jobs, pika consumers | commander commands, node-cron / node-schedule jobs, BullMQ workers, amqplib and kafkajs consumers | `@Async` Spring background methods | `@Scheduled` Spring jobs | None yet: routes are the only entry points a Scala file contributes | Oban worker `perform/1`; Broadway `handle_message/3` and `handle_batch/4`; literal Quantum `config ..., Scheduler, jobs: [{cron, {Module, :function, args}}]` entries. Dynamic job lists and callback closures are skipped. | ActiveJob and Sidekiq `perform`, Rake `task` blocks, `whenever` `every … do runner "Class.method" end` schedules | — no job or CLI convention is detected: a cron-driven script is analyzed for its side effects only | Artisan command classes (`$signature`), Laravel scheduler `command`/`job`/`call` entries | None yet: a scheduled task is configured in the ColdFusion administrator, not in source | — no CLI or scheduled-job convention | None yet: MVC actions and WebForms pages are the only HTTP entry points; scheduled jobs and console entry points are analyzed for effects only | — no job or CLI convention is detected: routes are the only entry points a C++ file contributes | `program` units and public module procedures as `cli_command` batch entry points; `scheduled_job` is not inferred | Stored procedures and functions, triggers, SQL Server Agent job steps (`sp_add_jobstep`) |
+| Side effects | SQLAlchemy, Django ORM, raw SQL on a DB-API cursor or connection (table names), PyMongo, `requests`/`httpx`/`aiohttp`, Stripe/Braintree, `smtplib`/Django mail/SendGrid/Amazon SES/Postmark/Mailgun, Celery/RQ queues, file writes, auth (`login_user`, `set_password`, JWT) | Prisma, Mongoose/Sequelize/TypeORM, raw SQL, `fetch`/axios, Stripe, nodemailer/Resend/SendGrid, BullMQ/amqplib/SQS, `fs` writes, jwt/bcrypt | Spring Data JPA, `JdbcTemplate`, `EntityManager`, raw SQL, `RestTemplate`/`WebClient`/`HttpClient`, Stripe/PayPal, `JavaMailSender`, `KafkaTemplate`/`JmsTemplate`/`RabbitTemplate`, `Files` writes, `PasswordEncoder` | Spring Data JPA (incl. repository interfaces declared in the same file), `JdbcTemplate`, raw SQL, Exposed (`insert`/`update`/`deleteWhere` vs `select`), `RestTemplate`/`WebClient`, Stripe, `JavaMailSender`, `KafkaTemplate`/`RabbitTemplate`, Ktor `HttpClient` (`get`, `post`/`put`/`patch`/`delete`, `submitForm`, `send`/`exchange`) | See the Scala notes under [Limits](#limits) | Ecto `Repo.all`/`get`/`one` and writes/transactions, raw SQL queries, HTTPoison/Req/Tesla, Swoosh/Bamboo, Stripe, `File` mutations, Oban inserts | ActiveRecord (`create`/`save`/`update`/`destroy`/`delete_all`/`update_all` vs `find`/`where`/`pluck`), raw SQL through `execute`/`find_by_sql`, `Net::HTTP`/Faraday/HTTParty/RestClient, Stripe/Braintree, ActionMailer `deliver_now`/`deliver_later`, `perform_later`/`perform_async`/Bunny `publish`, `File`/`FileUtils` writes, ActiveStorage `attach`, Devise `sign_in` and password changes | DBI `do`/`prepare`/`execute` with the table and verb taken from the SQL (heredocs included), DBIx::Class `create`/`update`/`delete` against the result class named in `->model('DB::Order')`, LWP::UserAgent/HTTP::Tiny/Mojo::UserAgent/WWW::Mechanize, Net::SMTP/Email::Sender/MIME::Lite and `open` pipes to `sendmail`, `open` writes/`unlink`/`rename`/File::Path/File::Slurp/Path::Tiny, `authenticate`/`login`/password changes | PDO, mysqli and `mysql_query()` SQL (verb and table), Eloquent, Laravel query builder, Doctrine, curl, Guzzle, Laravel `Http`, `file_get_contents()` on a URL, `mail()`, `Mail::`, PHPMailer, Symfony Mailer, Stripe, PayPal, `dispatch()`/`Queue::`, php-amqplib, file functions and `Storage`, `password_hash()`, `Auth::`, sessions | `<cfquery>` and `queryExecute()` (verb and first table), `<cfstoredproc>`, `<cfhttp>`, `<cfmail>`, `<cffile>`/`<cfdirectory>` and `fileWrite()`/`fileDelete()`, `<cflogin>`/`<cfloginuser>`/`<cflogout>`/`getAuthUser()` | ADO `Conn.Execute` / `Recordset` SQL (tables and verbs from literal or concatenated SQL), `CDO.Message.Send`, `MSXML2.ServerXMLHTTP`, `Scripting.FileSystemObject`, `Session` auth reads/writes | ADO.NET `SqlCommand` (`ExecuteNonQuery` vs `ExecuteReader`/`ExecuteScalar`, SQL text tracked through `CommandText`/string variables), Entity Framework (`SaveChanges`, `ExecuteSql*`/`SqlQuery`, `DbSet` operations), `TableAdapter`/`DataAdapter`, `HttpWebRequest`/`WebClient`/`HttpClient`, `SmtpClient`, `File` calls and MSMQ `MessageQueue` | ODBC, OTL, SOCI, libpqxx and Qt SQL, Drogon `execSqlSync`, libcurl and cpprest `http_client`, `ofstream`/`fstream`/`fopen` writes, `system`/`popen`/Windows process calls as the shared `process` kind, auth name heuristics | `open`/`read`/`write`/`close` on units and literal file paths, `call system`/`execute_command_line` (`process`, with mailer commands as `email` and `curl`/`wget` as `http_out`), embedded `EXEC SQL ... END-EXEC` blocks (`db`) | `SELECT`, `INSERT`/`UPDATE`/`DELETE`/`MERGE`/`TRUNCATE`, `SELECT INTO`, DDL and `GRANT`/`DENY`/`REVOKE`, linked servers, dynamic SQL (`EXEC (@sql)`, `sp_executesql`, `OPENQUERY`), `sp_send_dbmail`, HTTP through `sp_OACreate`, and external programs (`xp_cmdshell`, other COM objects, CLR routines, non-T-SQL job steps) |
+| Inputs | signature params, `request.args`/`request.form`/`request.GET`/`request.POST`, argparse `add_argument()` | `req.body`/`req.query`/`req.params`, destructuring, `await request.json()`, `searchParams.get()` | `@PathVariable`/`@PathParam`, `@RequestParam`/`@QueryParam`, `@RequestBody`, `@FormParam`, `req.getParameter()` | `@PathVariable`, `@RequestParam` (incl. `required = false` and nullable types), `@RequestBody`, `@RequestHeader`, `@CookieValue`, `@RequestPart` | See the Scala notes under [Limits](#limits) | Phoenix `:id` route parameters are marked as path inputs. Other function parameters, including `params`, keep an unclassified location unless they match a route parameter; underscore-prefixed unused params and `conn` are omitted. | `params[:x]`, `params.require(:x).permit(…)`, `:id` route segments; Devise `before_action`/`skip_before_action` decide the route's `authenticated` flag | `$q->param`, `$c->param`, `route_parameters`/`body_parameters`/`query_parameters`, `$c->req->params->{x}`, `:id` route segments, and Catalyst `:Args(n)`/`:CaptureArgs(n)` captures named after the parameters they fill when the sub names them | route placeholders, `$_GET` (`query`), `$_POST` (`form`), `$_REQUEST`, `filter_input()`, `$request->input()`/`query()`/`post()`, Symfony `$request->query`/`request`, command arguments and options | `url.x` and `form.x` reads (including inside `<cfqueryparam>`), `<cfparam name="url.x">`, `<cfargument>`, ColdBox `event.getValue()`, FW/1 `rc.x`; a write to one of those scopes is not an input | `Request.QueryString(...)` (`query`), `Request.Form(...)` (`form`), `Request.Cookies(...)` (`cookie`), `Request(...)` | Signature parameters (MVC route parameters become path inputs), `Request.QueryString`/`Form`/`Cookies`/`Headers` reads | Crow `url_params.get()`/`get_header_value()`, Drogon `getParameter()`/`getHeader()`/`getCookie()`, Pistache `query()`/`headers()`/`param()`, cpprest `headers().find()`, and `:id`/`{id}`/`<int:id>` path parameters | — no HTTP request inputs; subroutine and function parameters are recorded on entry points, with `optional` marked not required | Procedure and function parameters with their types; one with a default is optional |
+
+**NestJS guards:** Static guards passed to `@UseGuards()` are recorded in each
+route's `middleware` metadata. Controller-level guards are inherited by the
+controller's routes and combined with method-level guards; multiple guards
+are retained without duplicate entries. Authentication inference is narrower
+than guard detection: `AuthGuard` (including `@nestjs/passport`'s
+`AuthGuard('jwt')`) and names containing `Auth` or `Jwt` count as authentication,
+while `RolesGuard`, `PermissionsGuard` and `ThrottlerGuard` do not by themselves.
+This is a name-based static heuristic, not inspection of a guard's implementation.
+Dynamic guard expressions and global registration through
+`app.useGlobalGuards()` or `APP_GUARD` are not detected.
 
 **Oracle PL/SQL** uses a lightweight, dependency-free parser:
 
@@ -35,8 +46,9 @@ A sample report generated from a public open-source app is in
   `generate` does not wire these entry points into MCP tools.
 - Files with `.pks`, `.pkb`, `.prc` and `.fnc` extensions are recognized
   as PL/SQL. Generic `.sql` files are analyzed only when their content
-  contains recognizable Oracle-specific syntax. Other SQL files are
-  silently skipped.
+  contains recognizable Oracle-specific syntax. Files with SQL Server
+  syntax go to the T-SQL analyzer below. Other SQL files are skipped and
+  counted in the report's appendix.
 - Side effects: static DML, SELECT queries, outbound HTTP, email,
   queue operations, file access and dynamic SQL.
 - Package specifications and implementations are resolved across
@@ -44,7 +56,42 @@ A sample report generated from a public open-source app is in
 - Dynamic SQL and SELECT FOR UPDATE are flagged for review.
 - Source is analyzed offline. No Oracle connection is required.
 
+**Fortran** is analyzed with tree-sitter:
 
+- Entry points: `program` units and public module procedures, recorded as
+  `cli_command` batch entry points. `scheduled_job` is only used when a
+  schedule is visible in source; Fortran batch units have no such convention
+  here.
+- Module visibility follows the module's default `private`/`public` statement
+  and `private ::`/`public ::` lists, so helpers stay out of entry points.
+- Side effects: `open`/`read`/`write`/`close` on units and literal file paths,
+  `call system`/`execute_command_line` (`process`, with mailer commands kept
+  as `email` and `curl`/`wget` as `http_out`), and embedded
+  `EXEC SQL ... END-EXEC` blocks classified as `db`.
+- `print`, `write(*,*)` and writes to units 6, `output_unit` and `error_unit`
+  are stdout and ignored.
+- Batch entry points are reported for risk mapping and are not exposed as MCP
+  tools.
+
+
+**T-SQL (SQL Server)** uses a lightweight, dependency-free tokenizer:
+
+- Entry points: each stored procedure and function (`cli_command`), each
+  trigger (`message_handler`), and each SQL Server Agent job step added with
+  `sp_add_jobstep` (`scheduled_job`). `generate` does not wire them into
+  MCP tools.
+- A `.sql` file is read as T-SQL only when it has T-SQL syntax (`GO`
+  separators, `CREATE PROCEDURE ... AS`, `[bracketed]` names, `@variables`,
+  `sp_`/`xp_` calls) and none from another dialect. No file is read as both
+  PL/SQL and T-SQL.
+- A write through a linked server is a database write on the four-part name.
+- `EXEC` is followed into other files. Names are matched without regard to
+  case, and a name without a schema is looked up in the caller's schema,
+  then in `dbo`. A procedure that isn't in the scanned code is flagged for
+  review.
+- Dynamic SQL (`EXEC (@sql)`, `sp_executesql`, `OPENQUERY`) is flagged for
+  review and never read-only.
+- Source is analyzed offline. No SQL Server connection is required.
 
 Handlers that branch on the HTTP method (`if request.method == "POST"`,
 `form.validate_on_submit()`, `switch (req.method)`) are traced per method,
@@ -57,12 +104,13 @@ so a GET flow doesn't inherit its POST branch's writes.
    pass `--include-tests`. Every exclusion is counted in the report's appendix.
 2. **Parsing** happens per language. Nothing is imported, installed or executed.
 3. **Graphs**: the call graph (internal calls, plus queue hand-offs as async
-   edges), the module graph (imports) and the data-access graph (function → table, host, payment provider, queue, email, file, auth).
+   edges), the module graph (imports) and the data-access graph (function → table, host, payment provider, queue, email, file, auth, external program).
 4. **Flows**: one per entry point, depth-first in source order, each function
-   expanded once.
+   expanded once. A flow is cut after 8 levels of functions (the handler is the
+   first) or 150 steps.
 5. **Risk** is assigned by rules first: *read-only*, *low-risk write*, or *high-risk*
    (payments, database deletes, external HTTP sends, email, credential and
-   token changes, HTTP DELETE). Each reason carries its `file:line`. A write
+   token changes, dangerous process commands, HTTP DELETE). Each reason carries its `file:line`. A write
    with no visible authentication middleware or token check is flagged;
    sign-in, sign-up and password-reset routes are public by design and not flagged.
 6. **AI enrichment** (optional, see below).
@@ -88,9 +136,9 @@ fails the test.
 | --- | --- | --- | --- |
 | `db` | `read` | read-only | reads never add risk |
 | `db` | `write` | low-risk write | writes the target rows; a delete verb (`DELETE`, `DROP`, `TRUNCATE`, `destroy`, `deleteMany`, ...) is high-risk |
-| `db` | `unknown` | low-risk write | SQL that couldn't be classified as read or write, including `SELECT FOR UPDATE`, `EXECUTE IMMEDIATE` and unresolved PL/SQL |
+| `db` | `unknown` | low-risk write | SQL that couldn't be classified as read or write, including `SELECT FOR UPDATE`, dynamic SQL (`EXECUTE IMMEDIATE`, `EXEC (@sql)`, `sp_executesql`), unresolved PL/SQL and procedures whose source isn't in the scanned code |
 | `http_out` | `read` | read-only | reads never add risk |
-| `http_out` | `write` | high-risk write | sends data to an external service; a URL that starts with `/` (the app's own API) is low-risk |
+| `http_out` | `write` | high-risk write | sends data to an external service; a relative path starting with a single `/` (the app's own API) is low-risk, while `//host/path` is an external URL |
 | `http_out` | `unknown` | low-risk write | an outbound call whose method couldn't be read |
 | `email` | `read` | read-only | reads never add risk |
 | `email` | `write` | high-risk write | sends email outside the system |
@@ -107,11 +155,35 @@ fails the test.
 | `auth` | `read` | read-only | reads never add risk |
 | `auth` | `write` | high-risk write | changes credentials or issues tokens |
 | `auth` | `unknown` | high-risk write | changes credentials or issues tokens |
+| `process` | `read` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
+| `process` | `write` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
+| `process` | `unknown` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
+| `unresolved` | `read` | read-only | never recorded: an unresolved call is always `unknown` |
+| `unresolved` | `write` | low-risk write | never recorded: an unresolved call is always `unknown` |
+| `unresolved` | `unknown` | low-risk write | a call, include or unparsed code whose effects aren't known (PHP only) |
+
+**Running another program** is a `process` effect in every analyzer: Python
+`subprocess`, `os.system`/`os.popen`/`os.exec*`/`os.spawn*` and asyncio
+subprocesses; Node `child_process`, `execa` and `shelljs.exec`; Java and Kotlin
+`Runtime.exec` and `ProcessBuilder.start`; Go `exec.Command`/`CommandContext`,
+`syscall.Exec` and `os.StartProcess`; VB.NET `Process.Start` and `Shell()`;
+C/C++ `system`/`popen`/`exec*`; Fortran `execute_command_line`; T-SQL
+`xp_cmdshell`. A command made only of string literals is a low-risk write. Any
+other argument (request input, a variable, a concatenation or a
+`ProcessBuilder`, whose command is set elsewhere) makes it high-risk.
 
 The entry point itself adds two rules. An HTTP `DELETE` is a high-risk write,
 and a `POST`/`PUT`/`PATCH` whose handler shows no write is a low-risk write
 with a "verify" reason. A read-only flow whose handler name suggests a write
-gets the same low-risk reason. Authentication is tracked separately: a write
+gets the same low-risk reason.
+
+A flow cut at the depth or step limit is never read-only, because nothing past
+the limit was checked. If no write was found before the cut, it is a low-risk
+write with an "unverified" reason, and its tool starts unselected. A flow that
+is already higher keeps its level. In both cases the tool carries a note to
+check the rest of the route.
+
+Authentication is tracked separately: a write
 with no visible auth middleware or token check is flagged, but that flag does
 not change the risk level.
 
@@ -161,7 +233,11 @@ Guarantees:
   API keys, cloud/SaaS tokens, JWTs, bearer tokens, private keys,
   credentials in connection strings, `password = "..."`-style assignments)
   and scrubbed before sending. Each text field is scanned on its own before
-  the payload is encoded, then the encoded payload is scanned again.
+  the payload is encoded, then the encoded payload is scanned again. Analysis
+  removes userinfo from recorded URL details before building the structure
+  used for AI requests and `--ai-dry-run`. Opt-in source snippets are separate
+  and still use the existing pattern-based redaction; review them before
+  sharing.
 - **Rules win.** AI never changes a risk level, a tool's safe flag, or what's
   selected by default. Invented flow ids are ignored, and names are sanitized
   and capped.
@@ -187,6 +263,10 @@ and the human approval your MCP client should require for high-risk tools
 (legacy2mcp audit-logs every call but doesn't pause for approval). Check the
 result with `legacy2mcp inspect --config config.yaml`.
 
+When you generate from a fresh analysis, tool descriptions omit userinfo from
+recorded absolute outbound URLs. Regenerate the analysis first if it was saved
+by an older version that recorded those credentials.
+
 ## `analysis.json`
 
 `analysis.json` is versioned (`schema_version: "1"`) and deterministic. Paths are
@@ -200,8 +280,8 @@ never contains an absolute local path. Top-level sections: `summary`, `scan`,
 This is static analysis. Calls through dynamic dispatch, dependency
 injection containers, reflection, or variables whose type isn't visible
 locally aren't followed, so "read-only" means "no write was found". Treat
-the report as a map to review, not a proof. Python, JS/TS, Java, Kotlin, Scala, Elixir, Ruby, ColdFusion
-and PL/SQL are currently supported;
+the report as a map to review, not a proof. Python, JS/TS, Java, Kotlin, Scala, Elixir, Ruby, PHP, Perl, C++, Fortran,
+ColdFusion, Classic ASP, VB.NET, PL/SQL and T-SQL are currently supported;
 other languages are on the [roadmap](roadmap.md).
 
 PL/SQL analysis is deliberately limited to common static patterns.
@@ -216,6 +296,57 @@ Authentication warnings mean that no supported authentication check
 was detected, not that access is necessarily unrestricted.
 Stored procedures are reported as entry points, not exposed as
 runtime tools by the analyzer.
+
+C++ support has limits of its own. Tree-sitter reads the source; nothing is
+compiled, loaded or run. A file the parser cannot fully read sets `parse_error`
+and still contributes what could be parsed. Declarations, inline route lambdas
+and calls are followed within one file; calls into another file are recorded
+but not followed, and macro-generated or preprocessor-selected declarations
+may be missing. Crow routes are recognized from `CROW_ROUTE`/`CROW_BP_ROUTE`
+with literal paths and optional `.methods(...)` chains; Drogon route macros are
+rewritten in memory to same-shaped statements with unchanged line numbers
+before parsing, so only the documented `ADD_METHOD_TO`/`METHOD_ADD`/`PATH_ADD`
+forms are seen. cpprestsdk routes need the `http_listener` and its literal URI
+in the same file, and Boost.Beast handlers are a best-effort heuristic over
+literal `target()` and `method()` comparisons. CORBA servants are not part of
+this analyzer yet; they are planned with the CORBA adapter. SQL is classified
+from literal statements and string concatenation; SQL assembled across calls
+or stored in variables stays `db`/`unknown` rather than being assumed
+read-only. Prepared statements are tracked only for simple same-handle
+patterns. File writes are recognized for stream constructors/`open()` and
+`fopen`/`remove` calls, not for arbitrary library code hiding writes behind
+custom wrappers. Process calls (`system`, `popen`, `exec*`, Windows process
+APIs) are always the shared `process` kind: a literal command is low-risk by
+default, while a request-derived/dynamic command or `xp_cmdshell` is high-risk.
+Authentication detection is name-based (middleware/filter names and helper
+names); it does not inspect filter implementations. Control flow is followed
+only for HTTP-method branches, not arbitrary `if` conditions.
+Fortran support has limits of its own. Tree-sitter reads `.f`, `.f90` and
+`.for` source; nothing is preprocessed, compiled, loaded or run. A file the
+parser cannot fully read sets `parse_error` and still contributes what could
+be parsed. Fixed-form source is best effort: leading `C`/`c`/`*` comment lines
+are skipped, but continuation rules and preprocessor directives are not
+modeled. File effects follow literal `file=` paths and simple integer or
+`newunit=` unit assignments within one procedure; a unit passed in, opened
+across calls or built from expressions is recorded without a path. `print`
+and writes to units 6, `output_unit` and `error_unit` are ignored. `call
+system` and `call execute_command_line` are classified from literal commands
+only: a dynamic command is recorded as a high-risk `process` effect, mailer
+commands become `email`, and `curl`/`wget` become `http_out`. Embedded SQL is
+read only in `EXEC SQL ... END-EXEC` or one-line `EXEC SQL ...` blocks.
+Generic interfaces are not resolved, and batch entry points are reported for
+risk mapping but are not exposed as MCP tools.
+T-SQL analysis covers common static patterns and is not a complete
+SQL Server grammar. Dynamic SQL is flagged, but the statement inside it is
+not read. A write that fires a trigger is not linked to that trigger, which
+is listed as its own flow. Statements outside a procedure, function, trigger
+or job step, such as a deployment script's own `INSERT`s, are not reported.
+Service Broker messages, `BACKUP`, `RESTORE` and `DBCC` are not reported
+either. A three-part name (`db.schema.proc`) is matched on its last two parts,
+and a name defined in more than one file is left unresolved rather than
+guessed. Database permissions and authentication are not modeled, so a T-SQL
+write carries no missing-authentication warning. A T-SQL file with none of the
+syntax listed above, such as plain ANSI `SELECT`s, is counted as skipped.
 
 Kotlin has a few limits of its own. A file the parser cannot fully read is
 flagged, and the mapping or `@Scheduled` entry points it could not reach are
@@ -233,9 +364,13 @@ recorded, but not followed. Declarations nested deeper than 64 levels are
 not read, and the file says so, with the line where the cap was hit. A
 file the parser otherwise read cleanly is still flagged when a declaration
 in it could not be recovered from the parser's output. Recorded call names
-are capped at 120 characters, and so are effect details that come from a
-type or receiver name; details taken from a literal (a URL, a topic, a
-table name) are kept whole.
+and effect details taken from a type or receiver name are capped at 120
+characters. Literal details are not truncated. Before building the graph,
+analysis removes the username and password part (userinfo) from recorded
+effect details that start with an absolute `scheme://` URL, regardless of
+scheme or effect kind. It leaves the rest of the URL unchanged. This applies
+to fresh `analysis.json` and its HTML report, including a report rebuilt
+from that JSON.
 
 Ktor support has limits of its own. Routes are found only where the routing
 DSL is recognized: server `webSocket`/`webSocketRaw`, typed-body verbs
@@ -507,18 +642,20 @@ being guessed, and `before_action` filters declared in `ApplicationController`
 are invisible from a subclass, so a route can be flagged "no authentication
 detected" when its parent applies the filter -- check that note against the
 parent before acting on it. `devise_for`, `mount`, `redirect` routes and
-`concern`/`concerns` route declarations produce no entry point, and
-`shallow: true` nested resources keep their full nested path. A route verb
-inside a `resources` block is read as a member route, which is Rails' default,
-and `on: :collection` is honoured. A strong-params helper method's inputs are
-recorded on the helper, not merged into the action that calls it. An
+`concern`/`concerns` route declarations, `with_options` blocks and route files
+loaded with `draw :admin` produce no entry point, and
+`shallow: true` nested resources keep their full nested path. A route with
+`format: true` is shown without its extension. As in Rails, a
+route verb straight inside `resources :orders` is at `/orders/:order_id/...`,
+and `on: :member` or `on: :collection` changes that. A strong-params helper
+method's inputs are recorded on the helper, not merged into the action that calls it. An
 ActiveRecord write on an instance variable (`@order.update!`) is reported as a
 database write without a table name, because Ruby gives the analyzer no type
 for the variable; only a constant receiver (`Order.find`) names its table.
 Side effects inside a `before_action` filter are not traced into the actions it
-wraps. `resource` pluralization covers the regular cases, so an irregular noun
-(`person`, `status`) lands on a controller that does not exist and shows up as
-an unresolved handler. As everywhere else, "read-only" means no write was
+wraps. A login filter with `if:` or `unless:` doesn't count as
+protection, because it may not run. `resource :person` finds `PeopleController`
+with Rails' default inflections, not with ones the app adds. As everywhere else, "read-only" means no write was
 found.
 
 Perl has limits of its own. A route is only reported where the framework
@@ -568,6 +705,102 @@ knows the `tests`/`test`/`spec` directory names; pass `--exclude 't/**'` on a
 CPAN-style repository. As everywhere else, "read-only" means no write was
 found.
 
+PHP is stricter than the paragraphs above: a flow is read-only only when every
+call in the traced code was followed or recognised. A missing or dynamic handler, a call on
+a value of unknown type, an unknown library, an `include`, or a file with a
+syntax error makes the flow a low-risk write, with a reason naming the call and
+its line. Expect more "verify" flows than in other languages, not fewer.
+
+- Includes aren't followed yet, so a page that includes anything but Composer's
+  autoloader is at least a low-risk write. The page's own code is still read.
+- A page's path is its path in the repository, not the URL a web server maps it
+  to. Only a file whose top-level code reads `$_GET`, `$_POST`, `$_REQUEST` or
+  `filter_input()` is a page, and Blade templates never are.
+- Not reported as entry points: `Route::view`, `redirect`, `fallback` and
+  `singleton`, `Auth::routes()`, Artisan commands written as closures, and
+  Symfony console commands and any route or prefix set in YAML, XML or PHP
+  config.
+- `Route::resource` lists `update` once, as `PUT`.
+- The bodies of middleware, event listeners, model observers, form requests and
+  mailables aren't traced into the flow.
+- Names in Laravel validation rules or `$request->only([...])` aren't listed as
+  inputs, and neither is input read inside a helper function.
+- A class or function declared twice in the repository is unresolved, unless
+  the calling file declares it itself.
+- PostgreSQL's `pg_*` and other extension functions the analyzer doesn't know
+  are unresolved calls, not `db` effects.
+- CodeIgniter, CakePHP and WordPress aren't recognised yet.
+VB.NET is read with a built-in scanner rather than a full compiler, so it has
+limits of its own.
+
+**Routes.** MVC and Web API actions are reported only where an HTTP method
+attribute (`<HttpGet>`, `<HttpPost>`, `<HttpPut>`, `<HttpDelete>`,
+`<HttpPatch>`, `<HttpHead>`, `<HttpOptions>`, `<AcceptVerbs>`) or
+`<Route>`/`<RoutePrefix>` names them. Conventional route tables
+(`RouteConfig.RegisterRoutes`, `MapRoute`) are not read, so an action that
+relies only on a conventional `{controller}/{action}` mapping produces no
+entry point. Class and method route templates can use `[controller]` and
+`[action]`; route constraints and optional/catch-all markers (`{id:int}`,
+`{id?}`, `{*path}`) are normalized to `{id}`/`{path}`. Areas, custom route
+constraints, route names and endpoint routing in `Program.vb`/`Startup.vb` are
+not expanded beyond the attributes. WebForms routes come only from
+`.aspx.vb` code-behind files containing `Page_Load` or a `Handles` event
+handler; inline `.aspx` markup, master pages, handlers wired by naming
+convention without `Handles`, and pages whose code-behind lives elsewhere are
+not matched. A `Page_Load`/page-lifecycle handler is reported at the `.aspx`
+path as `GET`, and another `Handles` handler is reported there as `POST`.
+
+**Auth.** `<Authorize>` on a class or method and `<AllowAnonymous>` on a method
+are recognized; a method-level `<AllowAnonymous>` suppresses class/method
+`<Authorize>` markers. The scanner looks for the nearest `Web.config` with an
+explicit `<system.web><authorization>` rule for anonymous users (`users="?"`
+or `users="*"` in a `deny`/`allow` element); the first matching rule decides,
+and a closer config with an explicit rule overrides one farther up, mirroring
+ASP.NET's config precedence. `<location path="...">` wrappers, role/user
+specific rules (`roles`, `users` other than `?`/`*`), `<authentication>`
+forms login redirects and custom authorization filters are not modeled, so a
+route reported without a marker may still be gated by one of those. User
+identity checks such as `User.Identity.IsAuthenticated` are recorded as an auth
+read in the flow.
+
+**Effects.** Receiver types are tracked from class fields, method-local `Dim`
+declarations, `New Type(...)` initializers and method parameters, including
+across files when exactly one VB.NET class declares the called method. Calls
+on untyped receivers, interfaces, late-bound `Object` values, dependency
+injection containers or reflection are recorded but not classified as effects.
+ADO.NET SQL is read from a constructor/`CommandText` literal or a string
+variable assigned a literal in the same method; SQL built by runtime string
+concatenation or stored-procedure `CommandType` is classified by the execution
+method alone (or from the literal fragments that are visible), not executed or
+inspected. Entity Framework effects are recognized by method name (`SaveChanges`,
+`ExecuteSql*`, `SqlQuery`/`FromSql*`, `DbSet` `Add`/`Update`/`Remove`/query
+terminals), so a custom non-EF class with the same method name can be
+over-reported. Typed `TableAdapter.Update`/`Fill` and `DataAdapter.Fill`/
+`Update` similarly depend on conventional method and type names.
+`HttpWebRequest` methods and URLs come from literal assignments to
+`Method`/`RequestUri` (and `WebRequest.Create` literals); values built at
+runtime are left as unknown or the default `GET`. `WebClient` and
+`HttpClient` effects are recognized by method name, `SmtpClient.Send` is an
+email effect, `File.*`/`My.Computer.FileSystem.*` calls are file effects, and
+`MessageQueue.Send`/`Receive` are queue effects. Constructor field
+initializers that perform I/O are not scanned as method effects.
+
+**Parsing.** The scanner reads comments, strings (including doubled quotes and
+interpolated strings), line continuations, attributes, class/module blocks,
+methods, local declarations and common control flow. It is not a complete
+VB.NET compiler: XML literals, `#If` conditional compilation beyond skipping
+the directive line, complex generics, iterator/lambda bodies, properties with
+accessors and partial-class merging are not analyzed in full. A file with an
+unterminated string or missing `End Sub`/`End Class` is marked with
+`parse_error` while the functions already read are kept. VB.NET files that are
+not valid UTF-8 are decoded as Windows-1252, like CFML.
+
+Classic ASP analysis scans `<% ... %>` VBScript blocks with a dependency-free
+tokenizer; `<script runat="server">` blocks and JScript pages are not parsed.
+Variable values are tracked within one routine only, so SQL or URLs assembled
+outside the enclosing routine are recorded as unknown-target database or HTTP
+effects.
+
 ## Extending it
 
 Language analyzers implement a two-member protocol
@@ -577,3 +810,13 @@ side-effect rules are plain functions in each analyzer
 `analysis/risk/rules.py`.
 See [CONTRIBUTING.md](../CONTRIBUTING.md) and
 [good-first-issues.md](good-first-issues.md).
+
+### Go static analysis
+
+Install Go parsing support with `pip install "legacy2mcp[analyze]"`. Route discovery covers common Gin HTTP verbs, nested `Group` prefixes, middleware registered with `Use` and route arguments, and standard `net/http` `Handle`/`HandleFunc` registrations. Only literal route patterns are followed; method-prefixed ServeMux patterns are split into method and path, and Gin `:name` path segments are normalized to `{name}`.
+
+Cobra discovery covers statically visible `cobra.Command` definitions and their `Run`/`RunE` handlers, including named functions and method-value handlers when the local receiver type and method target can be resolved unambiguously.
+
+Selected database, payment, outbound HTTP and authentication-related operations are recorded as side effects. Typed receiver method calls resolve when local declarations, parameters or imports establish a type and the repository lookup identifies one unambiguous target.
+
+Initial support covers standard `net/http`, Gin and Cobra; Echo, Chi, Gorilla Mux and gRPC are not supported. Dynamic registration and ambiguous dispatch are not resolved. Tree-sitter parses the source without invoking the Go toolchain or compiling or executing scanned code.

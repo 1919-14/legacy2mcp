@@ -14,12 +14,376 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   never written. Fields seen with mixed types are marked `needs_review: true`,
   and secret-looking or nested fields are left out for review.
 
+## [0.13.0] - 2026-12-28
+
 ### Fixed
+- **`analyze` reports a route that runs another program in every language.**
+  Python, JavaScript/TypeScript, Java, Kotlin, Go and VB.NET didn't see
+  `subprocess`, `os.system`, `child_process`, `Runtime.exec`/`ProcessBuilder`,
+  `exec.Command`, `Process.Start` or `Shell()`, so such a route could come out
+  read-only with its tool selected. These calls are now `process` effects, as
+  in the C++, Fortran and T-SQL analyzers. A command built from anything but
+  string literals is high-risk, a fixed command is a low-risk write, and either
+  way the tool starts unselected. Re-run `analyze`, then `generate`.
+- **`analyze` no longer offers a flow it didn't finish reading as read-only**: a
+  flow is cut after 8 levels of functions or 150 steps, but it kept the risk
+  found so far. A `GET` route that deleted rows past the limit came out
+  read-only with its tool selected. A cut flow is now at least a low-risk
+  write, with a reason that says the rest is unverified, and its tool starts
+  unselected with a note to check the route. Re-run `analyze`, then `generate`:
+  an existing `config.yaml` or saved selections file keeps the old choice.
+### Added
+- **Microsoft Message Queuing (MSMQ) broker for the `queue` adapter.** Set
+  `broker: msmq` in `QueueAdapterSettings` with per-queue `format_name` or
+  `path_name` allowlist entries (`pip install "legacy2mcp[msmq]"` on Windows)
+  to expose read-only `peek_<queue>` tools (`MQ_PEEK_ACCESS` via
+  `PeekCurrent`/`PeekNext`, never consuming messages) and write-gated
+  `send_<queue>` tools (`MQ_NO_TRANSACTION`).
+### Changed
+- **`analyze` reads more of a Rails route table.** Routes inside
+  `constraints`, `authenticate` or `defaults` blocks, `scope` and `namespace`
+  inside `resources`, `resources :a, :b`, `root to:`, and
+  `get "about" => "pages#about"` without a leading slash were left out.
+  `namespace :api, path: nil`, `scope path:`, `param:` and a route verb
+  straight inside `resources` (`/orders/{order_id}/...`) now give the path Rails
+  gives, so some flow ids change. An `only:` or `except:` on a `scope` or
+  `namespace` applies to the resources in it, and their `to:`, `controller:`
+  and `action:` to all routes in it. Every `elsif` and `when` branch is read. Nested
+  parameters use Rails' singular (`/people/{person_id}/photos`).
+- **`analyze` reads the `before_action` lines of a Rails controller more exactly**, so
+  fewer actions look protected by a login that doesn't run for them.
+  `only: %w[create]` counted for every action, and `skip_before_action
+  :verify_authenticity_token, :authenticate_user!` only for the first name. A filter
+  with `if:`, `unless:` or options that can't be read no longer counts, and one declared
+  twice counts as its last declaration, as in Rails. `resources :posts,
+  only: %w[index show]` no longer gives all eight routes.
+- **`analyze` sees a T-SQL write that follows a `SET` or `DECLARE` with no
+  semicolon**: `SET NOCOUNT ON DELETE FROM orders` was not classified, so a
+  JavaScript route that ran it was read-only and its tool was selected by default.
+### Changed
+- **`analyze` sees `SELECT ... INTO` a table whose name has spaces or several
+  quoted parts**: `SELECT * INTO [Order Archive] FROM orders` and
+  `INTO [dbo].[Order Archive]` were reads, so the tool of such a route could be
+  selected as read-only. They are now database writes, as are
+  `"dbo"."Order Archive"`, a name with `$`, `#` or non-English letters, a name
+  filled in at run time (`[%s]`, `${name}`), and a name followed by Access's
+  `IN 'file'` or SQL Server's `ON filegroup`. Text in brackets is now read both
+  as a name and as a PostgreSQL array, so a quote or semicolon in a name such as
+  `[Bob's orders]` doesn't hide a write after it.
+### Added
+- **SOAP `operation_policy: allowlist`** (#241): a SOAP adapter can now name
+  exactly the operations it may expose. `operation_policy: heuristic` (the
+  default, and the previous behaviour) considers every WSDL operation,
+  narrowed by a non-empty `include_operations`; `allowlist` considers only
+  the exact, case-sensitive `include_operations` names, and a missing or
+  empty list is a config error at load. The allowlist only narrows:
+  `exclude_operations` is a veto in both modes, and a listed write-looking
+  operation still needs `allow_write_operations: true`. Listed names that
+  match no operation are warned about by name in `inspect` and at startup.
+  `init --wsdl-url` now reads the WSDL and generates an allowlist pre-filled
+  with the operations that do not look like writes, write-looking ones
+  commented out under a TODO; with no read-looking operations (or an
+  unreadable WSDL) it generates `heuristic` with the allowlist block
+  commented out and a console warning instead of an empty allowlist.
+  `inspect` reports each SOAP adapter's exposed operations and the hidden
+  ones grouped by reason, and succeeds with zero tools; at startup one SOAP
+  adapter with no tools is a warning naming it, and only a server with no
+  tools at all refuses to start. Operation names carrying control or format
+  characters are malformed and fail closed: refused in
+  `include_operations`/`exclude_operations`, dropped from generated
+  configs (a newline in a WSDL operation name cannot break out of a YAML
+  comment and inject config keys), and never exposed as tools.
+### Added
+- **C++ analyzer** (#84): `.cpp`, `.cc`, `.cxx` and `.hpp` files are parsed with
+  tree-sitter-cpp (lazily imported, added to the `analyze` extra; nothing is
+  compiled or executed). It extracts namespaces, classes and bases, functions
+  and methods with params and doc comments, and HTTP routes for Crow, Drogon
+  (`ADD_METHOD_TO`/`METHOD_ADD`/`PATH_ADD`), Pistache, cpprestsdk `http_listener`
+  and best-effort Boost.Beast handlers. Inline handler lambdas become synthetic
+  functions. Side effects cover ODBC/OTL/SOCI/libpqxx/Qt/Drogon SQL, libcurl and
+  cpprest `http_client`, `ofstream`/`fstream`/`fopen`/`open` writes, auth name
+  heuristics and process calls. Inputs from query/header/cookie/path are
+  recorded for each framework.
+- **Shared `process` side-effect kind**: running a program outside the analyzed
+  code (`system`, `popen`, `Shell`/DLL calls, `execute_command_line`,
+  `xp_cmdshell`) is always a write, low-risk by default and high-risk when the
+  command is request-derived or known to be dangerous. The risk table in
+  `docs/analyze.md` documents it.
+### Added
+- **Fortran analyzer** (#79): `.f`, `.f90` and `.for` files are parsed with
+  tree-sitter-fortran (lazily imported, added to the `analyze` extra; nothing
+  is compiled, preprocessed or run). It extracts `program` units, modules,
+  external procedures and module procedures with params, calls and `use`
+  imports, and reports `program` units and public module procedures as
+  `cli_command` batch entry points. Side effects cover `open`/`read`/`write`
+  on units and literal file paths, `call system`/`execute_command_line`
+  (`process`, with mailer commands kept as `email` and `curl`/`wget` as
+  `http_out`), and embedded `EXEC SQL ... END-EXEC` blocks (`db`). `print` and
+  stdout writes are ignored.
+- **Shared `process` side-effect kind**: running a program outside the analyzed
+  code (`system`/`popen`, `execute_command_line`, `Shell`/DLL calls,
+  `xp_cmdshell`) is always a write, low-risk by default and high-risk when the
+  command is dynamic or known to be dangerous (`xp_cmdshell`). The risk table
+  in `docs/analyze.md` documents it.
+### Added
+- **T-SQL (SQL Server) analyzer** (#81): `legacy2mcp analyze` reads stored
+  procedures, functions, triggers and SQL Server Agent job steps from `.sql`
+  files, with no new dependency. It reports table reads and writes (including
+  `MERGE`, `TRUNCATE` and linked servers), `sp_send_dbmail`, HTTP through
+  `sp_OACreate`, and `xp_cmdshell`, and follows `EXEC` across files. Dynamic
+  SQL and procedures whose source isn't in the scanned code are flagged for
+  review. UTF-16 files, as saved by SQL Server Management Studio, are read.
+- **`process` side effect** (#81): code that runs an external program is
+  reported as "runs a program outside the analyzed code; verify its effects".
+  It is never read-only, and `xp_cmdshell` is high-risk.
+
+### Changed
+- `.sql` files that are neither Oracle PL/SQL nor T-SQL are still skipped, but
+  are now counted in the report's appendix.
+### Added
+- **PHP analyzer** (#63): `legacy2mcp analyze` reads PHP codebases offline with
+  `tree-sitter-php`; no PHP toolchain is needed and nothing is run. Entry points
+  come from Laravel routes, resources, Artisan commands and the scheduler,
+  Symfony `#[Route]` attributes and annotations, and plain PHP pages. Flows
+  follow typed and injected services, Eloquent models and queued jobs across
+  files. A handler, call or include that can't be resolved is reported with its
+  `file:line` and never comes out read-only.
+### Added
+- **VB.NET analyzer** (#69): `legacy2mcp analyze` now reads `.vb` source and
+  reports ASP.NET MVC / Web API actions from `<HttpGet>`/`<HttpPost>`/`<Route>`
+  and related attributes (including `<RoutePrefix>`, `[controller]`/`[action]`
+  tokens, route constraints and `<Authorize>`/`<AllowAnonymous>`), WebForms
+  code-behind `Page_Load` and `Handles ... .Click` handlers at their `.aspx`
+  path, and `Web.config` `<authorization>` rules that deny anonymous users.
+  Side effects cover ADO.NET `SqlCommand` (`ExecuteNonQuery` vs
+  `ExecuteReader`/`ExecuteScalar`), Entity Framework, typed DataSet
+  `TableAdapter`s and `DataAdapter`s, `HttpWebRequest`/`WebClient`/`HttpClient`,
+  `SmtpClient`, `File` calls and MSMQ `MessageQueue`, with cross-file helper
+  resolution through field and parameter types. Implemented as a built-in
+  scanner, so no parser package is required.
+
+### Added
+- **Go static analysis:** syntax-only Tree-sitter parsing detects standard
+  `net/http` routes, Gin routes and groups, and Cobra commands without
+  executing scanned code or invoking the Go toolchain.
+
+## [0.12.0] - 2026-12-27
+
+### Removed
+- **Removed the stale `uv.lock`.** It had not been updated since October,
+  listed only 5 of the current extras, pinned a zeep version flagged by
+  GHSA-26xg-pprf-xrpv, and could no longer be regenerated. Nothing installed
+  from it: CI uses pip, and `uvx` installs from PyPI.
+
+### Security
+- **zeep 5 on Python 3.11+ (GHSA-26xg-pprf-xrpv).** zeep before 5.0.0 can accept a
+  WS-Security signed message whose processed SOAP Body was never signed (XML
+  Signature Wrapping). legacy2mcp's own response check already required the
+  signed Body to be the Envelope's single direct child with a unique `wsu:Id`,
+  so its signature verification was not open to this; the dependency now
+  allows `zeep>=5,<6` on Python 3.11+ anyway. zeep 5 needs Python 3.11, so
+  Python 3.10 installs stay on zeep 4.
+- **The local test chat is locked to this machine and session.** The chat that
+  `init` and `demo` open runs real tools, so it now binds only a loopback
+  address, answers only requests addressed to localhost (no DNS rebinding),
+  wants a random per-session token on every call, refuses cross-site requests
+  and non-JSON bodies, and offers only read-only tools the stdio role may see.
+  `--host` accepts loopback addresses only; to serve other machines, use
+  `legacy2mcp run` with `server.transport: http` and a bearer token.
+- **`init --github-url` clones more safely.** Only `https://` and ssh URLs are
+  accepted and they are passed after `--`, so a URL can't become a git option,
+  and other git transports are disabled. The `--github-token-env` token is sent
+  as an HTTP header scoped to the repo's host instead of inside the clone URL,
+  so it no longer shows in the process list, the cloned `.git/config` or errors.
+  Plain `http://` and local paths are refused; use `--local-path` for a checkout.
+
+### Added
+- **Starlette routes in the Python analyzer** (#348): `Route(path, endpoint,
+  methods=[...])` in a route list, `Router` or `Starlette(routes=...)`, and
+  `app.add_route(...)`, are entry points. A function's default method is `GET`,
+  an `HTTPEndpoint` class gives one route per verb it defines, and a route whose
+  `methods` can't be read is reported as `ANY`. `Mount` and `app.mount()`
+  prefixes apply to nested routes, to route lists held in a variable, and across
+  files. FastAPI apps are built on Starlette: their own routes are still listed
+  once, and get the prefix of an app they are mounted in. A prefix that isn't a
+  string literal is not followed, and WebSocket routes are not reported.
+- **NestJS `@UseGuards()` metadata** (#337): the JavaScript/TypeScript
+  analyzer records static method- and controller-level guards on each route,
+  combining inherited and local guards without duplicates. Authentication
+  inference recognizes `Auth`/`Jwt` guards conservatively; role,
+  permission and throttling guards do not alone imply authentication. Global
+  guard registration is not yet detected.
+- **Table view for the codebase map** (#373): added a Graph / Table toggle to
+  the Codebase map toolbar in `legacy2mcp analyze` / `legacy2mcp report`,
+  offering an accessible table of analyzed modules (language, line count,
+  function count, and side effects) that honors language filters, global
+  search, and the module detail side panel.
+- **Keyboard navigation for flow cards in the HTML report** (#367): `j` and `k`
+  move focus through the visible flows (respecting risk and search filters),
+  skipping the hidden ones, and `Enter` expands or collapses the focused flow.
+  The shortcuts do nothing while typing in the search box or when Ctrl, Alt or
+  Cmd is held.
+- **More email SDKs in the Python analyzer** (#329): Amazon SES through boto3
+  (`send_raw_email`, `send_templated_email` and the bulk sends, besides
+  `send_email`), Postmark (`postmarker` and `postmark-python`) and Mailgun
+  `messages.create` are email side effects. A Mailgun or Postmark call is tagged
+  only when its client is constructed in the same file, because other SDKs also
+  have `messages.create`. Clients bound by `with Client() as client:` are now
+  recognised, for Redis and Elasticsearch too.
+- **OPC UA adapter** (#111): a new read-only `type: opcua` adapter. Each node
+  listed in config gets a `read_<node>` tool that opens a session, reads the
+  node's Value, and closes it. Results carry the value (scaled when the node
+  sets `scale` / `offset`, with the raw value kept), its unit, the status code
+  and both timestamps; a Bad status comes back as `good: false` instead of an
+  error. No tool takes a node id, there is no write path, and unknown config
+  keys are errors. The endpoint URL (with any username and password) and the
+  certificate paths for secured endpoints come from environment variables,
+  and failures are `AdapterError`s that never show the password. With
+  `security_policy: None` the adapter warns when listing tools and refuses a
+  username and password in the URL unless `allow_insecure_credentials: true`.
+  Install with `pip install "legacy2mcp[opcua]"`.
+- **SWIFT MT adapter** (#116): a new read-only `type: swift_mt` adapter for
+  folders of payment files. `list_messages` shows each message's file, position,
+  type, reference and date; `get_message` returns an MT103 payment or an MT940
+  statement as structured fields. A message that can't be read for certain is an
+  error, never a partial result, and a statement whose entries don't add up to its
+  closing balance comes back with `balance_check.ok: false` and the difference.
+  Account numbers and IBANs are masked in all output. The parser has no
+  dependencies, and nothing can write or send.
+- **Read-only ISO 8583 decoder adapter** (#115): `type: iso8583` exposes one
+  `<id>_decode_message` tool over explicitly allowlisted local spec files.
+  Decodes hex captures with optional `2byte_binary` or `4digit_ascii` length
+  prefixes, masks PAN/track/PIN/EMV and spec-marked sensitive fields, and has
+  no network or send path. `decode_message` declares `audit_log_arguments` so
+  the audit log keeps only the allowlisted spec name and redacts the capture;
+  `pyiso8583` is a lazy `legacy2mcp[iso8583]` extra.
+- **SFTP and FTP file drop adapter** (#125): a new `type: file_drop` adapter for
+  CSV and fixed-width files in allowlisted folders on an SFTP, FTPS or FTP
+  server. Each drop gets `list_<drop>` and `read_<drop>` tools, and `put_<drop>`
+  only with `allow_write_operations: true` and `write: true` on the drop. Tools
+  take a file name, never a path; anything the server reports as a link is
+  refused, reads are capped by size, and a put refuses a name that is taken.
+  SFTP refuses a server whose key isn't the configured one, and plain FTP
+  refuses a username and password unless `allow_insecure_credentials: true`.
+  SFTP needs `pip install "legacy2mcp[sftp]"`; FTPS and FTP need no extra
+  package.
+
+### Changed
+- **Generated REST tools keep every URL path parameter**: a UUID, enum or date in
+  the path was left out as a structured object, so the tool could never be called.
+  A path parameter whose type isn't recognised is now sent as text, and the report
+  shows its type. `UUID`, `Long`, `Double`, `BigDecimal` and similar types are also
+  recognised in query strings and JSON bodies, where they used to be left as a TODO.
+- **`analyze` applies Flask `register_blueprint()` prefixes** (#338): a route on a
+  blueprint registered with `url_prefix="/api"` is now `/api/users`, not `/users`.
+  As in Flask, that prefix replaces the blueprint's own `url_prefix`, nested
+  blueprints chain, and a blueprint registered twice gives its routes at both
+  URLs. A blueprint's own prefix now also reaches routes in other files of its
+  package. Flow ids and proposed tools for those routes change with the path. A
+  prefix that isn't a string literal is not followed.
+- **`analyze` follows click and typer groups across files** (#184): a group
+  attached with `cli.add_command(apps_cli, name="apps")`, in its own file or
+  another, or with `app.add_typer(users.app, name="users")` in another file, now
+  gives its commands that path (`cli apps list`). That name wins over the one in
+  the group's own file. When a group is attached in two places, or
+  another file uses it in a way that isn't followed (a loop, a helper), its commands
+  and those of the groups below it keep their names from before. A file in a demo
+  folder (`examples/`, `docs/`, `demo/`) doesn't rename the program it mounts,
+  unless the folder is part of a package. Flow ids for the renamed commands change;
+  re-export selections after re-running `analyze`.
+
+### Fixed
+- **`analyze` sees Python SQL run on a cursor called `cur`** (#382): `execute()` counted
+  as a database call only when the variable's name contained `cursor`, `conn`,
+  `session`, `db` or `engine`. With `cur = conn.cursor()`, a route running
+  `cur.execute("DELETE FROM orders")` had no database effect and came out
+  read-only with its tool selected. Any name bound to a `.cursor()` or
+  `connect()` call in the file is now recognised, as are `cur`, `curs` and `con`
+  when passed in, and sqlite3's `executescript()`. Re-run `analyze` on Python
+  code to check tools that were selected as read-only.
+- **EDIFACT values that contain an escaped delimiter are read whole** (#386): the `edi`
+  adapter unescaped the release character while it was still splitting the
+  message, so `PO?+42` came back as the document number `PO`, and the elements
+  after it moved one place to the right. `?+`, `?:` and `??` now stay in the
+  value they belong to. A space in the release position of `UNA` now means that
+  no release character is used, so spaces are no longer dropped from the text.
+- **`describe_capabilities` reports DB inserts and SOAP write operations as writes**
+  (#364). DB insert tools now set `write: true` in their metadata, and SOAP tools
+  set `write` from the same write-operation check that decides whether they are
+  exposed, so both `describe_capabilities` and the web UI's read-only badge label
+  them correctly. REST, queries, and procedures already carried the flag.
+- **`analyze` reports SQL writes that follow a statement it doesn't recognise**
+  (follow-up to #343): `BEGIN; DELETE FROM orders; COMMIT` and
+  `SET ...; UPDATE orders ...` are now database writes, as is a write inside a
+  `BEGIN ... END` block or after a leading comment. They were left unclassified,
+  and some calls, such as `db.run(...)` in JavaScript, then came out read-only
+  with their tools selected. If no write follows, the string stays unclassified
+  instead of being called a read.
+- **`analyze` reads FastAPI parameters declared with `Annotated`** (#387):
+  `db: Annotated[Session, Depends(get_db)]` is no longer a required tool input,
+  and `limit: Annotated[int, Query(le=100)]` is an integer query parameter.
+  Both were reported as structured objects, so `generate` left the query
+  parameter out of the config, and a tool for a route that requires one always
+  failed. `Security(...)` dependencies are skipped like `Depends(...)`.
+- **Fewer dropped connections for refused HTTP callers.** `legacy2mcp run` over
+  HTTP answered a request without a valid token before reading its body, which
+  could reset the connection before the caller read the 401. It now reads the
+  body first, stopping after about 64 KB or a second, so a larger or slower
+  request can still be cut off.
+- **Postgres tools work again after an error**: a statement that Postgres
+  rejected, such as a filter with an invalid date, left the connection in an
+  aborted transaction, and every later call failed until legacy2mcp was
+  restarted. A failed call is now rolled back, so a write whose result couldn't
+  be read is no longer saved by the next call either. A connection that was lost,
+  for example because the server restarted, is replaced on the next call. The
+  call that failed is not repeated.
+- **`analyze` reads Java fields used through `this.`**: `this.owners.deleteById(id)`
+  now has the same database, HTTP, email, queue, payment or file effect as
+  `owners.deleteById(id)`, and a call on another of the app's classes is followed.
+  Before, a `GET` route that deletes this way was shown as read-only and offered
+  as a tool. Inherited fields are still not resolved.
+- **`analyze` sees more Elixir writes**: `Repo.insert_or_update`, `transact` and
+  `query_many`, `File.rm_rf`, `rmdir`, `cp_r`, `copy`, `ln_s`, `chgrp`, `write_stat`
+  and `open` for writing, and the `!` forms of `File` calls such as `rename!`.
+  Before, a `GET` route that made only such a call was shown as read-only and
+  selected as a tool. `Repo.delete!` is now high risk, like `Repo.delete`.
+- **`analyze` reports more SQL writes that start with a read keyword** (#342):
+  `EXPLAIN ANALYZE` of a write, `SELECT ... INTO` a table or file, and a string
+  with several statements, such as `SELECT 1; DELETE FROM orders`, are no longer
+  read-only, so their tools start unselected. For several statements the most
+  dangerous one is reported. `EXPLAIN` without `ANALYZE` and `SELECT ... INTO` a
+  variable or temporary table are still reads.
+- **SOAP operations with restricted simple types can be called**: a field whose
+  type is an `xsd:enumeration`, or another restriction of a supported builtin, was
+  described as an object, so every value was refused, and an operation that
+  requires one couldn't be called at all. It now gets the JSON type of its base,
+  with the allowed values as `enum`. `xsd:list` becomes an array and `xsd:union`
+  the types it allows. A type the WSDL happens to call `Name` or `Date` is no
+  longer taken for the builtin. Other facets, such as `pattern` and `maxLength`,
+  are still left to the service.
+- **`analyze` treats protocol-relative outbound URLs (`//host/path`) as
+  external** (#346): an outbound HTTP write to `//host/path` is now a high-risk
+  external call attributed to the parsed host in the data-access graph, instead
+  of a low-risk call to the app's own API (`http:self`). A malformed or
+  credential-bearing authority falls back to `http:external`, so URL userinfo
+  never reaches the graph.
+- **`analyze` no longer reports SQL that writes through a `WITH` clause as
+  read-only** (#333): `WITH ... DELETE`/`INSERT`/`UPDATE`/`MERGE`, and a
+  PostgreSQL CTE that itself writes, are now database writes on the table they
+  change, so their tools start unselected. `WITH ... SELECT` is still a read, and
+  a `WITH` statement that can't be followed is reported as unclassified. This
+  covers every analyzer that uses the shared SQL classifier.
 - **A filterable column named `limit` is refused at startup** (#311): `limit` is
   also the row-limit argument of `select_<table>`, so the filter was ignored and
   the tool returned unfiltered rows. Listing it in a table's `filterable_columns`
   now raises an `AdapterError` naming the table. The column can still be read and
   inserted, and a named query can filter on it.
+- **`analyze` URL userinfo** (#278): Remove userinfo from recorded absolute
+  URL effect details before building `analysis.json`, `report.html`, AI
+  request structure, or tool descriptions used by `generate`.
+- **`init --scan-only` SOAP WSDL URLs** (#281): Remove userinfo from detected
+  absolute WSDL URLs in generated YAML and HTML. Configure SOAP
+  authentication separately when the WSDL requires it.
 
 ## [0.11.0] - 2026-12-22
 
@@ -67,6 +431,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   operations, history, vread, referenced definitions, and Bundle link
   traversal are never emitted. Live discovery fetches only `/metadata`, and
   generated REST configs use `application/fhir+json` while keeping writes off.
+- **Classic ASP analyzer** (#74): `legacy2mcp analyze` scans `.asp` and `.inc`
+  files offline using a dependency-free VBScript `<% %>` tokenizer (nothing is
+  compiled or executed). Maps each `.asp` page as an HTTP route (`POST` when
+  reading `Request.Form`, `GET` otherwise), extracts `Request.QueryString` and
+  `Request.Form` inputs, follows `#include` directives to resolve shared `.inc`
+  helpers, and detects ADO `Conn.Execute` / `Recordset` SQL, `CDO.Message.Send`,
+  `MSXML2.ServerXMLHTTP`, and `Scripting.FileSystemObject` side effects.
 - **Perl analyzer** (#72): `legacy2mcp analyze` reads Perl codebases offline with
   `tree-sitter-perl`. Entry points come from CGI scripts (one route at the
   file's own path, `POST` when it reads form data), Mojolicious::Lite routes,

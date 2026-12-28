@@ -730,3 +730,96 @@ def test_missing_tree_sitter_elixir_is_safe(monkeypatch):
     assert all(not isinstance(analyzer, elixir.ElixirAnalyzer) for analyzer in default_analyzers())
     with pytest.raises(RuntimeError, match="tree-sitter-elixir is not installed"):
         elixir.ElixirAnalyzer()
+
+
+@pytest.mark.skipif(
+    not elixir.available(), reason="tree-sitter-elixir optional dependency is not installed"
+)
+def test_select_into_a_table_is_a_write(tmp_path):
+    source = SourceFile(tmp_path / "backup.ex", "backup.ex", "elixir")
+    result = elixir.ElixirAnalyzer().analyze(
+        source,
+        '''defmodule Backup do
+  def copy, do: Repo.query("SELECT * INTO backup FROM orders")
+  def list, do: Repo.query("SELECT * FROM orders")
+  def copy2, do: Repo.query("SELECT [it's] INTO [dbo].[Order Archive] FROM orders")
+  def purge, do: Repo.query_many("SELECT ARRAY [']']; DELETE FROM orders")
+  def column, do: Repo.query("SELECT [a;b] INTO backup FROM orders")
+  def tags, do: Repo.query("SELECT tags[1] FROM orders")
+end
+''',
+    )
+    ops = {f.qualname.rpartition(".")[2]: [e.op for e in f.side_effects] for f in result.module.functions}
+    assert ops == {
+        "copy": ["write"], "list": ["read"], "copy2": ["write"], "purge": ["write"],
+        "column": ["write"], "tags": ["read"],
+    }
+
+
+@pytest.mark.skipif(not elixir.available(), reason="tree-sitter-elixir is not installed")
+@pytest.mark.parametrize(
+    "call, effect, risk",
+    [
+        ("Repo.insert_or_update(x)", ("db", "write", "insert_or_update"), "low_risk_write"),
+        ("Repo.insert_or_update!(x)", ("db", "write", "insert_or_update"), "low_risk_write"),
+        ("x |> Repo.insert_or_update()", ("db", "write", "insert_or_update"), "low_risk_write"),
+        ("Repo.delete(x)", ("db", "write", "delete"), "high_risk"),
+        ("Repo.delete!(x)", ("db", "write", "delete"), "high_risk"),
+        ('Repo.query_many!("DELETE FROM a")', ("db", "write", "DELETE"), "high_risk"),
+        ('Repo.query_many("SELECT 1")', ("db", "read", "SELECT"), "read_only"),
+        ('Ecto.Adapters.SQL.query_many(Repo, "DELETE FROM a")', ("db", "write", "DELETE"), "high_risk"),
+        ("File.rm_rf!(x)", ("file", "write", "rm_rf"), "low_risk_write"),
+        ("File.rm_rf(x)", ("file", "write", "rm_rf"), "low_risk_write"),
+        ("File.rmdir(x)", ("file", "write", "rmdir"), "low_risk_write"),
+        ("File.cp_r!(x, x)", ("file", "write", "cp_r"), "low_risk_write"),
+        ("File.rename!(x, x)", ("file", "write", "rename"), "low_risk_write"),
+        ("File.ln_s(x, x)", ("file", "write", "ln_s"), "low_risk_write"),
+        ("File.chgrp(x, 1)", ("file", "write", "chgrp"), "low_risk_write"),
+        ("File.write_stat!(x, x)", ("file", "write", "write_stat"), "low_risk_write"),
+        ('Repo.query_many!("SELECT 1; DELETE FROM a")', ("db", "write", "DELETE"), "high_risk"),
+        ('Repo.query_many!("SELECT 1; SELECT 2;")', ("db", "read", "SELECT"), "read_only"),
+        ("Repo.query!(\"SELECT ';DELETE FROM a'\")", ("db", "read", "SELECT"), "read_only"),
+        ('Ecto.Adapters.SQL.stream(Repo, "DELETE FROM a")', ("db", "write", "DELETE"), "high_risk"),
+        ("Repo.transact(x)", ("db", "write", "transact"), "low_risk_write"),
+        ("File.copy!(x, x)", ("file", "write", "copy"), "low_risk_write"),
+        ("File.open!(x, [:write])", ("file", "write", "open"), "low_risk_write"),
+        ("File.open(x, [:utf8, :append])", ("file", "write", "open"), "low_risk_write"),
+        ("File.open!(x, [:read])", None, "read_only"),
+        ('File.open!("/a:write", [:read])', None, "read_only"),
+        ("File.open!(x, [:read], fn _ -> :exclusive end)", None, "read_only"),
+        ("x |> File.open!([:write])", ("file", "write", "open"), "low_risk_write"),
+        (r'Repo.query!("SELECT 1;\nDELETE FROM a")', ("db", "write", "DELETE"), "high_risk"),
+        (r'Repo.query_many!("SELECT 1; -- note\nDELETE FROM a")', ("db", "write", "DELETE"), "high_risk"),
+        (r'Repo.query_many!("SELECT 1; -- note\\nDELETE FROM a")', ("db", "read", "SELECT"), "read_only"),
+        (r'Repo.query!("SELECT 1 -- DELETE\n")', ("db", "read", "SELECT"), "read_only"),
+        (r'Repo.query!("\n\tDELETE FROM a")', ("db", "write", "DELETE"), "high_risk"),
+        (r'Repo.query!("SELECT a\nFROM b")', ("db", "read", "SELECT"), "read_only"),
+        ("File.open!(x)", None, "read_only"),
+        ("File.read!(x)", None, "read_only"),
+        ("Cache.insert_or_update(x)", None, "read_only"),
+    ],
+)
+def test_a_get_route_that_writes_is_not_offered_as_read_only(tmp_path: Path, call, effect, risk):
+    (tmp_path / "app.ex").write_text(
+        f"""defmodule Web.Router do
+  use Phoenix.Router
+  get "/x", Web.PageController, :show
+end
+
+defmodule Web.PageController do
+  alias Shop.Repo
+
+  def show(conn, x) do
+    {call}
+  end
+end
+""",
+        encoding="utf-8",
+    )
+    analysis = run_analysis(tmp_path)
+    effects = [
+        (e.kind, e.op, e.verb) for m in analysis.modules for f in m.functions for e in f.side_effects
+    ]
+    assert effects == ([effect] if effect else [])
+    assert analysis.flows[0].risk == risk
+    assert analysis.tools[0].include is (risk == "read_only")

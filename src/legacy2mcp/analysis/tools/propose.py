@@ -1,6 +1,6 @@
 """
 Offline MCP tool proposals: one per HTTP flow, built from the route's
-params and the flow's risk. AI enrichment (M5) may rewrite names and
+params and the flow's risk. AI enrichment may rewrite names and
 descriptions; it never flips `safe`, and writes always start excluded.
 """
 
@@ -17,13 +17,18 @@ _SKIP_SEGMENTS = {"api", "rest", "v1", "v2", "v3", "v4"}
 _TYPE_MAP = {
     "int": "integer", "integer": "integer", "float": "number", "number": "number", "decimal": "number",
     "bool": "boolean", "boolean": "boolean", "str": "string", "string": "string",
+    "long": "integer", "short": "integer", "bigint": "integer", "biginteger": "integer",
+    "double": "number", "bigdecimal": "number",
+    "uuid": "string", "uuid.uuid": "string",
+    **{f"{prefix}uuid{version}": "string" for version in range(1, 9)
+       for prefix in ("", "pydantic.", "pydantic.types.")},
 }
 _LIST_RE = re.compile(r"^(?:list|List|Sequence|tuple)\[|\[\]$|^Array<")
 _OPTIONAL_RE = re.compile(r"^(?:Optional\[(.+)\]|(.+?)\s*\|\s*None|None\s*\|\s*(.+))$")
 _LOCATION_TEXT = {"path": "URL path parameter", "query": "query-string parameter", "body": "request body field",
                   "form": "form field", "header": "HTTP header", "cookie": "HTTP cookie"}
 # A path parameter that is not concrete: `{id?}` optional or `{rest...}`
-# tailcard (Task 4's [D Q2] -- either analyzer's spelling). The `:` is
+# tailcard (either analyzer's spelling). The `:` is
 # excluded so a Spring regex constraint (`/items/{id:\d+?}`) keeps its
 # concrete path. `generate` can't wire a URL template with an elidable
 # segment without review, so such a path is never exposable.
@@ -152,14 +157,19 @@ def json_type(annotation: str | None) -> dict:
     return {"type": "object", "description": f"{ann} (structure not inferred -- review)"}
 
 
-def input_schema(params: list[Param]) -> dict:
+def input_schema(params: list[Param], path: str | None = None) -> dict:
     props: dict[str, dict] = {}
     required: list[str] = []
     for p in params:
         if p.name.startswith(("...", "{")):
             continue
         schema = json_type(p.type)
-        where = _LOCATION_TEXT.get(p.location or "", "")
+        in_path = f"{{{p.name}}}" in (path or "")
+        location = p.location or ("path" if in_path else "")
+        if location == "path" and in_path and schema["type"] in {"object", "array"}:
+            # The URL needs this value and carries it as text, whatever its type.
+            schema = {"type": "string", "description": p.type}
+        where = _LOCATION_TEXT.get(location, "")
         schema["description"] = "; ".join(x for x in (schema.get("description"), where) if x)
         if not schema["description"]:
             del schema["description"]
@@ -185,12 +195,15 @@ def _description(flow: Flow, labels: dict[str, str]) -> str:
     else:
         lead = f"{flow.method} {flow.path}"
     reads = sorted({labels.get(r.resource, r.resource) for r in flow.resources if r.op == "read"})
-    writes = sorted({labels.get(r.resource, r.resource) for r in flow.resources if r.op != "read"})
+    writes = sorted({labels.get(r.resource, r.resource) for r in flow.resources
+                     if r.op != "read" and r.resource != "unresolved"})
     parts = [lead + "."]
     if reads:
         parts.append("Reads " + ", ".join(reads) + ".")
     if writes:
         parts.append("Changes " + ", ".join(writes) + ".")
+    if any(r.resource == "unresolved" for r in flow.resources):
+        parts.append("Makes calls that could not be resolved.")
     return " ".join(parts)
 
 
@@ -235,6 +248,8 @@ def propose_tools(analysis: Analysis) -> list[ToolProposal]:
                 notes.append(f"method {flow.method or '?'} isn't concrete; `generate` can't wire it without review")
         if flow.authenticated is False and not safe:
             notes.append("no authentication detected on this write")
+        if flow.truncated:
+            notes.append("flow was cut at the depth or step limit; check the rest of the route before exposing")
         if not flow.steps:
             notes.append("handler not resolved; inputs may be incomplete")
             if flow.entry_kind == "http_route" and flow.method in {"POST", "PUT", "PATCH", "DELETE"}:
@@ -250,7 +265,7 @@ def propose_tools(analysis: Analysis) -> list[ToolProposal]:
                 exposable=exposable,
                 method=flow.method,
                 path=flow.path,
-                input_schema=input_schema(entry.params if entry else []),
+                input_schema=input_schema(entry.params if entry else [], flow.path),
                 notes=notes,
             )
         )

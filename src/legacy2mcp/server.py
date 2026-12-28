@@ -28,17 +28,21 @@ from legacy2mcp.adapters.cassandra_adapter import CassandraAdapter
 from legacy2mcp.adapters.db_adapter import DbAdapter
 from legacy2mcp.adapters.edi_adapter import EdiAdapter
 from legacy2mcp.adapters.elasticsearch_adapter import ElasticsearchAdapter
+from legacy2mcp.adapters.file_drop_adapter import FileDropAdapter
 from legacy2mcp.adapters.graphql_adapter import GraphQLAdapter
 from legacy2mcp.adapters.grpc_adapter import GrpcAdapter
 from legacy2mcp.adapters.hl7_adapter import Hl7Adapter
+from legacy2mcp.adapters.iso8583_adapter import Iso8583Adapter
 from legacy2mcp.adapters.jms_adapter import JmsAdapter
 from legacy2mcp.adapters.mongodb_adapter import MongoAdapter
 from legacy2mcp.adapters.mqtt_adapter import MqttAdapter
+from legacy2mcp.adapters.opcua_adapter import OpcUaAdapter
 from legacy2mcp.adapters.queue_adapter import QueueAdapter
 from legacy2mcp.adapters.redis_adapter import RedisAdapter
 from legacy2mcp.adapters.rest_adapter import RestAdapter
 from legacy2mcp.adapters.sap_rfc_adapter import SapRfcAdapter
 from legacy2mcp.adapters.soap_adapter import SoapAdapter
+from legacy2mcp.adapters.swift_mt_adapter import SwiftMtAdapter
 from legacy2mcp.capabilities import (
     META_TOOL_NAME,
     build_describe_capabilities_entry,
@@ -77,6 +81,8 @@ def build_adapter(adapter_config: AdapterConfig) -> BaseAdapter:
         return CassandraAdapter(adapter_config.id, adapter_config.cassandra_settings())
     if adapter_config.type == "edi":
         return EdiAdapter(adapter_config.id, adapter_config.edi_settings())
+    if adapter_config.type == "swift_mt":
+        return SwiftMtAdapter(adapter_config.id, adapter_config.swift_mt_settings())
     if adapter_config.type == "mongodb":
         return MongoAdapter(adapter_config.id, adapter_config.mongodb_settings())
     if adapter_config.type == "mqtt":
@@ -85,13 +91,23 @@ def build_adapter(adapter_config: AdapterConfig) -> BaseAdapter:
         return Hl7Adapter(adapter_config.id, adapter_config.hl7_settings())
     if adapter_config.type == "grpc":
         return GrpcAdapter(adapter_config.id, adapter_config.grpc_settings())
+    if adapter_config.type == "opcua":
+        return OpcUaAdapter(adapter_config.id, adapter_config.opcua_settings())
+    if adapter_config.type == "iso8583":
+        return Iso8583Adapter(adapter_config.id, adapter_config.iso8583_settings())
+    if adapter_config.type == "file_drop":
+        return FileDropAdapter(adapter_config.id, adapter_config.file_drop_settings())
     raise ValueError(f"Unknown adapter type: '{adapter_config.type}'")
+
+
+class NoToolsError(ValueError):
+    """The whole server would expose no tools at all (#241)."""
 
 
 class Legacy2McpApp:
     """Wires config -> adapters -> discovered tools -> MCP Server handlers."""
 
-    def __init__(self, config: Legacy2McpConfig):
+    def __init__(self, config: Legacy2McpConfig, require_tools: bool = True):
         self.config = config
         self.audit = AuditLogger(
             path=config.security.audit.path, enabled=config.security.audit.enabled
@@ -104,8 +120,17 @@ class Legacy2McpApp:
         # against the caller's role on every request.
         self._role_rules: dict[str, tuple[ToolPolicy, str]] = {}
 
-        self._load_adapters()
-        self._register_capabilities_tool()
+        try:
+            self._load_adapters()
+            self._check_tool_count(require_tools)
+            self._register_capabilities_tool()
+        except Exception:
+            # Construction failed (duplicate tool, no tools, an adapter
+            # that could not connect): don't leak the adapters that did
+            # load, with their sessions/connections, to a caller that
+            # never receives an app to close.
+            self.close()
+            raise
 
         # Bound methods, not closures defined after construction -- mcp>=2.0
         # wires on_list_tools/on_call_tool in via the constructor rather than
@@ -141,6 +166,45 @@ class Legacy2McpApp:
                 adapter_config.type,
                 len(tool_defs),
             )
+            if adapter_config.type == "soap" and not tool_defs:
+                # One SOAP adapter exposing nothing is a warning, not a
+                # startup failure (#241): other adapters may still serve
+                # tools. Only a whole server with no tools fails, in
+                # _check_tool_count below.
+                logger.warning(
+                    "SOAP adapter '%s' exposed no tools. Run "
+                    "`legacy2mcp inspect --config <config.yaml>` to see which "
+                    "operations are hidden and why (allowlist, exclude_operations, "
+                    "or write-looking with allow_write_operations: false).",
+                    adapter_config.id,
+                )
+
+    def _check_tool_count(self, require_tools: bool) -> None:
+        """Whole-server zero tools (#241): fail startup when a SOAP
+        adapter is configured -- an allowlist/exclude/write gate that
+        hides everything is almost certainly a config mistake, and a
+        server serving only describe_capabilities helps nobody.
+        `inspect` passes require_tools=False so it can still report
+        exactly that state. Without a SOAP adapter the previous
+        warn-and-start behaviour is kept."""
+        if self._tools:
+            return
+        has_soap = any(
+            adapter_config.type == "soap" and adapter_config.enabled
+            for adapter_config in self.config.adapters
+        )
+        if has_soap and require_tools:
+            raise NoToolsError(
+                "No tools were discovered from any adapter, so there is nothing "
+                "to serve. Run `legacy2mcp inspect --config <config.yaml>` to see "
+                "which SOAP operations are hidden and why, then fix "
+                "include_operations / exclude_operations / "
+                "allow_write_operations in the config."
+            )
+        logger.warning(
+            "No tools were discovered from any adapter. Check that adapters are "
+            "enabled and reachable, and that operations aren't all filtered out."
+        )
 
     @staticmethod
     def _authorized_tools(
@@ -260,12 +324,6 @@ class Legacy2McpApp:
             )
         self._adapters[adapter.adapter_id] = adapter
         self._tools[tool_def.name] = (adapter, tool_def)
-
-        if not self._tools:
-            logger.warning(
-                "No tools were discovered from any adapter. Check that adapters are "
-                "enabled and reachable, and that operations aren't all filtered out."
-            )
 
     async def _on_list_tools(self, ctx: Any, params: Any) -> types.ListToolsResult:
         _, role = self._caller(ctx)

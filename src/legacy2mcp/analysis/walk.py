@@ -11,11 +11,14 @@ and wasn't scanned.
 
 from __future__ import annotations
 
+import codecs
 import os
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from legacy2mcp.analysis.sql_detection import is_oracle_sql
+from legacy2mcp.analysis.asp_detection import include_targets, is_asp_include_text
+from legacy2mcp.analysis.sql_detection import sql_language
 
 try:
     import pathspec
@@ -31,11 +34,12 @@ LANGUAGE_BY_EXT = {
     ".ts": "typescript",
     ".tsx": "typescript",
     ".java": "java",
+    ".go": "go",
     ".kt": "kotlin",
     ".kts": "kotlin",
     ".pks": "plsql",
     ".pkb": "plsql",
-    ".sql": "plsql",
+    ".sql": "sql",  # plsql or tsql, by content (sql_detection.py)
     ".prc": "plsql",
     ".fnc": "plsql",
     ".ex": "elixir",
@@ -49,6 +53,17 @@ LANGUAGE_BY_EXT = {
     ".cgi": "perl",
     ".cfm": "cfml",
     ".cfc": "cfml",
+    ".asp": "asp",
+    ".inc": "asp",
+    ".cpp": "cpp",
+    ".cc": "cpp",
+    ".cxx": "cpp",
+    ".hpp": "cpp",
+    ".f": "fortran",
+    ".f90": "fortran",
+    ".for": "fortran",
+    ".php": "php",
+    ".vb": "vbnet",
 }
 
 # Files with no extension that are still source: Play's route table lives at
@@ -72,7 +87,7 @@ MAX_FILE_BYTES = 1_000_000
 # UTF-8: a ColdFusion page or component authored on a Windows box is usually
 # Windows-1252, and read as UTF-8 its accented text comes out as replacement
 # characters, which hides the path or table it was written in.
-WINDOWS_1252_LANGUAGES = {"cfml"}
+WINDOWS_1252_LANGUAGES = {"cfml", "tsql", "vbnet"}
 
 
 def read_source_text(path: Path, language: str) -> str:
@@ -84,6 +99,9 @@ def read_source_text(path: Path, language: str) -> str:
     replacement characters, so one odd byte cannot lose the rest of the file.
     """
     raw = path.read_bytes()
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        # SQL Server Management Studio scripts a database as UTF-16.
+        return raw.decode("utf-16", errors="replace")
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -155,6 +173,50 @@ def _load_spec(path: Path):
     return pathspec.GitIgnoreSpec.from_lines(lines)
 
 
+def _filter_asp_includes(
+    files: list[SourceFile],
+    inc_candidates: list[SourceFile],
+) -> tuple[list[SourceFile], int]:
+    """Return `.inc` files that look like ASP or are included from ASP files."""
+    kept: list[SourceFile] = []
+    pending: dict[str, list[tuple[SourceFile, str]]] = {}
+    queue: deque[tuple[str, str]] = deque()
+    unreadable = 0
+
+    for source in inc_candidates:
+        try:
+            text = source.path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            unreadable += 1
+            continue
+        if is_asp_include_text(text):
+            kept.append(source)
+            queue.append((source.rel, text))
+        else:
+            pending.setdefault(source.rel.lower(), []).append((source, text))
+
+    if not pending:
+        return kept, unreadable
+
+    for source in files:
+        if source.path.suffix.lower() != ".asp":
+            continue
+        try:
+            text = source.path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        queue.append((source.rel, text))
+
+    while queue:
+        caller_rel, caller_text = queue.popleft()
+        for target_rel in include_targets(caller_text, caller_rel):
+            for inc_source, inc_text in pending.pop(target_rel.lower(), ()):
+                kept.append(inc_source)
+                queue.append((inc_source.rel, inc_text))
+
+    return kept, unreadable
+
+
 def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = False) -> WalkResult:
     _require_pathspec()
     root = root.resolve()
@@ -200,6 +262,8 @@ def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = Fal
             return "migrations"
         return None
 
+    inc_candidates: list[SourceFile] = []
+
     for dirpath, dirnames, filenames in os.walk(root):
         current = Path(dirpath)
         rel_dir = current.relative_to(root).as_posix()
@@ -244,17 +308,28 @@ def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = Fal
                 continue
             if full.suffix.lower() == ".sql":
                 try:
-                    text = full.read_text(
-                        encoding="utf-8", errors="replace"
-                    )
+                    text = read_source_text(full, language)
                 except OSError:
                     bump("unreadable")
                     continue
 
-                if not is_oracle_sql(text):
+                language = sql_language(text)
+                if language is None:
+                    bump("sql_dialect")
                     continue
 
+            if full.suffix.lower() == ".inc":
+                inc_candidates.append(SourceFile(path=full, rel=rel, language=language))
+                continue
+
             result.files.append(SourceFile(path=full, rel=rel, language=language))
+
+    if inc_candidates:
+        kept_inc, unreadable_inc = _filter_asp_includes(result.files, inc_candidates)
+        result.files.extend(kept_inc)
+        if unreadable_inc:
+            prev_unreadable = result.excluded.get("unreadable", 0)
+            result.excluded["unreadable"] = prev_unreadable + unreadable_inc
 
     result.files.sort(key=lambda s: s.rel)
     result.ignore_files.sort()
