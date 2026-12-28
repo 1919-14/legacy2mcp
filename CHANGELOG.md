@@ -76,6 +76,79 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `include_operations`/`exclude_operations`, dropped from generated
   configs (a newline in a WSDL operation name cannot break out of a YAML
   comment and inject config keys), and never exposed as tools.
+### Added
+- **C++ analyzer** (#84): `.cpp`, `.cc`, `.cxx` and `.hpp` files are parsed with
+  tree-sitter-cpp (lazily imported, added to the `analyze` extra; nothing is
+  compiled or executed). It extracts namespaces, classes and bases, functions
+  and methods with params and doc comments, and HTTP routes for Crow, Drogon
+  (`ADD_METHOD_TO`/`METHOD_ADD`/`PATH_ADD`), Pistache, cpprestsdk `http_listener`
+  and best-effort Boost.Beast handlers. Inline handler lambdas become synthetic
+  functions. Side effects cover ODBC/OTL/SOCI/libpqxx/Qt/Drogon SQL, libcurl and
+  cpprest `http_client`, `ofstream`/`fstream`/`fopen`/`open` writes, auth name
+  heuristics and process calls. Inputs from query/header/cookie/path are
+  recorded for each framework.
+- **Shared `process` side-effect kind**: running a program outside the analyzed
+  code (`system`, `popen`, `Shell`/DLL calls, `execute_command_line`,
+  `xp_cmdshell`) is always a write, low-risk by default and high-risk when the
+  command is request-derived or known to be dangerous. The risk table in
+  `docs/analyze.md` documents it.
+### Added
+- **Fortran analyzer** (#79): `.f`, `.f90` and `.for` files are parsed with
+  tree-sitter-fortran (lazily imported, added to the `analyze` extra; nothing
+  is compiled, preprocessed or run). It extracts `program` units, modules,
+  external procedures and module procedures with params, calls and `use`
+  imports, and reports `program` units and public module procedures as
+  `cli_command` batch entry points. Side effects cover `open`/`read`/`write`
+  on units and literal file paths, `call system`/`execute_command_line`
+  (`process`, with mailer commands kept as `email` and `curl`/`wget` as
+  `http_out`), and embedded `EXEC SQL ... END-EXEC` blocks (`db`). `print` and
+  stdout writes are ignored.
+- **Shared `process` side-effect kind**: running a program outside the analyzed
+  code (`system`/`popen`, `execute_command_line`, `Shell`/DLL calls,
+  `xp_cmdshell`) is always a write, low-risk by default and high-risk when the
+  command is dynamic or known to be dangerous (`xp_cmdshell`). The risk table
+  in `docs/analyze.md` documents it.
+### Added
+- **T-SQL (SQL Server) analyzer** (#81): `legacy2mcp analyze` reads stored
+  procedures, functions, triggers and SQL Server Agent job steps from `.sql`
+  files, with no new dependency. It reports table reads and writes (including
+  `MERGE`, `TRUNCATE` and linked servers), `sp_send_dbmail`, HTTP through
+  `sp_OACreate`, and `xp_cmdshell`, and follows `EXEC` across files. Dynamic
+  SQL and procedures whose source isn't in the scanned code are flagged for
+  review. UTF-16 files, as saved by SQL Server Management Studio, are read.
+- **`process` side effect** (#81): code that runs an external program is
+  reported as "runs a program outside the analyzed code; verify its effects".
+  It is never read-only, and `xp_cmdshell` is high-risk.
+
+### Changed
+- `.sql` files that are neither Oracle PL/SQL nor T-SQL are still skipped, but
+  are now counted in the report's appendix.
+### Added
+- **PHP analyzer** (#63): `legacy2mcp analyze` reads PHP codebases offline with
+  `tree-sitter-php`; no PHP toolchain is needed and nothing is run. Entry points
+  come from Laravel routes, resources, Artisan commands and the scheduler,
+  Symfony `#[Route]` attributes and annotations, and plain PHP pages. Flows
+  follow typed and injected services, Eloquent models and queued jobs across
+  files. A handler, call or include that can't be resolved is reported with its
+  `file:line` and never comes out read-only.
+### Added
+- **VB.NET analyzer** (#69): `legacy2mcp analyze` now reads `.vb` source and
+  reports ASP.NET MVC / Web API actions from `<HttpGet>`/`<HttpPost>`/`<Route>`
+  and related attributes (including `<RoutePrefix>`, `[controller]`/`[action]`
+  tokens, route constraints and `<Authorize>`/`<AllowAnonymous>`), WebForms
+  code-behind `Page_Load` and `Handles ... .Click` handlers at their `.aspx`
+  path, and `Web.config` `<authorization>` rules that deny anonymous users.
+  Side effects cover ADO.NET `SqlCommand` (`ExecuteNonQuery` vs
+  `ExecuteReader`/`ExecuteScalar`), Entity Framework, typed DataSet
+  `TableAdapter`s and `DataAdapter`s, `HttpWebRequest`/`WebClient`/`HttpClient`,
+  `SmtpClient`, `File` calls and MSMQ `MessageQueue`, with cross-file helper
+  resolution through field and parameter types. Implemented as a built-in
+  scanner, so no parser package is required.
+
+### Added
+- **Go static analysis:** syntax-only Tree-sitter parsing detects standard
+  `net/http` routes, Gin routes and groups, and Cobra commands without
+  executing scanned code or invoking the Go toolchain.
 
 ## [0.12.0] - 2026-12-27
 

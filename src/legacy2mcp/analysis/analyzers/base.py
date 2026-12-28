@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from legacy2mcp.analysis.model import EntryPoint, Module
 from legacy2mcp.analysis.walk import SourceFile
+
+if TYPE_CHECKING:
+    from legacy2mcp.analysis.analyzers.php import PhpUnit
 
 
 @dataclass
@@ -93,6 +96,8 @@ class FileResult:
     # gates every page in the app, which is a cross-file fact the pipeline
     # applies once all files are read.
     cfml_application_guard: list[str] = field(default_factory=list)
+    # PHP: what the file declares, until `link_php` has read every file.
+    php: PhpUnit | None = None
 
 
 class Analyzer(Protocol):

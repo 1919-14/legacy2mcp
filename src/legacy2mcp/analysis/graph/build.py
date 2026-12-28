@@ -35,6 +35,8 @@ _KIND_LABEL = {
     "queue": "queue",
     "file": "filesystem",
     "auth": "auth / credentials",
+    "process": "external program",
+    "unresolved": "unresolved calls",
 }
 
 
@@ -63,7 +65,7 @@ def resource_for(effect: SideEffect) -> Resource:
             host = ""  # an unstripped authority is not a publishable host
         key = host or "external"
         return Resource(id=f"http:{key}", kind=kind, label=host or _KIND_LABEL[kind])
-    if kind in ("email", "auth"):
+    if kind in ("email", "auth", "unresolved"):
         return Resource(id=kind, kind=kind, label=_KIND_LABEL[kind])
     if kind == "file":
         return Resource(

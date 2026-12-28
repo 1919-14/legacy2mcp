@@ -1,0 +1,3473 @@
+{
+  "schema_version": "1",
+  "project": "laravel_shop",
+  "summary": {
+    "files": 12,
+    "lines": 278,
+    "languages": {
+      "php": {
+        "files": 12,
+        "lines": 278
+      }
+    },
+    "frameworks": [
+      "laravel"
+    ],
+    "entry_points": 17,
+    "functions": 24,
+    "side_effects": {
+      "db": 11,
+      "email": 1,
+      "file": 2,
+      "http_out": 1,
+      "payment": 1,
+      "queue": 1,
+      "unresolved": 6
+    },
+    "flows": 17,
+    "risk": {
+      "read_only": 6,
+      "low_risk_write": 5,
+      "high_risk": 6
+    }
+  },
+  "scan": {
+    "included_files": 12,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "app/Console/Commands/PurgeOrders.php",
+      "language": "php",
+      "name": "app/Console/Commands/PurgeOrders",
+      "lines": 24,
+      "imports": {
+        "Command": "Illuminate.Console.Command",
+        "DB": "Illuminate.Support.Facades.DB"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "PurgeOrders.handle",
+          "line": 14,
+          "end_line": 23,
+          "params": [
+            {
+              "name": "--days",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "$this->info",
+            "$this->option",
+            "DB::table",
+            "DB::table()->where",
+            "DB::table()->where()->where",
+            "DB::table()->where()->where()->delete",
+            "now",
+            "now()->subDays"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "DB::table()->where()->where()->delete",
+              "line": 16,
+              "detail": "orders",
+              "verb": "delete"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$this->info": 20,
+            "$this->option": 18,
+            "DB::table": 16,
+            "DB::table()->where": 16,
+            "DB::table()->where()->where": 16,
+            "DB::table()->where()->where()->delete": 16,
+            "now": 18,
+            "now()->subDays": 18
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "PurgeOrders",
+          "line": 8,
+          "bases": [
+            "Illuminate\\Console\\Command"
+          ],
+          "methods": [
+            "handle"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/Console/Kernel.php",
+      "language": "php",
+      "name": "app/Console/Kernel",
+      "lines": 14,
+      "imports": {
+        "Kernel": "Illuminate.Foundation.Console.Kernel",
+        "Schedule": "Illuminate.Console.Scheduling.Schedule"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "Kernel.schedule",
+          "line": 10,
+          "end_line": 13,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "$schedule->command",
+            "$schedule->command()->dailyAt"
+          ],
+          "side_effects": [
+            {
+              "kind": "unresolved",
+              "op": "unknown",
+              "call": "$schedule->command",
+              "line": 12,
+              "detail": "",
+              "verb": "unresolved call"
+            },
+            {
+              "kind": "unresolved",
+              "op": "unknown",
+              "call": "$schedule->command()->dailyAt",
+              "line": 12,
+              "detail": "",
+              "verb": "unresolved call"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$schedule->command": 12,
+            "$schedule->command()->dailyAt": 12
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "Kernel",
+          "line": 8,
+          "bases": [
+            "Illuminate\\Foundation\\Console\\Kernel"
+          ],
+          "methods": [
+            "schedule"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/Http/Controllers/Controller.php",
+      "language": "php",
+      "name": "app/Http/Controllers/Controller",
+      "lines": 7,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [
+        {
+          "name": "Controller",
+          "line": 5,
+          "bases": [],
+          "methods": [],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/Http/Controllers/OrderController.php",
+      "language": "php",
+      "name": "app/Http/Controllers/OrderController",
+      "lines": 58,
+      "imports": {
+        "Order": "app/Models/Order",
+        "OrderService": "app/Services/OrderService",
+        "RateBoard": "Vendor.Rates.RateBoard",
+        "Request": "Illuminate.Http.Request"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "OrderController.__construct",
+          "line": 12,
+          "end_line": 14,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderController.index",
+          "line": 17,
+          "end_line": 24,
+          "params": [
+            {
+              "name": "status",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "$request->input",
+            "Order::where",
+            "Order::where()->latest",
+            "Order::where()->latest()->paginate",
+            "response",
+            "response()->json"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Order::where()->latest()->paginate",
+              "line": 19,
+              "detail": "Order",
+              "verb": "paginate"
+            }
+          ],
+          "docstring": "List orders, newest first.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$request->input": 19,
+            "Order::where": 19,
+            "Order::where()->latest": 19,
+            "Order::where()->latest()->paginate": 19,
+            "response": 23,
+            "response()->json": 23
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderController.show",
+          "line": 26,
+          "end_line": 29,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "$order->load",
+            "response",
+            "response()->json"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "$order->load",
+              "line": 28,
+              "detail": "Order",
+              "verb": "load"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$order->load": 28,
+            "response": 28,
+            "response()->json": 28
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderController.store",
+          "line": 32,
+          "end_line": 37,
+          "params": [
+            {
+              "name": "sku",
+              "type": null,
+              "required": false,
+              "location": null
+            },
+            {
+              "name": "quantity",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "$request->input",
+            "app/Services/OrderService.php::OrderService.place",
+            "response",
+            "response()->json"
+          ],
+          "side_effects": [],
+          "docstring": "Place an order.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$request->input": 34,
+            "app/Services/OrderService.php::OrderService.place": 34,
+            "response": 36,
+            "response()->json": 36
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderController.refund",
+          "line": 40,
+          "end_line": 45,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "app/Services/OrderService.php::OrderService.refund",
+            "response",
+            "response()->noContent"
+          ],
+          "side_effects": [],
+          "docstring": "Refund an order.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "app/Services/OrderService.php::OrderService.refund": 42,
+            "response": 44,
+            "response()->noContent": 44
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderController.destroy",
+          "line": 47,
+          "end_line": 52,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "$order->delete",
+            "response",
+            "response()->noContent"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "$order->delete",
+              "line": 49,
+              "detail": "Order",
+              "verb": "delete"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$order->delete": 49,
+            "response": 51,
+            "response()->noContent": 51
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderController.exchange",
+          "line": 54,
+          "end_line": 57,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "$rates->today",
+            "response",
+            "response()->json"
+          ],
+          "side_effects": [
+            {
+              "kind": "unresolved",
+              "op": "unknown",
+              "call": "$rates->today",
+              "line": 56,
+              "detail": "",
+              "verb": "unresolved call"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$rates->today": 56,
+            "response": 56,
+            "response()->json": 56
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "OrderController",
+          "line": 10,
+          "bases": [
+            "App\\Http\\Controllers\\Controller"
+          ],
+          "methods": [
+            "__construct",
+            "index",
+            "show",
+            "store",
+            "refund",
+            "destroy",
+            "exchange"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/Http/Controllers/PhotoController.php",
+      "language": "php",
+      "name": "app/Http/Controllers/PhotoController",
+      "lines": 53,
+      "imports": {
+        "Photo": "app/Models/Photo",
+        "Request": "Illuminate.Http.Request",
+        "Storage": "Illuminate.Support.Facades.Storage"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "PhotoController.index",
+          "line": 11,
+          "end_line": 14,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "Photo::all",
+            "view"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Photo::all",
+              "line": 13,
+              "detail": "Photo",
+              "verb": "all"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Photo::all": 13,
+            "view": 13
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "PhotoController.create",
+          "line": 16,
+          "end_line": 19,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "view"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "view": 18
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "PhotoController.store",
+          "line": 21,
+          "end_line": 27,
+          "params": [
+            {
+              "name": "title",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "$request->file",
+            "$request->file()->store",
+            "$request->input",
+            "Photo::create",
+            "redirect",
+            "redirect()->route"
+          ],
+          "side_effects": [
+            {
+              "kind": "file",
+              "op": "write",
+              "call": "$request->file()->store",
+              "line": 23,
+              "detail": "upload",
+              "verb": "store"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "Photo::create",
+              "line": 24,
+              "detail": "Photo",
+              "verb": "create"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$request->file": 23,
+            "$request->file()->store": 23,
+            "$request->input": 24,
+            "Photo::create": 24,
+            "redirect": 26,
+            "redirect()->route": 26
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "PhotoController.show",
+          "line": 29,
+          "end_line": 32,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "compact",
+            "view"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "compact": 31,
+            "view": 31
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "PhotoController.edit",
+          "line": 34,
+          "end_line": 37,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "compact",
+            "view"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "compact": 36,
+            "view": 36
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "PhotoController.update",
+          "line": 39,
+          "end_line": 44,
+          "params": [
+            {
+              "name": "title",
+              "type": null,
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "$photo->update",
+            "$request->input",
+            "redirect",
+            "redirect()->route"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "$photo->update",
+              "line": 41,
+              "detail": "Photo",
+              "verb": "update"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$photo->update": 41,
+            "$request->input": 41,
+            "redirect": 43,
+            "redirect()->route": 43
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "PhotoController.destroy",
+          "line": 46,
+          "end_line": 52,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "$photo->delete",
+            "Storage::delete",
+            "redirect",
+            "redirect()->route"
+          ],
+          "side_effects": [
+            {
+              "kind": "file",
+              "op": "write",
+              "call": "Storage::delete",
+              "line": 48,
+              "detail": "",
+              "verb": "delete"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "$photo->delete",
+              "line": 49,
+              "detail": "Photo",
+              "verb": "delete"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$photo->delete": 49,
+            "Storage::delete": 48,
+            "redirect": 51,
+            "redirect()->route": 51
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "PhotoController",
+          "line": 9,
+          "bases": [
+            "App\\Http\\Controllers\\Controller"
+          ],
+          "methods": [
+            "index",
+            "create",
+            "store",
+            "show",
+            "edit",
+            "update",
+            "destroy"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/Jobs/SyncInventory.php",
+      "language": "php",
+      "name": "app/Jobs/SyncInventory",
+      "lines": 22,
+      "imports": {
+        "Dispatchable": "Illuminate.Foundation.Bus.Dispatchable",
+        "Http": "Illuminate.Support.Facades.Http",
+        "Order": "app/Models/Order",
+        "ShouldQueue": "Illuminate.Contracts.Queue.ShouldQueue"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "SyncInventory.__construct",
+          "line": 14,
+          "end_line": 16,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "SyncInventory.handle",
+          "line": 18,
+          "end_line": 21,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "Http::post"
+          ],
+          "side_effects": [
+            {
+              "kind": "http_out",
+              "op": "write",
+              "call": "Http::post",
+              "line": 20,
+              "detail": "https://inventory.example.com/reserve",
+              "verb": "post"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Http::post": 20
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "SyncInventory",
+          "line": 10,
+          "bases": [
+            "Illuminate\\Contracts\\Queue\\ShouldQueue"
+          ],
+          "methods": [
+            "__construct",
+            "handle"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/Mail/OrderRefunded.php",
+      "language": "php",
+      "name": "app/Mail/OrderRefunded",
+      "lines": 13,
+      "imports": {
+        "Mailable": "Illuminate.Mail.Mailable",
+        "Order": "app/Models/Order"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "OrderRefunded.__construct",
+          "line": 10,
+          "end_line": 12,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "OrderRefunded",
+          "line": 8,
+          "bases": [
+            "Illuminate\\Mail\\Mailable"
+          ],
+          "methods": [
+            "__construct"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/Models/Order.php",
+      "language": "php",
+      "name": "app/Models/Order",
+      "lines": 10,
+      "imports": {
+        "Model": "Illuminate.Database.Eloquent.Model"
+      },
+      "exports": {},
+      "functions": [],
+      "classes": [
+        {
+          "name": "Order",
+          "line": 7,
+          "bases": [
+            "Illuminate\\Database\\Eloquent\\Model"
+          ],
+          "methods": [],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/Models/Photo.php",
+      "language": "php",
+      "name": "app/Models/Photo",
+      "lines": 10,
+      "imports": {
+        "Model": "Illuminate.Database.Eloquent.Model"
+      },
+      "exports": {},
+      "functions": [],
+      "classes": [
+        {
+          "name": "Photo",
+          "line": 7,
+          "bases": [
+            "Illuminate\\Database\\Eloquent\\Model"
+          ],
+          "methods": [],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "app/Services/OrderService.php",
+      "language": "php",
+      "name": "app/Services/OrderService",
+      "lines": 27,
+      "imports": {
+        "Mail": "Illuminate.Support.Facades.Mail",
+        "Order": "app/Models/Order",
+        "OrderRefunded": "app/Mail/OrderRefunded",
+        "Refund": "Stripe.Refund",
+        "SyncInventory": "app/Jobs/SyncInventory"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "OrderService.place",
+          "line": 13,
+          "end_line": 19,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "Order::create",
+            "app/Jobs/SyncInventory.php::SyncInventory.handle.delay"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "Order::create",
+              "line": 15,
+              "detail": "Order",
+              "verb": "create"
+            },
+            {
+              "kind": "queue",
+              "op": "write",
+              "call": "SyncInventory::dispatch",
+              "line": 16,
+              "detail": "SyncInventory",
+              "verb": "dispatch"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Order::create": 15,
+            "app/Jobs/SyncInventory.php::SyncInventory.handle.delay": 16
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderService.refund",
+          "line": 21,
+          "end_line": 26,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "$order->update",
+            "Mail::to",
+            "Mail::to()->send",
+            "Refund::create",
+            "app/Mail/OrderRefunded.php::OrderRefunded.__construct"
+          ],
+          "side_effects": [
+            {
+              "kind": "payment",
+              "op": "write",
+              "call": "Refund::create",
+              "line": 23,
+              "detail": "stripe",
+              "verb": "create"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "$order->update",
+              "line": 24,
+              "detail": "Order",
+              "verb": "update"
+            },
+            {
+              "kind": "email",
+              "op": "write",
+              "call": "Mail::to()->send",
+              "line": 25,
+              "detail": "",
+              "verb": "send"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "$order->update": 24,
+            "Mail::to": 25,
+            "Mail::to()->send": 25,
+            "Refund::create": 23,
+            "app/Mail/OrderRefunded.php::OrderRefunded.__construct": 25
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "OrderService",
+          "line": 11,
+          "bases": [],
+          "methods": [
+            "place",
+            "refund"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "bootstrap/app.php",
+      "language": "php",
+      "name": "bootstrap/app",
+      "lines": 9,
+      "imports": {
+        "Application": "Illuminate.Foundation.Application"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "<main>",
+          "line": 1,
+          "end_line": 10,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "Application::configure",
+            "Application::configure()->withRouting",
+            "Application::configure()->withRouting()->create",
+            "dirname"
+          ],
+          "side_effects": [
+            {
+              "kind": "unresolved",
+              "op": "unknown",
+              "call": "Application::configure",
+              "line": 5,
+              "detail": "",
+              "verb": "unresolved call"
+            },
+            {
+              "kind": "unresolved",
+              "op": "unknown",
+              "call": "Application::configure()->withRouting",
+              "line": 5,
+              "detail": "",
+              "verb": "unresolved call"
+            },
+            {
+              "kind": "unresolved",
+              "op": "unknown",
+              "call": "Application::configure()->withRouting()->create",
+              "line": 5,
+              "detail": "",
+              "verb": "unresolved call"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Application::configure": 5,
+            "Application::configure()->withRouting": 5,
+            "Application::configure()->withRouting()->create": 5,
+            "dirname": 5
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "routes/api.php",
+      "language": "php",
+      "name": "routes/api",
+      "lines": 31,
+      "imports": {
+        "Order": "app/Models/Order",
+        "OrderController": "app/Http/Controllers/OrderController",
+        "PhotoController": "app/Http/Controllers/PhotoController",
+        "ReportController": "App.Http.Controllers.ReportController",
+        "Route": "Illuminate.Support.Facades.Route"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "<main>",
+          "line": 1,
+          "end_line": 32,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "Route::delete",
+            "Route::get",
+            "Route::middleware",
+            "Route::middleware()->group",
+            "Route::post",
+            "Route::post()->name",
+            "Route::prefix",
+            "Route::prefix()->group",
+            "Route::resource",
+            "app/Http/Controllers/OrderController.php::OrderController.exchange",
+            "app/Http/Controllers/OrderController.php::OrderController.index",
+            "app/Http/Controllers/OrderController.php::OrderController.refund",
+            "app/Http/Controllers/OrderController.php::OrderController.show",
+            "app/Http/Controllers/OrderController.php::OrderController.store"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Route::delete": 20,
+            "Route::get": 9,
+            "Route::middleware": 14,
+            "Route::middleware()->group": 14,
+            "Route::post": 12,
+            "Route::post()->name": 18,
+            "Route::prefix": 17,
+            "Route::prefix()->group": 17,
+            "Route::resource": 26,
+            "app/Http/Controllers/OrderController.php::OrderController.exchange": 31,
+            "app/Http/Controllers/OrderController.php::OrderController.index": 9,
+            "app/Http/Controllers/OrderController.php::OrderController.refund": 18,
+            "app/Http/Controllers/OrderController.php::OrderController.show": 15,
+            "app/Http/Controllers/OrderController.php::OrderController.store": 12
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "<GET /admin/orders/pending/count>",
+          "line": 21,
+          "end_line": 23,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "Order::where",
+            "Order::where()->count"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "Order::where()->count",
+              "line": 22,
+              "detail": "Order",
+              "verb": "count"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Order::where": 22,
+            "Order::where()->count": 22
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "cli_command",
+      "framework": "laravel",
+      "handler": "app/Console/Commands/PurgeOrders.php::PurgeOrders.handle",
+      "file": "app/Console/Commands/PurgeOrders.php",
+      "line": 8,
+      "name": "artisan orders:purge",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "--days",
+          "type": null,
+          "required": false,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "laravel",
+      "handler": "routes/api.php::<GET /admin/orders/pending/count>",
+      "file": "routes/api.php",
+      "line": 21,
+      "name": "GET /api/admin/orders/pending/count",
+      "method": "GET",
+      "path": "/api/admin/orders/pending/count",
+      "params": [],
+      "middleware": [
+        "auth:sanctum"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "laravel",
+      "handler": "app/Http/Controllers/OrderController.php::OrderController.destroy",
+      "file": "routes/api.php",
+      "line": 20,
+      "name": "DELETE /api/admin/orders/{order}",
+      "method": "DELETE",
+      "path": "/api/admin/orders/{order}",
+      "params": [
+        {
+          "name": "order",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "auth:sanctum"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "laravel",
+      "handler": "app/Http/Controllers/OrderController.php::OrderController.refund",
+      "file": "routes/api.php",
+      "line": 18,
+      "name": "POST /api/admin/orders/{order}/refund",
+      "method": "POST",
+      "path": "/api/admin/orders/{order}/refund",
+      "params": [
+        {
+          "name": "order",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "auth:sanctum"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "laravel",
+      "handler": "app/Http/Controllers/OrderController.php::OrderController.index",
+      "file": "routes/api.php",
+      "line": 9,
+      "name": "GET /api/orders",
+      "method": "GET",
+      "path": "/api/orders",
+      "params": [
+        {
+          "name": "status",
+          "type": null,
+          "required": false,
+          "location": "query"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "laravel",
+      "handler": "app/Http/Controllers/OrderController.php::OrderController.store",
+      "file": "routes/api.php",
+      "line": 12,
+      "name": "POST /api/orders",
+      "method": "POST",
+      "path": "/api/orders",
+      "params": [
+        {
+          "name": "sku",
+          "type": null,
+          "required": false,
+          "location": "body"
+        },
+        {
+          "name": "quantity",
+          "type": null,
+          "required": false,
+          "location": "body"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "laravel",
+      "handler": "app/Http/Controllers/OrderController.php::OrderController.show",
+      "file": "routes/api.php",
+      "line": 15,
+      "name": "GET /api/orders/{order}",
+      "method": "GET",
+      "path": "/api/orders/{order}",
+      "params": [
+        {
+          "name": "order",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "auth:sanctum"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "laravel",
+      "handler": "app/Http/Controllers/PhotoController.php::PhotoController.index",
+      "file": "routes/api.php",
+      "line": 26,
+      "name": "GET /api/photos",
+      "method": "GET",
+      "path": "/api/photos",
+      "params": [],
+      "middleware": [
+        "auth:sanctum"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "laravel",
+      "handler": "app/Http/Controllers/PhotoController.php::PhotoController.store",
+      "file": "routes/api.php",
+      "line": 26,
+      "name": "POST /api/photos",
+      "method": "POST",
+      "path": "/api/photos",
+      "params": [
+        {
+          "name": "title",
+          "type": null,
+          "required": false,
+          "location": "body"
+        }
+      ],
+      "middleware": [
+        "auth:sanctum"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "laravel",
+      "handler": "app/Http/Controllers/PhotoController.php::PhotoController.create",
+      "file": "routes/api.php",
+      "line": 26,
+      "name": "GET /api/photos/create",
+      "method": "GET",
+      "path": "/api/photos/create",
+      "params": [],
+      "middleware": [
+        "auth:sanctum"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "laravel",
+      "handler": "app/Http/Controllers/PhotoController.php::PhotoController.destroy",
+      "file": "routes/api.php",
+      "line": 26,
+      "name": "DELETE /api/photos/{photo}",
+      "method": "DELETE",
+      "path": "/api/photos/{photo}",
+      "params": [
+        {
+          "name": "photo",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "auth:sanctum"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "laravel",
+      "handler": "app/Http/Controllers/PhotoController.php::PhotoController.show",
+      "file": "routes/api.php",
+      "line": 26,
+      "name": "GET /api/photos/{photo}",
+      "method": "GET",
+      "path": "/api/photos/{photo}",
+      "params": [
+        {
+          "name": "photo",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "auth:sanctum"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "laravel",
+      "handler": "app/Http/Controllers/PhotoController.php::PhotoController.update",
+      "file": "routes/api.php",
+      "line": 26,
+      "name": "PUT /api/photos/{photo}",
+      "method": "PUT",
+      "path": "/api/photos/{photo}",
+      "params": [
+        {
+          "name": "photo",
+          "type": null,
+          "required": true,
+          "location": "path"
+        },
+        {
+          "name": "title",
+          "type": null,
+          "required": false,
+          "location": "body"
+        }
+      ],
+      "middleware": [
+        "auth:sanctum"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "laravel",
+      "handler": "app/Http/Controllers/PhotoController.php::PhotoController.edit",
+      "file": "routes/api.php",
+      "line": 26,
+      "name": "GET /api/photos/{photo}/edit",
+      "method": "GET",
+      "path": "/api/photos/{photo}/edit",
+      "params": [
+        {
+          "name": "photo",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "auth:sanctum"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "laravel",
+      "handler": "app/Http/Controllers/OrderController.php::OrderController.exchange",
+      "file": "routes/api.php",
+      "line": 31,
+      "name": "GET /api/reports/exchange",
+      "method": "GET",
+      "path": "/api/reports/exchange",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "laravel",
+      "handler": "App.Http.Controllers.ReportController.legacy",
+      "file": "routes/api.php",
+      "line": 30,
+      "name": "GET /api/reports/legacy",
+      "method": "GET",
+      "path": "/api/reports/legacy",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "scheduled_job",
+      "framework": "laravel",
+      "handler": "app/Console/Commands/PurgeOrders.php::PurgeOrders.handle",
+      "file": "app/Console/Kernel.php",
+      "line": 12,
+      "name": "job orders:purge (dailyAt 02:00)",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "--days",
+          "type": null,
+          "required": false,
+          "location": null
+        }
+      ],
+      "middleware": []
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "app/Http/Controllers/OrderController.php::OrderController.refund",
+        "target": "app/Services/OrderService.php::OrderService.refund",
+        "kind": "call",
+        "line": 42
+      },
+      {
+        "source": "app/Http/Controllers/OrderController.php::OrderController.store",
+        "target": "app/Services/OrderService.php::OrderService.place",
+        "kind": "call",
+        "line": 34
+      },
+      {
+        "source": "app/Services/OrderService.php::OrderService.place",
+        "target": "app/Jobs/SyncInventory.php::SyncInventory.handle",
+        "kind": "async",
+        "line": 16
+      },
+      {
+        "source": "app/Services/OrderService.php::OrderService.refund",
+        "target": "app/Mail/OrderRefunded.php::OrderRefunded.__construct",
+        "kind": "call",
+        "line": 25
+      },
+      {
+        "source": "routes/api.php::<main>",
+        "target": "app/Http/Controllers/OrderController.php::OrderController.exchange",
+        "kind": "call",
+        "line": 31
+      },
+      {
+        "source": "routes/api.php::<main>",
+        "target": "app/Http/Controllers/OrderController.php::OrderController.index",
+        "kind": "call",
+        "line": 9
+      },
+      {
+        "source": "routes/api.php::<main>",
+        "target": "app/Http/Controllers/OrderController.php::OrderController.refund",
+        "kind": "call",
+        "line": 18
+      },
+      {
+        "source": "routes/api.php::<main>",
+        "target": "app/Http/Controllers/OrderController.php::OrderController.show",
+        "kind": "call",
+        "line": 15
+      },
+      {
+        "source": "routes/api.php::<main>",
+        "target": "app/Http/Controllers/OrderController.php::OrderController.store",
+        "kind": "call",
+        "line": 12
+      }
+    ],
+    "module_edges": [
+      {
+        "source": "app/Http/Controllers/OrderController.php",
+        "target": "app/Models/Order.php",
+        "names": [
+          "Order"
+        ]
+      },
+      {
+        "source": "app/Http/Controllers/OrderController.php",
+        "target": "app/Services/OrderService.php",
+        "names": [
+          "OrderService"
+        ]
+      },
+      {
+        "source": "app/Http/Controllers/PhotoController.php",
+        "target": "app/Models/Photo.php",
+        "names": [
+          "Photo"
+        ]
+      },
+      {
+        "source": "app/Jobs/SyncInventory.php",
+        "target": "app/Models/Order.php",
+        "names": [
+          "Order"
+        ]
+      },
+      {
+        "source": "app/Mail/OrderRefunded.php",
+        "target": "app/Models/Order.php",
+        "names": [
+          "Order"
+        ]
+      },
+      {
+        "source": "app/Services/OrderService.php",
+        "target": "app/Jobs/SyncInventory.php",
+        "names": [
+          "SyncInventory"
+        ]
+      },
+      {
+        "source": "app/Services/OrderService.php",
+        "target": "app/Mail/OrderRefunded.php",
+        "names": [
+          "OrderRefunded"
+        ]
+      },
+      {
+        "source": "app/Services/OrderService.php",
+        "target": "app/Models/Order.php",
+        "names": [
+          "Order"
+        ]
+      },
+      {
+        "source": "routes/api.php",
+        "target": "app/Http/Controllers/OrderController.php",
+        "names": [
+          "OrderController"
+        ]
+      },
+      {
+        "source": "routes/api.php",
+        "target": "app/Http/Controllers/PhotoController.php",
+        "names": [
+          "PhotoController"
+        ]
+      },
+      {
+        "source": "routes/api.php",
+        "target": "app/Models/Order.php",
+        "names": [
+          "Order"
+        ]
+      }
+    ],
+    "resources": [
+      {
+        "id": "db:Order",
+        "kind": "db",
+        "label": "Order"
+      },
+      {
+        "id": "db:Photo",
+        "kind": "db",
+        "label": "Photo"
+      },
+      {
+        "id": "db:orders",
+        "kind": "db",
+        "label": "orders"
+      },
+      {
+        "id": "email",
+        "kind": "email",
+        "label": "email"
+      },
+      {
+        "id": "file",
+        "kind": "file",
+        "label": "filesystem"
+      },
+      {
+        "id": "file:upload",
+        "kind": "file",
+        "label": "upload"
+      },
+      {
+        "id": "http:inventory.example.com",
+        "kind": "http_out",
+        "label": "inventory.example.com"
+      },
+      {
+        "id": "payment:stripe",
+        "kind": "payment",
+        "label": "stripe"
+      },
+      {
+        "id": "queue:SyncInventory",
+        "kind": "queue",
+        "label": "SyncInventory"
+      },
+      {
+        "id": "unresolved",
+        "kind": "unresolved",
+        "label": "unresolved calls"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "app/Console/Commands/PurgeOrders.php::PurgeOrders.handle",
+        "resource": "db:orders",
+        "op": "write"
+      },
+      {
+        "function": "app/Console/Kernel.php::Kernel.schedule",
+        "resource": "unresolved",
+        "op": "unknown"
+      },
+      {
+        "function": "app/Http/Controllers/OrderController.php::OrderController.destroy",
+        "resource": "db:Order",
+        "op": "write"
+      },
+      {
+        "function": "app/Http/Controllers/OrderController.php::OrderController.exchange",
+        "resource": "unresolved",
+        "op": "unknown"
+      },
+      {
+        "function": "app/Http/Controllers/OrderController.php::OrderController.index",
+        "resource": "db:Order",
+        "op": "read"
+      },
+      {
+        "function": "app/Http/Controllers/OrderController.php::OrderController.show",
+        "resource": "db:Order",
+        "op": "read"
+      },
+      {
+        "function": "app/Http/Controllers/PhotoController.php::PhotoController.destroy",
+        "resource": "db:Photo",
+        "op": "write"
+      },
+      {
+        "function": "app/Http/Controllers/PhotoController.php::PhotoController.destroy",
+        "resource": "file",
+        "op": "write"
+      },
+      {
+        "function": "app/Http/Controllers/PhotoController.php::PhotoController.index",
+        "resource": "db:Photo",
+        "op": "read"
+      },
+      {
+        "function": "app/Http/Controllers/PhotoController.php::PhotoController.store",
+        "resource": "db:Photo",
+        "op": "write"
+      },
+      {
+        "function": "app/Http/Controllers/PhotoController.php::PhotoController.store",
+        "resource": "file:upload",
+        "op": "write"
+      },
+      {
+        "function": "app/Http/Controllers/PhotoController.php::PhotoController.update",
+        "resource": "db:Photo",
+        "op": "write"
+      },
+      {
+        "function": "app/Jobs/SyncInventory.php::SyncInventory.handle",
+        "resource": "http:inventory.example.com",
+        "op": "write"
+      },
+      {
+        "function": "app/Services/OrderService.php::OrderService.place",
+        "resource": "db:Order",
+        "op": "write"
+      },
+      {
+        "function": "app/Services/OrderService.php::OrderService.place",
+        "resource": "queue:SyncInventory",
+        "op": "write"
+      },
+      {
+        "function": "app/Services/OrderService.php::OrderService.refund",
+        "resource": "db:Order",
+        "op": "write"
+      },
+      {
+        "function": "app/Services/OrderService.php::OrderService.refund",
+        "resource": "email",
+        "op": "write"
+      },
+      {
+        "function": "app/Services/OrderService.php::OrderService.refund",
+        "resource": "payment:stripe",
+        "op": "write"
+      },
+      {
+        "function": "bootstrap/app.php::<main>",
+        "resource": "unresolved",
+        "op": "unknown"
+      },
+      {
+        "function": "routes/api.php::<GET /admin/orders/pending/count>",
+        "resource": "db:Order",
+        "op": "read"
+      }
+    ],
+    "stats": {
+      "internal_calls": 9,
+      "unresolved_calls": 72,
+      "external_packages": [
+        "App",
+        "Illuminate",
+        "Stripe",
+        "Vendor"
+      ]
+    }
+  },
+  "flows": [
+    {
+      "id": "artisan-orders-purge",
+      "name": "artisan orders:purge",
+      "entry_kind": "cli_command",
+      "entry_name": "artisan orders:purge",
+      "handler": "app/Console/Commands/PurgeOrders.php::PurgeOrders.handle",
+      "framework": "laravel",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/Console/Commands/PurgeOrders.php::PurgeOrders.handle",
+          "line": 14,
+          "label": "artisan orders:purge -> PurgeOrders.handle",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/Console/Commands/PurgeOrders.php::PurgeOrders.handle",
+          "line": 16,
+          "label": "writes orders",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:orders",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "app/Console/Commands/PurgeOrders.php::PurgeOrders.handle"
+      ],
+      "resources": [
+        {
+          "resource": "db:orders",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes orders records",
+          "where": "app/Console/Commands/PurgeOrders.php:16"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-api-admin-orders-pending-count",
+      "name": "GET /api/admin/orders/pending/count",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/admin/orders/pending/count",
+      "handler": "routes/api.php::<GET /admin/orders/pending/count>",
+      "framework": "laravel",
+      "method": "GET",
+      "path": "/api/admin/orders/pending/count",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "routes/api.php::<GET /admin/orders/pending/count>",
+          "line": 21,
+          "label": "GET /api/admin/orders/pending/count -> <GET /admin/orders/pending/count>",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "routes/api.php::<GET /admin/orders/pending/count>",
+          "line": 22,
+          "label": "reads Order",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Order",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "routes/api.php::<GET /admin/orders/pending/count>"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "auth:sanctum"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "delete-api-admin-orders-order",
+      "name": "DELETE /api/admin/orders/{order}",
+      "entry_kind": "http_route",
+      "entry_name": "DELETE /api/admin/orders/{order}",
+      "handler": "app/Http/Controllers/OrderController.php::OrderController.destroy",
+      "framework": "laravel",
+      "method": "DELETE",
+      "path": "/api/admin/orders/{order}",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/Http/Controllers/OrderController.php::OrderController.destroy",
+          "line": 47,
+          "label": "DELETE /api/admin/orders/{order} -> OrderController.destroy",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/Http/Controllers/OrderController.php::OrderController.destroy",
+          "line": 49,
+          "label": "writes Order",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Order",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "app/Http/Controllers/OrderController.php::OrderController.destroy"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes Order records",
+          "where": "app/Http/Controllers/OrderController.php:49"
+        },
+        {
+          "level": "high_risk",
+          "text": "HTTP DELETE endpoint",
+          "where": "routes/api.php:20"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "auth:sanctum"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-api-admin-orders-order-refund",
+      "name": "Refund an order",
+      "entry_kind": "http_route",
+      "entry_name": "POST /api/admin/orders/{order}/refund",
+      "handler": "app/Http/Controllers/OrderController.php::OrderController.refund",
+      "framework": "laravel",
+      "method": "POST",
+      "path": "/api/admin/orders/{order}/refund",
+      "description": "Refund an order.",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/Http/Controllers/OrderController.php::OrderController.refund",
+          "line": 40,
+          "label": "POST /api/admin/orders/{order}/refund -> OrderController.refund",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "app/Services/OrderService.php::OrderService.refund",
+          "line": 42,
+          "label": "calls OrderService.refund",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "app/Services/OrderService.php::OrderService.refund",
+          "line": 23,
+          "label": "charges/changes via stripe",
+          "effect_kind": "payment",
+          "op": "write",
+          "resource": "payment:stripe",
+          "risk": "high_risk"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "app/Services/OrderService.php::OrderService.refund",
+          "line": 24,
+          "label": "writes Order",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Order",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 5,
+          "depth": 1,
+          "kind": "effect",
+          "function": "app/Services/OrderService.php::OrderService.refund",
+          "line": 25,
+          "label": "sends email via email",
+          "effect_kind": "email",
+          "op": "write",
+          "resource": "email",
+          "risk": "high_risk"
+        },
+        {
+          "order": 6,
+          "depth": 2,
+          "kind": "call",
+          "function": "app/Mail/OrderRefunded.php::OrderRefunded.__construct",
+          "line": 25,
+          "label": "calls OrderRefunded.__construct",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "app/Http/Controllers/OrderController.php::OrderController.refund",
+        "app/Mail/OrderRefunded.php::OrderRefunded.__construct",
+        "app/Services/OrderService.php::OrderService.refund"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "write"
+        },
+        {
+          "resource": "email",
+          "op": "write"
+        },
+        {
+          "resource": "payment:stripe",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "moves money through stripe (Refund::create)",
+          "where": "app/Services/OrderService.php:23"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes Order",
+          "where": "app/Services/OrderService.php:24"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends email outside the system",
+          "where": "app/Services/OrderService.php:25"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "auth:sanctum"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-api-orders",
+      "name": "List orders, newest first",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/orders",
+      "handler": "app/Http/Controllers/OrderController.php::OrderController.index",
+      "framework": "laravel",
+      "method": "GET",
+      "path": "/api/orders",
+      "description": "List orders, newest first.",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/Http/Controllers/OrderController.php::OrderController.index",
+          "line": 17,
+          "label": "GET /api/orders -> OrderController.index",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/Http/Controllers/OrderController.php::OrderController.index",
+          "line": 19,
+          "label": "reads Order",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Order",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "app/Http/Controllers/OrderController.php::OrderController.index"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "post-api-orders",
+      "name": "Place an order",
+      "entry_kind": "http_route",
+      "entry_name": "POST /api/orders",
+      "handler": "app/Http/Controllers/OrderController.php::OrderController.store",
+      "framework": "laravel",
+      "method": "POST",
+      "path": "/api/orders",
+      "description": "Place an order.",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/Http/Controllers/OrderController.php::OrderController.store",
+          "line": 32,
+          "label": "POST /api/orders -> OrderController.store",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "app/Services/OrderService.php::OrderService.place",
+          "line": 34,
+          "label": "calls OrderService.place",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "app/Services/OrderService.php::OrderService.place",
+          "line": 15,
+          "label": "writes Order",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Order",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "app/Services/OrderService.php::OrderService.place",
+          "line": 16,
+          "label": "enqueues to SyncInventory",
+          "effect_kind": "queue",
+          "op": "write",
+          "resource": "queue:SyncInventory",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 5,
+          "depth": 2,
+          "kind": "async",
+          "function": "app/Jobs/SyncInventory.php::SyncInventory.handle",
+          "line": 16,
+          "label": "enqueues SyncInventory.handle to run in the background",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 6,
+          "depth": 2,
+          "kind": "effect",
+          "function": "app/Jobs/SyncInventory.php::SyncInventory.handle",
+          "line": 20,
+          "label": "sends to inventory.example.com (background)",
+          "effect_kind": "http_out",
+          "op": "write",
+          "resource": "http:inventory.example.com",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "app/Http/Controllers/OrderController.php::OrderController.store",
+        "app/Jobs/SyncInventory.php::SyncInventory.handle",
+        "app/Services/OrderService.php::OrderService.place"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "write"
+        },
+        {
+          "resource": "http:inventory.example.com",
+          "op": "write"
+        },
+        {
+          "resource": "queue:SyncInventory",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes Order",
+          "where": "app/Services/OrderService.php:15"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "enqueues background work (SyncInventory)",
+          "where": "app/Services/OrderService.php:16"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends data to an external service (inventory.example.com)",
+          "where": "app/Jobs/SyncInventory.php:20"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "routes/api.php:12"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-api-orders-order",
+      "name": "GET /api/orders/{order}",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/orders/{order}",
+      "handler": "app/Http/Controllers/OrderController.php::OrderController.show",
+      "framework": "laravel",
+      "method": "GET",
+      "path": "/api/orders/{order}",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/Http/Controllers/OrderController.php::OrderController.show",
+          "line": 26,
+          "label": "GET /api/orders/{order} -> OrderController.show",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/Http/Controllers/OrderController.php::OrderController.show",
+          "line": 28,
+          "label": "reads Order",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Order",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "app/Http/Controllers/OrderController.php::OrderController.show"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "auth:sanctum"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-api-photos",
+      "name": "GET /api/photos",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/photos",
+      "handler": "app/Http/Controllers/PhotoController.php::PhotoController.index",
+      "framework": "laravel",
+      "method": "GET",
+      "path": "/api/photos",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/Http/Controllers/PhotoController.php::PhotoController.index",
+          "line": 11,
+          "label": "GET /api/photos -> PhotoController.index",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/Http/Controllers/PhotoController.php::PhotoController.index",
+          "line": 13,
+          "label": "reads Photo",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Photo",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "app/Http/Controllers/PhotoController.php::PhotoController.index"
+      ],
+      "resources": [
+        {
+          "resource": "db:Photo",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "auth:sanctum"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-api-photos",
+      "name": "POST /api/photos",
+      "entry_kind": "http_route",
+      "entry_name": "POST /api/photos",
+      "handler": "app/Http/Controllers/PhotoController.php::PhotoController.store",
+      "framework": "laravel",
+      "method": "POST",
+      "path": "/api/photos",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/Http/Controllers/PhotoController.php::PhotoController.store",
+          "line": 21,
+          "label": "POST /api/photos -> PhotoController.store",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/Http/Controllers/PhotoController.php::PhotoController.store",
+          "line": 23,
+          "label": "writes upload",
+          "effect_kind": "file",
+          "op": "write",
+          "resource": "file:upload",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/Http/Controllers/PhotoController.php::PhotoController.store",
+          "line": 24,
+          "label": "writes Photo",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Photo",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "app/Http/Controllers/PhotoController.php::PhotoController.store"
+      ],
+      "resources": [
+        {
+          "resource": "db:Photo",
+          "op": "write"
+        },
+        {
+          "resource": "file:upload",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes files (upload)",
+          "where": "app/Http/Controllers/PhotoController.php:23"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes Photo",
+          "where": "app/Http/Controllers/PhotoController.php:24"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "auth:sanctum"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-api-photos-create",
+      "name": "GET /api/photos/create",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/photos/create",
+      "handler": "app/Http/Controllers/PhotoController.php::PhotoController.create",
+      "framework": "laravel",
+      "method": "GET",
+      "path": "/api/photos/create",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/Http/Controllers/PhotoController.php::PhotoController.create",
+          "line": 16,
+          "label": "GET /api/photos/create -> PhotoController.create",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "app/Http/Controllers/PhotoController.php::PhotoController.create"
+      ],
+      "resources": [],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "handler name suggests a write (PhotoController.create)",
+          "where": "routes/api.php:26"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "auth:sanctum"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "delete-api-photos-photo",
+      "name": "DELETE /api/photos/{photo}",
+      "entry_kind": "http_route",
+      "entry_name": "DELETE /api/photos/{photo}",
+      "handler": "app/Http/Controllers/PhotoController.php::PhotoController.destroy",
+      "framework": "laravel",
+      "method": "DELETE",
+      "path": "/api/photos/{photo}",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/Http/Controllers/PhotoController.php::PhotoController.destroy",
+          "line": 46,
+          "label": "DELETE /api/photos/{photo} -> PhotoController.destroy",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/Http/Controllers/PhotoController.php::PhotoController.destroy",
+          "line": 48,
+          "label": "writes filesystem",
+          "effect_kind": "file",
+          "op": "write",
+          "resource": "file",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/Http/Controllers/PhotoController.php::PhotoController.destroy",
+          "line": 49,
+          "label": "writes Photo",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Photo",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "app/Http/Controllers/PhotoController.php::PhotoController.destroy"
+      ],
+      "resources": [
+        {
+          "resource": "db:Photo",
+          "op": "write"
+        },
+        {
+          "resource": "file",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "deletes local files",
+          "where": "app/Http/Controllers/PhotoController.php:48"
+        },
+        {
+          "level": "high_risk",
+          "text": "deletes Photo records",
+          "where": "app/Http/Controllers/PhotoController.php:49"
+        },
+        {
+          "level": "high_risk",
+          "text": "HTTP DELETE endpoint",
+          "where": "routes/api.php:26"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "auth:sanctum"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-api-photos-photo",
+      "name": "GET /api/photos/{photo}",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/photos/{photo}",
+      "handler": "app/Http/Controllers/PhotoController.php::PhotoController.show",
+      "framework": "laravel",
+      "method": "GET",
+      "path": "/api/photos/{photo}",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/Http/Controllers/PhotoController.php::PhotoController.show",
+          "line": 29,
+          "label": "GET /api/photos/{photo} -> PhotoController.show",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "app/Http/Controllers/PhotoController.php::PhotoController.show"
+      ],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "auth:sanctum"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "put-api-photos-photo",
+      "name": "PUT /api/photos/{photo}",
+      "entry_kind": "http_route",
+      "entry_name": "PUT /api/photos/{photo}",
+      "handler": "app/Http/Controllers/PhotoController.php::PhotoController.update",
+      "framework": "laravel",
+      "method": "PUT",
+      "path": "/api/photos/{photo}",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/Http/Controllers/PhotoController.php::PhotoController.update",
+          "line": 39,
+          "label": "PUT /api/photos/{photo} -> PhotoController.update",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/Http/Controllers/PhotoController.php::PhotoController.update",
+          "line": 41,
+          "label": "writes Photo",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Photo",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "app/Http/Controllers/PhotoController.php::PhotoController.update"
+      ],
+      "resources": [
+        {
+          "resource": "db:Photo",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes Photo",
+          "where": "app/Http/Controllers/PhotoController.php:41"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "auth:sanctum"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-api-photos-photo-edit",
+      "name": "GET /api/photos/{photo}/edit",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/photos/{photo}/edit",
+      "handler": "app/Http/Controllers/PhotoController.php::PhotoController.edit",
+      "framework": "laravel",
+      "method": "GET",
+      "path": "/api/photos/{photo}/edit",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/Http/Controllers/PhotoController.php::PhotoController.edit",
+          "line": 34,
+          "label": "GET /api/photos/{photo}/edit -> PhotoController.edit",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "app/Http/Controllers/PhotoController.php::PhotoController.edit"
+      ],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "auth:sanctum"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-api-reports-exchange",
+      "name": "GET /api/reports/exchange",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/reports/exchange",
+      "handler": "app/Http/Controllers/OrderController.php::OrderController.exchange",
+      "framework": "laravel",
+      "method": "GET",
+      "path": "/api/reports/exchange",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/Http/Controllers/OrderController.php::OrderController.exchange",
+          "line": 54,
+          "label": "GET /api/reports/exchange -> OrderController.exchange",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/Http/Controllers/OrderController.php::OrderController.exchange",
+          "line": 56,
+          "label": "makes unresolved calls",
+          "effect_kind": "unresolved",
+          "op": "unknown",
+          "resource": "unresolved",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "app/Http/Controllers/OrderController.php::OrderController.exchange"
+      ],
+      "resources": [
+        {
+          "resource": "unresolved",
+          "op": "unknown"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "calls $rates->today, which could not be resolved; its effects are unverified",
+          "where": "app/Http/Controllers/OrderController.php:56"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "routes/api.php:31"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-api-reports-legacy",
+      "name": "GET /api/reports/legacy",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/reports/legacy",
+      "handler": "App.Http.Controllers.ReportController.legacy",
+      "framework": "laravel",
+      "method": "GET",
+      "path": "/api/reports/legacy",
+      "description": "",
+      "steps": [],
+      "functions": [],
+      "resources": [],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "info",
+          "text": "handler could not be resolved to a function in this repo",
+          "where": "routes/api.php:30"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "handler is unresolved; effects and risk are unverified",
+          "where": "routes/api.php:30"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "job-orders-purge-dailyat-02-00",
+      "name": "job orders:purge (dailyAt 02:00)",
+      "entry_kind": "scheduled_job",
+      "entry_name": "job orders:purge (dailyAt 02:00)",
+      "handler": "app/Console/Commands/PurgeOrders.php::PurgeOrders.handle",
+      "framework": "laravel",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "app/Console/Commands/PurgeOrders.php::PurgeOrders.handle",
+          "line": 14,
+          "label": "job orders:purge (dailyAt 02:00) -> PurgeOrders.handle",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "app/Console/Commands/PurgeOrders.php::PurgeOrders.handle",
+          "line": 16,
+          "label": "writes orders",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:orders",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "app/Console/Commands/PurgeOrders.php::PurgeOrders.handle"
+      ],
+      "resources": [
+        {
+          "resource": "db:orders",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes orders records",
+          "where": "app/Console/Commands/PurgeOrders.php:16"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "get_admin_orders_pending_count",
+      "flow_id": "get-api-admin-orders-pending-count",
+      "description": "GET /api/admin/orders/pending/count. Reads Order.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/admin/orders/pending/count",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "delete_admin_orders_by_order",
+      "flow_id": "delete-api-admin-orders-order",
+      "description": "DELETE /api/admin/orders/{order}. Changes Order.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "DELETE",
+      "path": "/api/admin/orders/{order}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "order"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "refund_admin_orders_by_order",
+      "flow_id": "post-api-admin-orders-order-refund",
+      "description": "Refund an order. Changes Order, email, stripe.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/api/admin/orders/{order}/refund",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "order"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "list_orders",
+      "flow_id": "get-api-orders",
+      "description": "List orders, newest first. Reads Order.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/orders",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "query-string parameter"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "create_orders",
+      "flow_id": "post-api-orders",
+      "description": "Place an order. Changes Order, SyncInventory, inventory.example.com.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/api/orders",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "request body field"
+          },
+          "quantity": {
+            "type": "string",
+            "description": "request body field"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "get_orders_by_order",
+      "flow_id": "get-api-orders-order",
+      "description": "GET /api/orders/{order}. Reads Order.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/orders/{order}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "order"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "list_photos",
+      "flow_id": "get-api-photos",
+      "description": "GET /api/photos. Reads Photo.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/photos",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "create_photos",
+      "flow_id": "post-api-photos",
+      "description": "POST /api/photos. Changes Photo, upload.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/api/photos",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "request body field"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_photos_create",
+      "flow_id": "get-api-photos-create",
+      "description": "GET /api/photos/create.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/photos/create",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "delete_photos_by_photo",
+      "flow_id": "delete-api-photos-photo",
+      "description": "DELETE /api/photos/{photo}. Changes Photo, filesystem.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "DELETE",
+      "path": "/api/photos/{photo}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "photo": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "photo"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_photos_by_photo",
+      "flow_id": "get-api-photos-photo",
+      "description": "GET /api/photos/{photo}.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/photos/{photo}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "photo": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "photo"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "replace_photos_by_photo",
+      "flow_id": "put-api-photos-photo",
+      "description": "PUT /api/photos/{photo}. Changes Photo.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "PUT",
+      "path": "/api/photos/{photo}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "photo": {
+            "type": "string",
+            "description": "URL path parameter"
+          },
+          "title": {
+            "type": "string",
+            "description": "request body field"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "photo"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_photos_by_photo_edit",
+      "flow_id": "get-api-photos-photo-edit",
+      "description": "GET /api/photos/{photo}/edit.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/photos/{photo}/edit",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "photo": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "photo"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_reports_exchange",
+      "flow_id": "get-api-reports-exchange",
+      "description": "GET /api/reports/exchange. Makes calls that could not be resolved.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/reports/exchange",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "get_reports_legacy",
+      "flow_id": "get-api-reports-legacy",
+      "description": "GET /api/reports/legacy.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/reports/legacy",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [
+        "no authentication detected on this write",
+        "handler not resolved; inputs may be incomplete"
+      ],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "orders-agent",
+        "name": "Orders agent",
+        "role": "specialist",
+        "description": "Handles orders requests with 6 tools; 3 change data and need approval.",
+        "domain": "orders",
+        "flows": [
+          "delete-api-admin-orders-order",
+          "get-api-admin-orders-pending-count",
+          "get-api-orders",
+          "get-api-orders-order",
+          "post-api-admin-orders-order-refund",
+          "post-api-orders"
+        ],
+        "tool_flows": [
+          "delete-api-admin-orders-order",
+          "get-api-admin-orders-pending-count",
+          "get-api-orders",
+          "get-api-orders-order",
+          "post-api-admin-orders-order-refund",
+          "post-api-orders"
+        ],
+        "risk": "high_risk"
+      },
+      {
+        "id": "photos-agent",
+        "name": "Photos agent",
+        "role": "specialist",
+        "description": "Handles photos requests with 7 tools; 4 change data and need approval.",
+        "domain": "photos",
+        "flows": [
+          "delete-api-photos-photo",
+          "get-api-photos",
+          "get-api-photos-create",
+          "get-api-photos-photo",
+          "get-api-photos-photo-edit",
+          "post-api-photos",
+          "put-api-photos-photo"
+        ],
+        "tool_flows": [
+          "delete-api-photos-photo",
+          "get-api-photos",
+          "get-api-photos-create",
+          "get-api-photos-photo",
+          "get-api-photos-photo-edit",
+          "post-api-photos",
+          "put-api-photos-photo"
+        ],
+        "risk": "high_risk"
+      },
+      {
+        "id": "reports-agent",
+        "name": "Reports agent",
+        "role": "specialist",
+        "description": "Handles reports requests with 2 tools; 2 change data and need approval.",
+        "domain": "reports",
+        "flows": [
+          "get-api-reports-exchange",
+          "get-api-reports-legacy"
+        ],
+        "tool_flows": [
+          "get-api-reports-exchange",
+          "get-api-reports-legacy"
+        ],
+        "risk": "low_risk_write"
+      },
+      {
+        "id": "operations-agent",
+        "name": "Operations agent",
+        "role": "operations",
+        "description": "Knows the 2 background flow(s) (scheduled jobs, queue consumers, CLI commands) so other agents can explain delayed effects. It has no tools; these flows aren't exposed directly.",
+        "domain": "operations",
+        "flows": [
+          "artisan-orders-purge",
+          "job-orders-purge-dailyat-02-00"
+        ],
+        "tool_flows": [],
+        "risk": "high_risk"
+      }
+    ],
+    "approvals": [
+      {
+        "flow_id": "delete-api-admin-orders-order",
+        "agent": "orders-agent",
+        "level": "human",
+        "reason": "deletes Order records"
+      },
+      {
+        "flow_id": "post-api-admin-orders-order-refund",
+        "agent": "orders-agent",
+        "level": "human",
+        "reason": "moves money through stripe (Refund::create)"
+      },
+      {
+        "flow_id": "post-api-orders",
+        "agent": "orders-agent",
+        "level": "human",
+        "reason": "sends data to an external service (inventory.example.com)"
+      },
+      {
+        "flow_id": "delete-api-photos-photo",
+        "agent": "photos-agent",
+        "level": "human",
+        "reason": "deletes Photo records"
+      },
+      {
+        "flow_id": "get-api-photos-create",
+        "agent": "photos-agent",
+        "level": "policy",
+        "reason": "handler name suggests a write (PhotoController.create)"
+      },
+      {
+        "flow_id": "post-api-photos",
+        "agent": "photos-agent",
+        "level": "policy",
+        "reason": "writes files (upload)"
+      },
+      {
+        "flow_id": "put-api-photos-photo",
+        "agent": "photos-agent",
+        "level": "policy",
+        "reason": "writes Photo"
+      },
+      {
+        "flow_id": "get-api-reports-exchange",
+        "agent": "reports-agent",
+        "level": "policy",
+        "reason": "calls $rates->today, which could not be resolved; its effects are unverified"
+      },
+      {
+        "flow_id": "get-api-reports-legacy",
+        "agent": "reports-agent",
+        "level": "policy",
+        "reason": "handler is unresolved; effects and risk are unverified"
+      }
+    ],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "document",
+      "title": "Document intake",
+      "description": "Let an agent read uploaded or emailed documents (PDFs, receipts, spreadsheets) and fill these flows' inputs, with the extracted fields shown to a person before any write.",
+      "flows": [
+        "post-api-photos",
+        "delete-api-photos-photo",
+        "get-api-reports-exchange",
+        "get-api-reports-legacy"
+      ],
+      "evidence": [
+        "POST /api/photos: file",
+        "DELETE /api/photos/{photo}: file",
+        "GET /api/reports/exchange: report",
+        "GET /api/reports/legacy: report"
+      ],
+      "source": "rules"
+    },
+    {
+      "kind": "image",
+      "title": "Image understanding",
+      "description": "Let an agent inspect images (photos, scans, ID documents) to classify or extract details before these flows run.",
+      "flows": [
+        "get-api-photos",
+        "post-api-photos",
+        "get-api-photos-create",
+        "delete-api-photos-photo",
+        "get-api-photos-photo",
+        "put-api-photos-photo",
+        "get-api-photos-photo-edit"
+      ],
+      "evidence": [
+        "GET /api/photos: photo",
+        "POST /api/photos: photo",
+        "GET /api/photos/create: photo",
+        "DELETE /api/photos/{photo}: photo",
+        "GET /api/photos/{photo}: photo",
+        "PUT /api/photos/{photo}: photo",
+        "GET /api/photos/{photo}/edit: photo"
+      ],
+      "source": "rules"
+    },
+    {
+      "kind": "voice",
+      "title": "Voice self-service",
+      "description": "Expose the read-only lookups in these flows to a voice agent (phone or assistant), so callers can check status without waiting for staff. Keep writes behind confirmation.",
+      "flows": [
+        "get-api-admin-orders-pending-count",
+        "get-api-orders",
+        "get-api-orders-order"
+      ],
+      "evidence": [
+        "GET /api/admin/orders/pending/count: order",
+        "GET /api/orders: order, status",
+        "GET /api/orders/{order}: order"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "Expose 6 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
+        "effort": "S",
+        "effort_days": 5,
+        "risk": "read_only",
+        "tool_flows": [
+          "get-api-admin-orders-pending-count",
+          "get-api-orders",
+          "get-api-orders-order",
+          "get-api-photos",
+          "get-api-photos-photo",
+          "get-api-photos-photo-edit"
+        ],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "Add 5 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "effort": "M",
+        "effort_days": 7,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "post-api-photos",
+          "get-api-photos-create",
+          "put-api-photos-photo",
+          "get-api-reports-exchange",
+          "get-api-reports-legacy"
+        ],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)",
+          "Add authentication to 3 write flow(s) that showed none"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 3 specialist agent(s); add 4 high-risk tool(s) (HTTP DELETE endpoint; deletes Order records; deletes Photo records) behind human approval on every call, and 3 multimodal intake path(s).",
+        "effort": "L",
+        "effort_days": 24,
+        "risk": "high_risk",
+        "tool_flows": [
+          "delete-api-admin-orders-order",
+          "post-api-admin-orders-order-refund",
+          "post-api-orders",
+          "delete-api-photos-photo"
+        ],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

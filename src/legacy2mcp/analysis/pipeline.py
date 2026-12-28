@@ -18,6 +18,7 @@ from legacy2mcp._url_userinfo import strip_url_userinfo
 from legacy2mcp.analysis import frameworks as fw_detect
 from legacy2mcp.analysis.analyzers import Analyzer, FileResult, Mount, default_analyzers
 from legacy2mcp.analysis.analyzers.base import NestJSGlobalPrefix
+from legacy2mcp.analysis.analyzers.php import link_php
 from legacy2mcp.analysis.analyzers.python import join_route, normalize_path
 from legacy2mcp.analysis.flows import trace_flows
 from legacy2mcp.analysis.graph import Resolver, build_graph
@@ -67,6 +68,7 @@ def run_analysis(
         f"(pip install \"legacy2mcp[analyze]\") for tree-sitter support."
         for lang, count in sorted(unparsed.items())
     ]
+    link_php(results)
     modules = [r.module for r in results]
     # Analyzers record each outbound URL with whatever userinfo the source
     # literal carries. Strip that userinfo here, once, before any graph,
@@ -96,6 +98,7 @@ def run_analysis(
         [guard for result in results for guard in result.cfml_application_guard],
     )
     resolver = Resolver(modules)
+    _drop_visible_procedure_calls(modules, resolver)
     entry_points = _resolve_handlers(entry_points, resolver)
     entry_points = [_locate_params(e) for e in entry_points]
     entry_points.sort(key=lambda e: (e.kind, e.path or "", e.method or "", e.name, e.file, e.line))
@@ -611,11 +614,26 @@ def _apply_nestjs_global_prefixes(
     return result
 
 
+def _drop_visible_procedure_calls(modules: list[Module], resolver: Resolver) -> None:
+    """The T-SQL analyzer reports every EXEC as an effect that can't be seen. Where the
+    procedure is in the repo, its own effects are traced instead."""
+    for module in modules:
+        if module.language != "tsql":
+            continue
+        for function in module.functions:
+            function.side_effects = [
+                effect for effect in function.side_effects
+                if effect.verb != "stored procedure"
+                or resolver.function(effect.detail, module, function.qualname) is None
+            ]
+
+
 def _resolve_handlers(entry_points: list[EntryPoint], resolver: Resolver) -> list[EntryPoint]:
     """Turn handler names into `<file>::<qualname>`, expand class-based views
     into one entry point per HTTP method, and narrow method "ANY" using what
     the view function visibly handles."""
     out: list[EntryPoint] = []
+    modules_by_path = {module.path: module for module in resolver.modules}
     for ep in entry_points:
         found_cls = resolver.cls(ep.handler) if ep.kind == "http_route" else None
         if found_cls is not None:
@@ -628,13 +646,20 @@ def _resolve_handlers(entry_points: list[EntryPoint], resolver: Resolver) -> lis
                 out.append(replace(ep, handler=key if func else f"{mod.path}::{cls.name}", method=method,
                                    name=f"{method} {ep.path}", params=list(func[1].params) if func else ep.params))
             continue
-        key = resolver.function(ep.handler)
+        caller_module = modules_by_path.get(ep.file) if ep.framework == "cobra" else None
+        key = resolver.function(ep.handler, caller_module) if caller_module is not None else resolver.function(ep.handler)
         if key is not None:
             _, func = resolver.functions[key]
             # The function's params include request-derived inputs
             # (request.args.get(...)) that a decorator alone can't see. An argparse
             # handler only takes `args`; its inputs are the add_argument() calls.
-            ep = replace(ep, handler=key, params=ep.params if ep.framework == "argparse" else list(func.params))
+            if ep.framework == "argparse":
+                params = ep.params
+            elif ep.framework == "gin":
+                params = _merge_params(ep.params, list(func.params))
+            else:
+                params = list(func.params)
+            ep = replace(ep, handler=key, params=params)
             if ep.kind == "http_route" and not ep.middleware:
                 ep = replace(ep, middleware=[d for d in func.decorators if d.split(".")[-1] not in _ROUTE_DECORATORS])
             if ep.method == "ANY" and func.http_methods:
@@ -647,10 +672,15 @@ def _resolve_handlers(entry_points: list[EntryPoint], resolver: Resolver) -> lis
 
 _ROUTE_DECORATORS = {"route", "get", "post", "put", "patch", "delete", "head", "options", "api_view"}
 _JS_FRAMEWORKS = {"express", "nextjs", "fastify"}
+# C++ HTTP frameworks: the handler signature is request/response plumbing,
+# not caller inputs.
+_CPP_FRAMEWORKS = {"crow", "drogon", "pistache", "cpprestsdk", "boost-beast"}
 _RUBY_FRAMEWORKS = {"rails", "sinatra"}
 # Perl's `param` merges query and body values the same way, so its frameworks
 # take the same rule.
 _PERL_FRAMEWORKS = {"cgi", "mojolicious", "dancer", "catalyst"}
+# So does `$request->input()`, and `$_REQUEST` itself.
+_PHP_FRAMEWORKS = {"laravel", "symfony", "php"}
 _JS_PLUMBING = {"req", "res", "request", "response", "next", "ctx", "context"}
 
 _PRIMITIVES = {None, "str", "int", "float", "bool", "Optional[str]", "Optional[int]", "int | None", "str | None",
@@ -683,7 +713,13 @@ def _locate_params(ep: EntryPoint) -> EntryPoint:
             continue  # Elixir underscore-prefixed parameters are intentionally unused.
         if ep.framework in _JS_FRAMEWORKS and p.location is None:
             continue  # handler signature (req, res, { params }) is plumbing; inputs come from req.*
-        if ep.method in {"GET", "HEAD", "DELETE"} and p.location in {"form", "body"}:
+        if ep.framework in _CPP_FRAMEWORKS and p.location is None:
+            continue  # request/response/callback parameters are plumbing
+        if (
+            ep.framework != "gin"
+            and ep.method in {"GET", "HEAD", "DELETE"}
+            and p.location in {"form", "body"}
+        ):
             continue  # read by another method's branch of the same view
         if p.name in path_names:
             p = replace(p, location="path", required=True)
@@ -693,7 +729,7 @@ def _locate_params(ep: EntryPoint) -> EntryPoint:
             params.append(p)
             continue
         elif p.location is None:
-            if ep.framework in _RUBY_FRAMEWORKS or ep.framework in _PERL_FRAMEWORKS:
+            if ep.framework in _RUBY_FRAMEWORKS | _PERL_FRAMEWORKS | _PHP_FRAMEWORKS:
                 # Ruby's `params` merges path, query and body values, so a bare
                 # `params[:x]` has no location of its own: the verb decides.
                 p = replace(p, location="query" if ep.method in {"GET", "HEAD", "DELETE", "OPTIONS"} else "body")
@@ -703,4 +739,24 @@ def _locate_params(ep: EntryPoint) -> EntryPoint:
         params.append(p)
     known = {p.name for p in params}
     params = [Param(name=n, required=True, location="path") for n in path_names if n not in known] + params
+    if ep.framework == "gin":
+        params = _merge_params([], params)
     return replace(ep, params=params)
+
+
+def _merge_params(*groups: list[Param]) -> list[Param]:
+    """Merge inputs while keeping a proven path parameter required."""
+    merged: dict[tuple[str, str | None], Param] = {}
+    order: list[tuple[str, str | None]] = []
+    for group in groups:
+        for param in group:
+            key = (param.name, param.location)
+            old = merged.get(key)
+            if old is None:
+                merged[key] = param
+                order.append(key)
+            else:
+                merged[key] = replace(
+                    old, required=old.required or param.required, type=old.type or param.type
+                )
+    return [merged[key] for key in order]

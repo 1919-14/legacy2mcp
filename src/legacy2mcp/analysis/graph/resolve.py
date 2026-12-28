@@ -18,13 +18,22 @@ _ASYNC_SUFFIXES = (".delay", ".apply_async", ".send_task")
 class Resolver:
     def __init__(self, modules: list[Module]):
         self.modules = modules
+        self.modules_by_path = {m.path: m for m in modules}
         self.plsql_functions: dict[str, list[str]] = {}
+        self.fortran_modules: dict[str, str] = {}
+        self.fortran_functions: dict[str, str] = {}
+        self.tsql_functions: dict[str, list[str]] = {}
         self.elixir_by_base: dict[str, list[tuple[str, str, int]]] = {}
         # Scala: `OrderRepository.insert` -> every file::qualname that declares
         # it. Scala names no file in a wildcard import (`import models._`), so
         # a call is qualified by the type the receiver was declared with and
         # resolved here instead.
         self.scala_by_type: dict[str, list[str]] = {}
+        # VB.NET: `PaymentGateway.Refund` -> every file::qualname declaring it.
+        # VB projects have no imports in the file header, so calls are resolved
+        # through the type read off the receiver (field/parameter) instead.
+        self.vbnet_by_type: dict[str, list[str]] = {}
+        self.go_by_type: dict[str, list[str]] = {}
         self.by_name: dict[str, Module] = {}
         self.functions: dict[str, tuple[Module, Function]] = {}
         self.classes: dict[str, tuple[Module, Class]] = {}
@@ -33,9 +42,27 @@ class Resolver:
                 self.by_name.setdefault(alias, m)
             for f in m.functions:
                 self.functions[f"{m.path}::{f.qualname}"] = (m, f)
+                if m.language == "go" and "." in f.qualname:
+                    self.go_by_type.setdefault(f.qualname, []).append(f"{m.path}::{f.qualname}")
                 if m.language == "plsql":
                     self.plsql_functions.setdefault(
                         f.qualname, []
+                    ).append(f"{m.path}::{f.qualname}")
+                if m.language == "fortran":
+                    # Fortran names are case-insensitive; keep the source
+                    # spelling for display and index lowercase keys for lookup.
+                    key = f"{m.path}::{f.qualname}"
+                    self.fortran_functions[key.lower()] = key
+                    # Module procedures are qualified by their module unit
+                    # name, which can differ from the file stem.
+                    if "." in f.qualname:
+                        unit = f.qualname.split(".", 1)[0]
+                        self.fortran_modules.setdefault(unit.lower(), m.path)
+                    if m.name:
+                        self.fortran_modules.setdefault(m.name.lower(), m.path)
+                if m.language == "tsql":
+                    self.tsql_functions.setdefault(
+                        self._tsql_key(f.qualname), []
                     ).append(f"{m.path}::{f.qualname}")
                 if m.language == "elixir":
                     # `Mod.fun/2` is filed under `Mod.fun`, so a call resolves
@@ -52,6 +79,17 @@ class Resolver:
                         self.scala_by_type.setdefault(f"{c.name}.{method}", []).append(
                             f"{m.path}::{c.name}.{method}"
                         )
+            if m.language == "vbnet":
+                for f in m.functions:
+                    key = f"{m.path}::{f.qualname}"
+                    full = f.qualname.lower()
+                    self.vbnet_by_type.setdefault(full, []).append(key)
+                    if "." in f.qualname:
+                        cls, _, method = f.qualname.rpartition(".")
+                        short_cls = cls.rsplit(".", 1)[-1]
+                        short = f"{short_cls}.{method}".lower()
+                        if short != full:
+                            self.vbnet_by_type.setdefault(short, []).append(key)
 
     @staticmethod
     def _aliases(m: Module) -> list[str]:
@@ -66,6 +104,10 @@ class Resolver:
         found = self.by_name.get(spec)
         if found is not None:
             return found
+        if self.fortran_modules:
+            path = self.fortran_modules.get(spec.lower())
+            if path is not None:
+                return self.modules_by_path.get(path)
         for prefix in ("@/", "~/"):
             if spec.startswith(prefix):
                 rest = spec[len(prefix) :]
@@ -103,6 +145,27 @@ class Resolver:
                 return key
         return None
 
+    @staticmethod
+    def _tsql_key(name: str, schema: str = "dbo") -> str:
+        """T-SQL names ignore case, and one without a schema is in `dbo`."""
+        return (name if "." in name else f"{schema}.{name}").lower()
+
+    def _tsql_function(self, name: str, caller_module: Module, caller_qualname: str) -> str | None:
+        """An unqualified name is looked up in the caller's schema, then in `dbo`."""
+        names = [self._tsql_key(name)]
+        if "." not in name and "." in caller_qualname:
+            names.insert(0, self._tsql_key(name, caller_qualname.partition(".")[0]))
+        elif name.count(".") == 2:  # `Payroll..usp_Run`: files don't say which database they are for
+            _, schema, procedure = name.split(".")
+            names.append(self._tsql_key(procedure, schema or "dbo"))
+        for key in names:
+            matches = self.tsql_functions.get(key, [])
+            local = [m for m in matches if m.startswith(f"{caller_module.path}::")]
+            if matches:
+                matches = local or matches
+                return matches[0] if len(matches) == 1 else None
+        return None
+
     def function(
         self, name: str, caller_module: Module | None = None, caller_qualname: str = ""
     ) -> str | None:
@@ -117,6 +180,8 @@ class Resolver:
             # file part, so it falls through to the normal resolution below.
         if "()" in name or "[]" in name:
             return None
+        if caller_module is not None and caller_module.language == "fortran":
+            return self._fortran_function(name, caller_module, caller_qualname)
         if name.startswith("plsql:"):
             matches = self.plsql_functions.get(name[6:], [])
             return matches[0] if len(matches) == 1 else None
@@ -131,6 +196,9 @@ class Resolver:
 
             matches = self.plsql_functions.get(name, [])
             return matches[0] if len(matches) == 1 else None
+
+        if caller_module is not None and caller_module.language == "tsql":
+            return self._tsql_function(name, caller_module, caller_qualname)
 
         call_arity = None
         if caller_module is not None and caller_module.language == "elixir":
@@ -208,10 +276,102 @@ class Resolver:
                 # read off the receiver, when exactly one Scala type declares it.
                 matches = self.scala_by_type.get(name, [])
                 return matches[0] if len(matches) == 1 else None
+            if caller_module is not None and caller_module.language == "vbnet":
+                if name.startswith("this.") and "." in caller_qualname:
+                    cls = caller_qualname.rpartition(".")[0]
+                    method_name = name[5:]
+                    local_key = f"{caller_module.path}::{cls}.{method_name}"
+                    if local_key in self.functions:
+                        return local_key
+                    short_cls = cls.rsplit(".", 1)[-1]
+                    matches = [
+                        key
+                        for key in self.vbnet_by_type.get(f"{short_cls}.{method_name}".lower(), [])
+                        if key.startswith(f"{caller_module.path}::")
+                    ]
+                    if len(matches) == 1:
+                        return matches[0]
+                matches = self.vbnet_by_type.get(name.lower(), [])
+                return matches[0] if len(matches) == 1 else None
+            if caller_module is not None and caller_module.language == "go":
+                caller_directory = caller_module.path.rpartition("/")[0]
+                matches = [
+                    key
+                    for key in self.go_by_type.get(name, [])
+                    if key.partition("::")[0].rpartition("/")[0] == caller_directory
+                ]
+                return matches[0] if len(matches) == 1 else None
             # A local class used qualified by its own module path is the only other case.
             return None
         mod, attr = found
         return self._in_module(mod, attr)
+
+    def _fortran_module_function(self, module_name: str, procedure: str) -> str | None:
+        path = self.fortran_modules.get(module_name.lower())
+        if path is None:
+            return None
+        target_module = self.modules_by_path.get(path)
+        if target_module is None or not target_module.exports:
+            return None
+        local = next(
+            (
+                qualname
+                for name, qualname in target_module.exports.items()
+                if name.lower() == procedure.lower()
+            ),
+            None,
+        )
+        if local is None:
+            return None
+        key = f"{path}::{local}".lower()
+        return self.fortran_functions.get(key)
+
+    def _fortran_function(
+        self, name: str, caller_module: Module, caller_qualname: str
+    ) -> str | None:
+        """Resolve a Fortran call through local procedures and `use` imports."""
+        if "%" in name or "(" in name:
+            return None
+        local_prefix = f"{caller_module.path}::"
+
+        def lookup(candidate: str) -> str | None:
+            return self.fortran_functions.get(candidate.lower())
+
+        for candidate in (
+            f"{local_prefix}{caller_qualname}.{name}",
+            f"{local_prefix}{name}",
+        ):
+            found = lookup(candidate)
+            if found is not None:
+                return found
+        owner, separator, _rest = caller_qualname.rpartition(".")
+        if separator:
+            found = lookup(f"{local_prefix}{owner}.{name}")
+            if found is not None:
+                return found
+
+        imported = next(
+            (
+                target
+                for local, target in caller_module.imports.items()
+                if local.lower() == name.lower()
+            ),
+            None,
+        )
+        if imported is not None:
+            if "." in imported:
+                module_name, _, procedure = imported.partition(".")
+                return self._fortran_module_function(module_name, procedure)
+            return self._fortran_module_function(imported, name)
+
+        matches: list[str] = []
+        for target in set(caller_module.imports.values()):
+            if "." in target:
+                continue
+            found = self._fortran_module_function(target, name)
+            if found is not None and found not in matches:
+                matches.append(found)
+        return matches[0] if len(matches) == 1 else None
 
     def async_target(self, name: str, caller_module: Module | None = None) -> str | None:
         """`sync_inventory.delay` -> the `sync_inventory` function (enqueued, not called)."""
