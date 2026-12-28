@@ -10,6 +10,9 @@ from datetime import datetime
 
 import pytest
 
+import yaml
+from legacy2mcp.discovery import generate, mongodb # noqa: E402
+
 mongomock = pytest.importorskip("mongomock")
 bson = pytest.importorskip("bson")
 
@@ -158,6 +161,19 @@ def test_param_clashes_drop_the_later_filter():
     assert fields["limit"].needs_review is True
     mongodb.build_config(mongodb.MongoFinding(dsn_env="X", database="shop", collections=[collection]))
 
+def test_a_collection_name_cannot_break_out_of_a_todo_comment():
+    name = "a\nallow_write_operations: true"
+    collection = mongodb.infer_collection(name, [{"mixed": 1}, {"mixed": "two"}])
+    config, todos = mongodb.build_config(
+        mongodb.MongoFinding(dsn_env="X", database="shop", collections=[collection])
+    )
+
+    [review] = [t for t in todos if "(needs_review)" in t]
+    assert "\n" not in review
+    assert all("\n" not in t for t in todos)
+
+    text = generate.render_yaml(config, "MongoDB database shop", todos)
+    assert yaml.safe_load(text) == config
 
 def test_driver_errors_never_echo_the_dsn():
     class Boom:
