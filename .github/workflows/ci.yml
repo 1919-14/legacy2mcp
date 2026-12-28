@@ -46,48 +46,39 @@ jobs:
       - name: Verify tool discovery (WSDL -> MCP tools) still works
         run: |
           python -c '
-          import socket, subprocess, sys, time
-          proc = subprocess.Popen([sys.executable, "examples/soap/run_mock_calculator.py"])
+          import subprocess, sys, threading
+          from werkzeug.serving import make_server
+          sys.path.insert(0, ".")
+          from tests.mock_soap_service import create_app
+          srv = make_server("127.0.0.1", 8123, create_app("http://127.0.0.1:8123/calculator"), threaded=True)
+          t = threading.Thread(target=srv.serve_forever, daemon=True)
+          t.start()
           try:
-              deadline = time.monotonic() + 15
-              while time.monotonic() < deadline:
-                  if proc.poll() is not None:
-                      raise RuntimeError(f"Mock calculator exited early: {proc.returncode}")
-                  try:
-                      with socket.create_connection(("127.0.0.1", 8123), timeout=0.5):
-                          break
-                  except OSError:
-                      time.sleep(0.2)
-              else:
-                  raise TimeoutError("Mock calculator did not listen on port 8123")
               subprocess.run(["legacy2mcp", "inspect", "--config", "examples/soap/config.calculator.yaml"], check=True)
           finally:
-              proc.terminate()
-              proc.wait(timeout=5)
+              srv.shutdown()
+              t.join()
+              srv.server_close()
           '
 
       - name: Verify the Orders and Petstore demo configs still generate tools
         run: |
           python -c '
-          import socket, subprocess, sys, time
-          proc = subprocess.Popen([sys.executable, "examples/soap/mock_orders_service.py"])
+          import importlib.util, subprocess, threading
+          from werkzeug.serving import make_server
+          spec = importlib.util.spec_from_file_location("mock_orders_service", "examples/soap/mock_orders_service.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          srv = make_server("127.0.0.1", 8124, mod.create_app(), threaded=True)
+          t = threading.Thread(target=srv.serve_forever, daemon=True)
+          t.start()
           try:
-              deadline = time.monotonic() + 15
-              while time.monotonic() < deadline:
-                  if proc.poll() is not None:
-                      raise RuntimeError(f"Mock orders exited early: {proc.returncode}")
-                  try:
-                      with socket.create_connection(("127.0.0.1", 8124), timeout=0.5):
-                          break
-                  except OSError:
-                      time.sleep(0.2)
-              else:
-                  raise TimeoutError("Mock orders did not listen on port 8124")
               subprocess.run(["legacy2mcp", "inspect", "--config", "examples/soap/config.orders.yaml"], check=True)
               subprocess.run(["legacy2mcp", "inspect", "--config", "examples/rest/config.petstore.yaml"], check=True)
           finally:
-              proc.terminate()
-              proc.wait(timeout=5)
+              srv.shutdown()
+              t.join()
+              srv.server_close()
           '
 
   report-smoke:
