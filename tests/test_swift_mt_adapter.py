@@ -5,14 +5,20 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import queue
 import re
 import shutil
+import subprocess
+import sys
+import threading
 import time
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from pydantic import ValidationError
 
 from legacy2mcp.adapters.base import AdapterError
@@ -688,3 +694,206 @@ def test_calls_are_audited_without_message_content(tmp_path):
     assert '"a.sta"' in logged and "tool_call_success" in logged and "tool_call_error" in logged
     for secret in ("0532013000", "1234567890", "DE8937", "STMT1", "PURPOSE"):
         assert secret not in logged
+
+
+# ------------------------------------------------------------------ properties
+
+# Each generated message is checked in a child process, so a parser that hangs is
+# stopped by a hard wall-clock timeout, which Hypothesis's own deadline cannot do.
+_GUARD_SCRIPT = """\
+import json, sys, traceback
+sys.path.insert(0, sys.argv[1])
+from legacy2mcp.adapters.swift_mt_parser import (
+    PARSERS, SwiftMtError, parse_mt103, parse_mt940, read_fields, read_message, split_messages,
+)
+
+def check(raw):
+    try:
+        messages = split_messages(raw)
+    except SwiftMtError:
+        messages = []
+    for item in messages:
+        try:
+            message = read_message(item)
+        except SwiftMtError:
+            continue
+        try:
+            parse = PARSERS.get(message.type or "")
+            if parse is None:
+                read_fields(message.text)
+            else:
+                parse(message.text)
+        except SwiftMtError:
+            pass
+    for parse in (parse_mt940, parse_mt103):
+        try:
+            parse(raw)
+        except SwiftMtError:
+            pass
+    try:
+        read_message(raw)
+    except SwiftMtError:
+        pass
+
+for line in sys.stdin.buffer:
+    raw = json.loads(line.decode("utf-8"))
+    try:
+        check(raw)
+        reply = {}
+    except Exception:
+        reply = {"error": traceback.format_exc()}
+    sys.stdout.buffer.write(json.dumps(reply).encode("ascii") + b"\\n")
+    sys.stdout.buffer.flush()
+"""
+
+
+class _SwiftParserGuard:
+    """Sends messages to a persistent child process and enforces a hard timeout."""
+
+    def __init__(self, timeout: float):
+        self._timeout = timeout
+        self._proc: subprocess.Popen[bytes] | None = None
+        self._lines: queue.Queue[bytes | None] = queue.Queue()
+
+    def __enter__(self) -> _SwiftParserGuard:
+        self._start()
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    def _start(self) -> None:
+        src_root = str(Path(__file__).resolve().parents[1] / "src")
+        self._proc = subprocess.Popen(
+            [sys.executable, "-c", _GUARD_SCRIPT, src_root],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+        proc, lines = self._proc, queue.Queue[bytes | None]()
+        self._lines = lines
+
+        def read() -> None:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                lines.put(line)
+            lines.put(None)
+
+        threading.Thread(target=read, daemon=True).start()
+
+    def _stop(self) -> None:
+        proc, self._proc = self._proc, None
+        if proc is None:
+            return
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=5)
+        for stream in (proc.stdin, proc.stdout):
+            if stream is not None:
+                stream.close()
+
+    def close(self) -> None:
+        proc, self._proc = self._proc, None
+        if proc is None:
+            return
+        if proc.stdin is not None:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+        if proc.stdout is not None:
+            proc.stdout.close()
+
+    def check(self, raw: str) -> None:
+        if self._proc is None or self._proc.poll() is not None:
+            self._start()
+        assert self._proc is not None and self._proc.stdin is not None
+        excerpt = raw[:200]
+        try:
+            self._proc.stdin.write((json.dumps(raw) + "\n").encode("utf-8"))
+            self._proc.stdin.flush()
+            line = self._lines.get(timeout=self._timeout)
+        except queue.Empty:
+            self._stop()
+            raise AssertionError(f"SWIFT MT parser did not finish within {self._timeout:g}s: {excerpt!r}") from None
+        except OSError:
+            self._stop()
+            raise AssertionError(f"SWIFT MT parser process exited while checking: {excerpt!r}") from None
+        if line is None:
+            self._stop()
+            raise AssertionError(f"SWIFT MT parser process exited without a result: {excerpt!r}")
+        reply = json.loads(line)
+        if "error" in reply:
+            raise AssertionError(f"Unexpected exception for {excerpt!r}:\n{reply['error']}")
+
+
+@pytest.fixture(scope="module")
+def swift_parser_guard():
+    with _SwiftParserGuard(timeout=2.0) as guard:
+        yield guard
+
+
+_FIXTURE_MESSAGES = [
+    (FIXTURES / "mt103.fin").read_text(encoding="utf-8"),
+    (FIXTURES / SEPA).read_text(encoding="utf-8"),
+    _fin((FIXTURES / SEPA).read_text(encoding="utf-8")),
+]
+
+_MESSAGE_TEXT = st.one_of(
+    st.text(max_size=300),
+    st.text(alphabet="{}:-\n\r 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", max_size=1500),
+    st.text(alphabet=st.characters(min_codepoint=128), min_size=1, max_size=200),
+)
+
+
+@st.composite
+def _mutated_swift_message(draw) -> str:
+    text = draw(st.sampled_from(_FIXTURE_MESSAGES))
+    for _ in range(draw(st.integers(min_value=0, max_value=4))):
+        at = draw(st.integers(min_value=0, max_value=len(text)))
+        operation = draw(st.sampled_from((
+            "cut", "delete", "duplicate", "insert", "brace", "non_ascii", "huge_field", "line",
+        )))
+        if operation == "cut":
+            text = text[:at]
+        elif operation == "delete":
+            end = draw(st.integers(min_value=at, max_value=len(text)))
+            text = text[:at] + text[end:]
+        elif operation == "duplicate":
+            end = draw(st.integers(min_value=at, max_value=len(text)))
+            text = text[:at] + text[at:end] + text[at:]
+        elif operation == "insert":
+            text = text[:at] + draw(st.text(max_size=30)) + text[at:]
+        elif operation == "brace":
+            text = text[:at] + draw(st.sampled_from(("{", "}", "{{", "}}", "{4:", "{1:", "\n-}"))) + text[at:]
+        elif operation == "non_ascii":
+            text = text[:at] + draw(st.text(alphabet=st.characters(min_codepoint=128), min_size=1, max_size=20)) + text[at:]
+        elif operation == "huge_field":
+            filler = draw(st.sampled_from(("x", "1", "X", " ", ":"))) * draw(st.integers(min_value=10_001, max_value=10_050))
+            text = text[:at] + "\n:86:" + filler + text[at:]
+        else:
+            lines = text.split("\n")
+            index = draw(st.integers(min_value=0, max_value=len(lines) - 1))
+            if draw(st.booleans()):
+                lines.pop(index)
+            else:
+                lines[index] = draw(st.text(max_size=30))
+            text = "\n".join(lines)
+    return text
+
+
+# Bounded examples and a per-example deadline keep CI fast; the guard's child-process
+# timeout is the hard limit for hangs that Hypothesis's deadline cannot interrupt.
+@settings(max_examples=100, deadline=1_000)
+@given(raw=_MESSAGE_TEXT)
+def test_random_message_never_crashes_or_hangs(swift_parser_guard, raw):
+    swift_parser_guard.check(raw)
+
+
+@settings(max_examples=150, deadline=1_000)
+@given(raw=_mutated_swift_message())
+def test_mutated_fixture_message_never_crashes_or_hangs(swift_parser_guard, raw):
+    swift_parser_guard.check(raw)
