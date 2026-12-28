@@ -1,0 +1,1240 @@
+{
+  "schema_version": "1",
+  "project": "cpp_pricing",
+  "summary": {
+    "files": 1,
+    "lines": 70,
+    "languages": {
+      "cpp": {
+        "files": 1,
+        "lines": 70
+      }
+    },
+    "frameworks": [
+      "drogon"
+    ],
+    "entry_points": 5,
+    "functions": 10,
+    "side_effects": {
+      "db": 3,
+      "file": 1,
+      "process": 1
+    },
+    "flows": 5,
+    "risk": {
+      "read_only": 1,
+      "low_risk_write": 3,
+      "high_risk": 1
+    }
+  },
+  "scan": {
+    "included_files": 1,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "pricing_service.cpp",
+      "language": "cpp",
+      "name": "pricing_service",
+      "lines": 70,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "PricingController.list_prices",
+          "line": 17,
+          "end_line": 20,
+          "params": [
+            {
+              "name": "req",
+              "type": "HttpRequestPtr",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "callback",
+              "type": "std::function<void(const HttpResponsePtr&)>",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "HttpResponse::newHttpJsonResponse",
+            "callback",
+            "pricing_service.cpp::PricingController.load_prices"
+          ],
+          "side_effects": [],
+          "docstring": "List the current price book.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "HttpResponse::newHttpJsonResponse": 19,
+            "callback": 19,
+            "pricing_service.cpp::PricingController.load_prices": 18
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "PricingController.create_quote",
+          "line": 23,
+          "end_line": 27,
+          "params": [
+            {
+              "name": "req",
+              "type": "HttpRequestPtr",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "callback",
+              "type": "std::function<void(const HttpResponsePtr&)>",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "customer",
+              "type": null,
+              "required": true,
+              "location": "query"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "HttpResponse::newHttpResponse",
+            "callback",
+            "pricing_service.cpp::PricingController.save_quote",
+            "req->getParameter"
+          ],
+          "side_effects": [],
+          "docstring": "Create a quote for a customer.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "HttpResponse::newHttpResponse": 26,
+            "callback": 26,
+            "pricing_service.cpp::PricingController.save_quote": 25,
+            "req->getParameter": 24
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "PricingController.delete_price",
+          "line": 29,
+          "end_line": 33,
+          "params": [
+            {
+              "name": "req",
+              "type": "HttpRequestPtr",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "callback",
+              "type": "std::function<void(const HttpResponsePtr&)>",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "HttpResponse::newHttpResponse",
+            "callback",
+            "pricing_service.cpp::PricingController.remove_price",
+            "req->getParameter"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "HttpResponse::newHttpResponse": 32,
+            "callback": 32,
+            "pricing_service.cpp::PricingController.remove_price": 31,
+            "req->getParameter": 30
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "PricingController.archive_quote",
+          "line": 35,
+          "end_line": 39,
+          "params": [
+            {
+              "name": "req",
+              "type": "HttpRequestPtr",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "callback",
+              "type": "std::function<void(const HttpResponsePtr&)>",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "customer",
+              "type": null,
+              "required": true,
+              "location": "query"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "HttpResponse::newHttpResponse",
+            "callback",
+            "pricing_service.cpp::PricingController.update_archive",
+            "req->getParameter"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "HttpResponse::newHttpResponse": 38,
+            "callback": 38,
+            "pricing_service.cpp::PricingController.update_archive": 37,
+            "req->getParameter": 36
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "PricingController.export_quotes",
+          "line": 41,
+          "end_line": 44,
+          "params": [
+            {
+              "name": "req",
+              "type": "HttpRequestPtr",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "callback",
+              "type": "std::function<void(const HttpResponsePtr&)>",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "HttpResponse::newHttpResponse",
+            "callback",
+            "pricing_service.cpp::PricingController.run_export"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "HttpResponse::newHttpResponse": 43,
+            "callback": 43,
+            "pricing_service.cpp::PricingController.run_export": 42
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "PricingController.load_prices",
+          "line": 47,
+          "end_line": 50,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "app",
+            "app().getDbClient",
+            "db->execSqlSync"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "db->execSqlSync",
+              "line": 49,
+              "detail": "prices",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "app": 48,
+            "app().getDbClient": 48,
+            "db->execSqlSync": 49
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "PricingController.save_quote",
+          "line": 52,
+          "end_line": 55,
+          "params": [
+            {
+              "name": "customer",
+              "type": "std::string",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "app",
+            "app().getDbClient",
+            "db->execSqlSync"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "db->execSqlSync",
+              "line": 54,
+              "detail": "quotes",
+              "verb": "INSERT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "app": 53,
+            "app().getDbClient": 53,
+            "db->execSqlSync": 54
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "PricingController.remove_price",
+          "line": 57,
+          "end_line": 60,
+          "params": [
+            {
+              "name": "id",
+              "type": "std::string",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "app",
+            "app().getDbClient",
+            "db->execSqlSync"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "db->execSqlSync",
+              "line": 59,
+              "detail": "prices",
+              "verb": "DELETE"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "app": 58,
+            "app().getDbClient": 58,
+            "db->execSqlSync": 59
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "PricingController.update_archive",
+          "line": 62,
+          "end_line": 65,
+          "params": [
+            {
+              "name": "customer",
+              "type": "std::string",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "file",
+              "op": "write",
+              "call": "ofstream",
+              "line": 63,
+              "detail": "/var/log/quotes.log",
+              "verb": "open"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "PricingController.run_export",
+          "line": 67,
+          "end_line": 69,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "system"
+          ],
+          "side_effects": [
+            {
+              "kind": "process",
+              "op": "write",
+              "call": "system",
+              "line": 68,
+              "detail": "gzip -f /var/log/quotes.log",
+              "verb": "system"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "system": 68
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "PricingController",
+          "line": 6,
+          "bases": [
+            "HttpController<PricingController>"
+          ],
+          "methods": [
+            "PricingController.list_prices",
+            "PricingController.create_quote",
+            "PricingController.delete_price",
+            "PricingController.archive_quote",
+            "PricingController.export_quotes",
+            "PricingController.load_prices",
+            "PricingController.save_quote",
+            "PricingController.remove_price",
+            "PricingController.update_archive",
+            "PricingController.run_export"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "http_route",
+      "framework": "drogon",
+      "handler": "pricing_service.cpp::PricingController.list_prices",
+      "file": "pricing_service.cpp",
+      "line": 9,
+      "name": "GET /api/pricing",
+      "method": "GET",
+      "path": "/api/pricing",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "drogon",
+      "handler": "pricing_service.cpp::PricingController.delete_price",
+      "file": "pricing_service.cpp",
+      "line": 11,
+      "name": "DELETE /api/pricing/{id}",
+      "method": "DELETE",
+      "path": "/api/pricing/{id}",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "AuthFilter"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "drogon",
+      "handler": "pricing_service.cpp::PricingController.create_quote",
+      "file": "pricing_service.cpp",
+      "line": 10,
+      "name": "POST /api/quotes",
+      "method": "POST",
+      "path": "/api/quotes",
+      "params": [
+        {
+          "name": "customer",
+          "type": null,
+          "required": true,
+          "location": "query"
+        }
+      ],
+      "middleware": [
+        "AuthFilter"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "drogon",
+      "handler": "pricing_service.cpp::PricingController.archive_quote",
+      "file": "pricing_service.cpp",
+      "line": 12,
+      "name": "POST /api/quotes/archive",
+      "method": "POST",
+      "path": "/api/quotes/archive",
+      "params": [
+        {
+          "name": "customer",
+          "type": null,
+          "required": true,
+          "location": "query"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "drogon",
+      "handler": "pricing_service.cpp::PricingController.export_quotes",
+      "file": "pricing_service.cpp",
+      "line": 13,
+      "name": "POST /api/quotes/export",
+      "method": "POST",
+      "path": "/api/quotes/export",
+      "params": [],
+      "middleware": [
+        "AuthFilter"
+      ]
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "pricing_service.cpp::PricingController.archive_quote",
+        "target": "pricing_service.cpp::PricingController.update_archive",
+        "kind": "call",
+        "line": 37
+      },
+      {
+        "source": "pricing_service.cpp::PricingController.create_quote",
+        "target": "pricing_service.cpp::PricingController.save_quote",
+        "kind": "call",
+        "line": 25
+      },
+      {
+        "source": "pricing_service.cpp::PricingController.delete_price",
+        "target": "pricing_service.cpp::PricingController.remove_price",
+        "kind": "call",
+        "line": 31
+      },
+      {
+        "source": "pricing_service.cpp::PricingController.export_quotes",
+        "target": "pricing_service.cpp::PricingController.run_export",
+        "kind": "call",
+        "line": 42
+      },
+      {
+        "source": "pricing_service.cpp::PricingController.list_prices",
+        "target": "pricing_service.cpp::PricingController.load_prices",
+        "kind": "call",
+        "line": 18
+      }
+    ],
+    "module_edges": [],
+    "resources": [
+      {
+        "id": "db:prices",
+        "kind": "db",
+        "label": "prices"
+      },
+      {
+        "id": "db:quotes",
+        "kind": "db",
+        "label": "quotes"
+      },
+      {
+        "id": "file:/var/log/quotes.log",
+        "kind": "file",
+        "label": "/var/log/quotes.log"
+      },
+      {
+        "id": "process:gzip -f /var/log/quotes.log",
+        "kind": "process",
+        "label": "gzip -f /var/log/quotes.log"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "pricing_service.cpp::PricingController.load_prices",
+        "resource": "db:prices",
+        "op": "read"
+      },
+      {
+        "function": "pricing_service.cpp::PricingController.remove_price",
+        "resource": "db:prices",
+        "op": "write"
+      },
+      {
+        "function": "pricing_service.cpp::PricingController.run_export",
+        "resource": "process:gzip -f /var/log/quotes.log",
+        "op": "write"
+      },
+      {
+        "function": "pricing_service.cpp::PricingController.save_quote",
+        "resource": "db:quotes",
+        "op": "write"
+      },
+      {
+        "function": "pricing_service.cpp::PricingController.update_archive",
+        "resource": "file:/var/log/quotes.log",
+        "op": "write"
+      }
+    ],
+    "stats": {
+      "internal_calls": 5,
+      "unresolved_calls": 23,
+      "external_packages": []
+    }
+  },
+  "flows": [
+    {
+      "id": "get-api-pricing",
+      "name": "List the current price book",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/pricing",
+      "handler": "pricing_service.cpp::PricingController.list_prices",
+      "framework": "drogon",
+      "method": "GET",
+      "path": "/api/pricing",
+      "description": "List the current price book.",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "pricing_service.cpp::PricingController.list_prices",
+          "line": 17,
+          "label": "GET /api/pricing -> PricingController.list_prices",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "pricing_service.cpp::PricingController.load_prices",
+          "line": 18,
+          "label": "calls PricingController.load_prices",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "pricing_service.cpp::PricingController.load_prices",
+          "line": 49,
+          "label": "reads prices",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:prices",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "pricing_service.cpp::PricingController.list_prices",
+        "pricing_service.cpp::PricingController.load_prices"
+      ],
+      "resources": [
+        {
+          "resource": "db:prices",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "delete-api-pricing-id",
+      "name": "DELETE /api/pricing/{id}",
+      "entry_kind": "http_route",
+      "entry_name": "DELETE /api/pricing/{id}",
+      "handler": "pricing_service.cpp::PricingController.delete_price",
+      "framework": "drogon",
+      "method": "DELETE",
+      "path": "/api/pricing/{id}",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "pricing_service.cpp::PricingController.delete_price",
+          "line": 29,
+          "label": "DELETE /api/pricing/{id} -> PricingController.delete_price",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "pricing_service.cpp::PricingController.remove_price",
+          "line": 31,
+          "label": "calls PricingController.remove_price",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "pricing_service.cpp::PricingController.remove_price",
+          "line": 59,
+          "label": "writes prices",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:prices",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "pricing_service.cpp::PricingController.delete_price",
+        "pricing_service.cpp::PricingController.remove_price"
+      ],
+      "resources": [
+        {
+          "resource": "db:prices",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes prices records",
+          "where": "pricing_service.cpp:59"
+        },
+        {
+          "level": "high_risk",
+          "text": "HTTP DELETE endpoint",
+          "where": "pricing_service.cpp:11"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "AuthFilter"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-api-quotes",
+      "name": "Create a quote for a customer",
+      "entry_kind": "http_route",
+      "entry_name": "POST /api/quotes",
+      "handler": "pricing_service.cpp::PricingController.create_quote",
+      "framework": "drogon",
+      "method": "POST",
+      "path": "/api/quotes",
+      "description": "Create a quote for a customer.",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "pricing_service.cpp::PricingController.create_quote",
+          "line": 23,
+          "label": "POST /api/quotes -> PricingController.create_quote",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "pricing_service.cpp::PricingController.save_quote",
+          "line": 25,
+          "label": "calls PricingController.save_quote",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "pricing_service.cpp::PricingController.save_quote",
+          "line": 54,
+          "label": "writes quotes",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:quotes",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "pricing_service.cpp::PricingController.create_quote",
+        "pricing_service.cpp::PricingController.save_quote"
+      ],
+      "resources": [
+        {
+          "resource": "db:quotes",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes quotes",
+          "where": "pricing_service.cpp:54"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "AuthFilter"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-api-quotes-archive",
+      "name": "POST /api/quotes/archive",
+      "entry_kind": "http_route",
+      "entry_name": "POST /api/quotes/archive",
+      "handler": "pricing_service.cpp::PricingController.archive_quote",
+      "framework": "drogon",
+      "method": "POST",
+      "path": "/api/quotes/archive",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "pricing_service.cpp::PricingController.archive_quote",
+          "line": 35,
+          "label": "POST /api/quotes/archive -> PricingController.archive_quote",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "pricing_service.cpp::PricingController.update_archive",
+          "line": 37,
+          "label": "calls PricingController.update_archive",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "pricing_service.cpp::PricingController.update_archive",
+          "line": 63,
+          "label": "writes /var/log/quotes.log",
+          "effect_kind": "file",
+          "op": "write",
+          "resource": "file:/var/log/quotes.log",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "pricing_service.cpp::PricingController.archive_quote",
+        "pricing_service.cpp::PricingController.update_archive"
+      ],
+      "resources": [
+        {
+          "resource": "file:/var/log/quotes.log",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes files (/var/log/quotes.log)",
+          "where": "pricing_service.cpp:63"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "pricing_service.cpp:12"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "post-api-quotes-export",
+      "name": "POST /api/quotes/export",
+      "entry_kind": "http_route",
+      "entry_name": "POST /api/quotes/export",
+      "handler": "pricing_service.cpp::PricingController.export_quotes",
+      "framework": "drogon",
+      "method": "POST",
+      "path": "/api/quotes/export",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "pricing_service.cpp::PricingController.export_quotes",
+          "line": 41,
+          "label": "POST /api/quotes/export -> PricingController.export_quotes",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "pricing_service.cpp::PricingController.run_export",
+          "line": 42,
+          "label": "calls PricingController.run_export",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "pricing_service.cpp::PricingController.run_export",
+          "line": 68,
+          "label": "runs gzip -f /var/log/quotes.log",
+          "effect_kind": "process",
+          "op": "write",
+          "resource": "process:gzip -f /var/log/quotes.log",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "pricing_service.cpp::PricingController.export_quotes",
+        "pricing_service.cpp::PricingController.run_export"
+      ],
+      "resources": [
+        {
+          "resource": "process:gzip -f /var/log/quotes.log",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "runs a program outside the analyzed code; verify its effects",
+          "where": "pricing_service.cpp:68"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "AuthFilter"
+      ],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "get_pricing",
+      "flow_id": "get-api-pricing",
+      "description": "List the current price book. Reads prices.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/pricing",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "delete_pricing_by_id",
+      "flow_id": "delete-api-pricing-id",
+      "description": "DELETE /api/pricing/{id}. Changes prices.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "DELETE",
+      "path": "/api/pricing/{id}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "create_quotes",
+      "flow_id": "post-api-quotes",
+      "description": "Create a quote for a customer. Changes quotes.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/api/quotes",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "customer": {
+            "type": "string",
+            "description": "query-string parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "customer"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "archive_quotes",
+      "flow_id": "post-api-quotes-archive",
+      "description": "POST /api/quotes/archive. Changes /var/log/quotes.log.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/api/quotes/archive",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "customer": {
+            "type": "string",
+            "description": "query-string parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "customer"
+        ]
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "export_quotes",
+      "flow_id": "post-api-quotes-export",
+      "description": "POST /api/quotes/export. Changes gzip -f /var/log/quotes.log.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/api/quotes/export",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "pricing-agent",
+        "name": "Pricing agent",
+        "role": "specialist",
+        "description": "Handles pricing requests with 2 tools; 1 changes data and needs approval.",
+        "domain": "pricing",
+        "flows": [
+          "delete-api-pricing-id",
+          "get-api-pricing"
+        ],
+        "tool_flows": [
+          "delete-api-pricing-id",
+          "get-api-pricing"
+        ],
+        "risk": "high_risk"
+      },
+      {
+        "id": "quotes-agent",
+        "name": "Quotes agent",
+        "role": "specialist",
+        "description": "Handles quotes requests with 3 tools; 3 change data and need approval.",
+        "domain": "quotes",
+        "flows": [
+          "post-api-quotes",
+          "post-api-quotes-archive",
+          "post-api-quotes-export"
+        ],
+        "tool_flows": [
+          "post-api-quotes",
+          "post-api-quotes-archive",
+          "post-api-quotes-export"
+        ],
+        "risk": "low_risk_write"
+      }
+    ],
+    "approvals": [
+      {
+        "flow_id": "delete-api-pricing-id",
+        "agent": "pricing-agent",
+        "level": "human",
+        "reason": "deletes prices records"
+      },
+      {
+        "flow_id": "post-api-quotes",
+        "agent": "quotes-agent",
+        "level": "policy",
+        "reason": "writes quotes"
+      },
+      {
+        "flow_id": "post-api-quotes-archive",
+        "agent": "quotes-agent",
+        "level": "policy",
+        "reason": "writes files (/var/log/quotes.log)"
+      },
+      {
+        "flow_id": "post-api-quotes-export",
+        "agent": "quotes-agent",
+        "level": "policy",
+        "reason": "runs a program outside the analyzed code; verify its effects"
+      }
+    ],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "document",
+      "title": "Document intake",
+      "description": "Let an agent read uploaded or emailed documents (PDFs, receipts, spreadsheets) and fill these flows' inputs, with the extracted fields shown to a person before any write.",
+      "flows": [
+        "post-api-quotes-archive"
+      ],
+      "evidence": [
+        "POST /api/quotes/archive: file"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "Expose 1 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
+        "effort": "S",
+        "effort_days": 2,
+        "risk": "read_only",
+        "tool_flows": [
+          "get-api-pricing"
+        ],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "Add 3 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "effort": "S",
+        "effort_days": 5,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "post-api-quotes",
+          "post-api-quotes-archive",
+          "post-api-quotes-export"
+        ],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)",
+          "Add authentication to 1 write flow(s) that showed none"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 2 specialist agent(s); add 1 high-risk tool(s) (HTTP DELETE endpoint; deletes prices records) behind human approval on every call, and 1 multimodal intake path(s).",
+        "effort": "M",
+        "effort_days": 11,
+        "risk": "high_risk",
+        "tool_flows": [
+          "delete-api-pricing-id"
+        ],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

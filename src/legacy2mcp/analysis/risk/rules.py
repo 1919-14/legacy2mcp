@@ -166,6 +166,12 @@ def classify_effect(effect: SideEffect, resource_label: str = "") -> tuple[str, 
     """(risk level, reason text or None for read-only) for one side effect."""
     kind, op = effect.kind, effect.op
     target = resource_label or effect.detail or kind
+    if kind == "process":
+        # Always a write: running a program can change anything outside the
+        # analyzed code, even when the call itself looks read-like (popen "r").
+        # Request-derived and known-dangerous commands are high-risk.
+        dangerous = effect.verb in {"dynamic", "xp_cmdshell"} or "xp_cmdshell" in (effect.detail or "").lower()
+        return (HIGH if dangerous else LOW), "runs a program outside the analyzed code; verify its effects"
     if op == "read":
         return READ_ONLY, None
     if kind == "payment":
