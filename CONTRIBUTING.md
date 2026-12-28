@@ -42,7 +42,7 @@ Full version-by-version history: [docs/roadmap.md](docs/roadmap.md).
 ```bash
 git clone https://github.com/OWASP/legacy2mcp.git
 cd legacy2mcp
-pip install -e ".[dev]"
+pip install -e ".[dev,analyze]"
 pytest tests/ -v
 ```
 
