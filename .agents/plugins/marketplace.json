@@ -1,0 +1,20 @@
+{
+  "name": "legacy2mcp",
+  "interface": {
+    "displayName": "OWASP legacy2mcp"
+  },
+  "plugins": [
+    {
+      "name": "legacy2mcp",
+      "source": {
+        "source": "local",
+        "path": "./plugins/legacy2mcp"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

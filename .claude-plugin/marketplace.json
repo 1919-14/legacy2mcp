@@ -1,0 +1,16 @@
+{
+  "name": "legacy2mcp",
+  "description": "OWASP legacy2mcp: turn a codebase, SOAP/WSDL service, REST API, database or website into a safe, audit-logged MCP server.",
+  "owner": {
+    "name": "OWASP legacy2mcp",
+    "url": "https://github.com/OWASP/legacy2mcp"
+  },
+  "plugins": [
+    {
+      "name": "legacy2mcp",
+      "source": "./plugins/legacy2mcp",
+      "description": "Skills to connect a system, analyze a codebase and wire the generated MCP server into your client.",
+      "version": "0.13.0"
+    }
+  ]
+}

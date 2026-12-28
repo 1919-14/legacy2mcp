@@ -432,11 +432,14 @@ again after an upgrade. Review what it writes and commit it so your whole
 team gets the same instructions (this repo does exactly that — see
 [AGENTS.md](../AGENTS.md)).
 
-There's also a standalone [`SKILL.md`](../skill/legacy2mcp/) in this repo,
+There's also a standalone [`SKILL.md`](../plugins/legacy2mcp/skills/legacy2mcp/) in this repo,
 written to the open [Agent Skills standard](https://www.agensi.io/learn/what-is-skill-md)
 — the same know-how in a form marketplaces like [Agensi](https://www.agensi.io)
 can list independently of any particular repo, for agents that discover
-skills that way instead.
+skills that way instead. It ships inside the legacy2mcp agent plugin
+together with three shorter skills (connect, analyze, wire) — see
+[plugins/legacy2mcp/README.md](../plugins/legacy2mcp/README.md) for installing
+it in Claude Code, Codex, Cursor, Grok Build, Gemini CLI / Antigravity or OpenClaw.
 
 ## Real-world usage
 
