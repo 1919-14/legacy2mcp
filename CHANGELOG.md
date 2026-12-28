@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-27
+
 ### Removed
 - **Removed the stale `uv.lock`.** It had not been updated since October,
   listed only 5 of the current extras, pinned a zeep version flagged by
