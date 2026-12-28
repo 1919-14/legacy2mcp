@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Fortran analyzer** (#79): `.f`, `.f90` and `.for` files are parsed with
+  tree-sitter-fortran (lazily imported, added to the `analyze` extra; nothing
+  is compiled, preprocessed or run). It extracts `program` units, modules,
+  external procedures and module procedures with params, calls and `use`
+  imports, and reports `program` units and public module procedures as
+  `cli_command` batch entry points. Side effects cover `open`/`read`/`write`
+  on units and literal file paths, `call system`/`execute_command_line`
+  (`process`, with mailer commands kept as `email` and `curl`/`wget` as
+  `http_out`), and embedded `EXEC SQL ... END-EXEC` blocks (`db`). `print` and
+  stdout writes are ignored.
+- **Shared `process` side-effect kind**: running a program outside the analyzed
+  code (`system`/`popen`, `execute_command_line`, `Shell`/DLL calls,
+  `xp_cmdshell`) is always a write, low-risk by default and high-risk when the
+  command is dynamic or known to be dangerous (`xp_cmdshell`). The risk table
+  in `docs/analyze.md` documents it.
+
 ## [0.12.0] - 2026-12-27
 
 ### Removed

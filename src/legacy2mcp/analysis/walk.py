@@ -53,6 +53,9 @@ LANGUAGE_BY_EXT = {
     ".cfc": "cfml",
     ".asp": "asp",
     ".inc": "asp",
+    ".f": "fortran",
+    ".f90": "fortran",
+    ".for": "fortran",
 }
 
 # Files with no extension that are still source: Play's route table lives at

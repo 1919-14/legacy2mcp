@@ -35,6 +35,7 @@ _KIND_LABEL = {
     "queue": "queue",
     "file": "filesystem",
     "auth": "auth / credentials",
+    "process": "external program",
 }
 
 

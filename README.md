@@ -76,6 +76,7 @@
   <img alt="Elixir" title="Elixir" src="https://cdn.simpleicons.org/elixir" width="32">
   <img alt="Ruby" title="Ruby" src="https://cdn.simpleicons.org/ruby" width="32">
   <img alt="Perl" title="Perl" src="https://cdn.simpleicons.org/perl" width="32">
+  <img alt="Fortran" title="Fortran" src="https://cdn.simpleicons.org/fortran" width="32">
 </div>
 <p align="center"><sub>…plus ColdFusion (CFML), Oracle PL/SQL and Classic ASP.</sub></p>
 
@@ -171,6 +172,7 @@ The full walkthrough is in the [analyze guide](docs/analyze.md) and the [CLI gui
 | **Elixir** | Phoenix routers, Ecto, Oban, Broadway, Quantum |
 | **Ruby** | Rails routes, Sinatra, ActiveJob/Sidekiq, Rake, `whenever` |
 | **Perl** | CGI, Mojolicious, Dancer/Dancer2, Catalyst |
+| **Fortran** | `program` units and public module procedures as batch jobs, embedded SQL, file I/O, `system`/`execute_command_line` |
 | **ColdFusion (CFML)** | `.cfm` pages, remote CFC methods, ColdBox, FW/1 |
 | **Oracle PL/SQL** | Packages, ORDS REST handlers, Oracle Scheduler, `DBMS_JOB` |
 | **Classic ASP** | `.asp` pages and `#include`d modules, ADO, CDO, `MSXML2` |
