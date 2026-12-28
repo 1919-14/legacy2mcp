@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   with `if:`, `unless:` or options that can't be read no longer counts, and one declared
   twice counts as its last declaration, as in Rails. `resources :posts,
   only: %w[index show]` no longer gives all eight routes.
+- **`analyze` sees a T-SQL write that follows a `SET` or `DECLARE` with no
+  semicolon**: `SET NOCOUNT ON DELETE FROM orders` was not classified, so a
+  JavaScript route that ran it was read-only and its tool was selected by default.
 
 ## [0.12.0] - 2026-12-27
 

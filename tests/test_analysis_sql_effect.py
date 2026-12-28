@@ -196,9 +196,55 @@ def test_prose_with_a_write_verb_after_a_semicolon_is_not_sql(text):
     assert sql_effect(text) is None
 
 
+@pytest.mark.parametrize("sql, expected", [
+    ("SET NOCOUNT ON DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("set nocount on\nupdate orders set paid = 1", ("write", "orders", "UPDATE")),
+    ("SET NOCOUNT, XACT_ABORT ON DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("SET IDENTITY_INSERT orders ON INSERT INTO orders (id) VALUES (1)", ("write", "orders", "INSERT")),
+    ("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("SET ROWCOUNT 100 DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("SET @id = 5 DELETE FROM orders WHERE id = @id", ("write", "orders", "DELETE")),
+    ("DECLARE @id INT = 5 DELETE FROM orders WHERE id = @id", ("write", "orders", "DELETE")),
+    ("SET NOCOUNT ON -- quiet\nDROP TABLE orders", ("write", "orders", "DROP")),
+    ("SET NOCOUNT ON SET XACT_ABORT ON DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("BEGIN TRAN SET NOCOUNT ON DELETE FROM orders COMMIT", ("write", "orders", "DELETE")),
+    # the most dangerous one, wherever it is
+    ("SET NOCOUNT ON INSERT INTO audit VALUES (1) DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("SET NOCOUNT ON SELECT id FROM src DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("SET NOCOUNT ON INSERT audit SELECT id FROM src", ("write", "src", "INSERT")),
+    ("SET NOCOUNT ON DELETE FROM orders; SELECT 1", ("write", "orders", "DELETE")),
+    ("SELECT 1; SET NOCOUNT ON DELETE FROM orders", ("write", "orders", "DELETE")),
+    # the table of the SELECT isn't the one deleted from
+    ("SET NOCOUNT ON DELETE orders WHERE id = 1 SELECT id FROM audit", ("write", "DELETE", "DELETE")),
+    ("SET NOCOUNT ON SELECT * INTO backup FROM orders", ("unknown", "backup", "SELECT INTO")),
+    # the DELETE is the procedure's body
+    ("SET ANSI_NULLS ON CREATE PROCEDURE p AS DELETE FROM b", ("write", "CREATE", "CREATE")),
+])
+def test_a_write_after_a_tsql_set_or_declare_needs_no_semicolon(sql, expected):
+    assert sql_effect(sql) == expected
+
+
+@pytest.mark.parametrize("sql", [
+    "SET NOCOUNT ON",
+    "SET NOCOUNT ON SELECT * FROM orders",
+    "SET NOCOUNT ON EXEC purge_orders",
+    "SET @sql = 'DELETE FROM orders' EXEC (@sql)",
+    "SET NOCOUNT ON -- DELETE FROM orders",
+    "SET @delete = 1 SELECT @delete FROM orders",
+    "SET @c = CURSOR FOR SELECT id FROM orders FOR UPDATE OPEN @c SET @n = 1",
+    # prose
+    "Set the filter, then delete from the list",
+    "Set focus on delete from the menu",
+    "Declare a value and update the set",
+])
+def test_a_set_or_declare_without_a_write_stays_unclassified(sql):
+    assert sql_effect(sql) is None
+
+
 @pytest.mark.parametrize("sql", [
     "BEGIN; DELETE FROM orders; COMMIT",
     "SET search_path TO shop; UPDATE orders SET paid = 1",
+    "SET NOCOUNT ON DELETE FROM orders",
 ])
 def test_a_javascript_route_with_a_write_after_begin_or_set_is_not_exposed_by_default(tmp_path, sql):
     pytest.importorskip("tree_sitter_javascript")
