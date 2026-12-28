@@ -430,12 +430,8 @@ def _apply_flask_blueprints(results: list[FileResult]) -> None:
         r.entry_points = [new for ep in r.entry_points for new in served.get(id(ep), [ep])]
 
 
-def _apply_mounts(
-    entry_points: list[EntryPoint],
-    mounts: list[Mount],
-    modules: list[Module],
-    tables: dict[int, str],
-) -> list[EntryPoint]:
+def _apply_mounts(entry_points: list[EntryPoint], mounts: list[Mount], modules: list[Module],
+                  tables: dict[int, str]) -> list[EntryPoint]:
     """Prefix routes declared in a mounted route table (Django include(), Express
     app.use(), FastAPI include_router(), Starlette Mount()). `tables` names the
     variable that holds a Starlette route, by the route's id()."""

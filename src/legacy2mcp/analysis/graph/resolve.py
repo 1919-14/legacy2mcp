@@ -37,7 +37,9 @@ class Resolver:
                 if m.language == "go" and "." in f.qualname:
                     self.go_by_type.setdefault(f.qualname, []).append(f"{m.path}::{f.qualname}")
                 if m.language == "plsql":
-                    self.plsql_functions.setdefault(f.qualname, []).append(
+                    self.plsql_functions.setdefault(
+                        f.qualname, []
+                    ).append(
                         f"{m.path}::{f.qualname}"
                     )
                 if m.language == "elixir":
