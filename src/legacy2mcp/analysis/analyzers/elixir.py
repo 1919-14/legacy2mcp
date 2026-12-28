@@ -154,9 +154,17 @@ def _sql_verb(node) -> str:
     )
     if sql is None:
         return ""
-    code = sql_code(sql)
-    verb = sql_statement_verb(code)[0]
-    return "SELECT INTO" if verb == "SELECT" and sql_select_into(code) >= 0 else verb
+    # A line break written as `\n` ends a comment; `\\n` is no line break.
+    sql = re.sub(r"\\(.)", lambda m: {"n": "\n", "r": "\n", "t": " "}.get(m[1], m[0]), sql, flags=re.S)
+    first = ""
+    for code in sql_code(sql).split(";"):  # `query_many` runs several statements
+        verb = sql_statement_verb(code)[0]
+        if verb == "SELECT" and sql_select_into(code) >= 0:
+            verb = "SELECT INTO"
+        if verb and verb != "SELECT":
+            return verb
+        first = first or verb
+    return first
 
 
 def _sql_effect(callee: str, node) -> SideEffect:
@@ -613,19 +621,22 @@ def _effect(callee: str, node, imports: dict[str, str] | None = None) -> SideEff
     if receiver.endswith("Repo") and normalized_method in _READ | {
         "insert",
         "insert_all",
+        "insert_or_update",
         "update",
         "update_all",
         "delete",
         "delete_all",
         "transaction",
+        "transact",
         "query",
+        "query_many",
     }:
-        if normalized_method == "query":
+        if normalized_method in {"query", "query_many"}:
             return _sql_effect(callee, node)
         return SideEffect(
-            "db", "read" if normalized_method in _READ else "write", callee, line, verb=method
+            "db", "read" if normalized_method in _READ else "write", callee, line, verb=normalized_method
         )
-    if receiver.endswith("Ecto.Adapters.SQL") and normalized_method == "query":
+    if receiver.endswith("Ecto.Adapters.SQL") and normalized_method in {"query", "query_many", "stream"}:
         return _sql_effect(callee, node)
     if receiver in {"HTTPoison", "Req", "Tesla"} and normalized_method in _HTTP:
         verb = _HTTP[normalized_method]
@@ -678,30 +689,33 @@ def _effect(callee: str, node, imports: dict[str, str] | None = None) -> SideEff
             line,
             verb=method,
         )
-    if receiver == "File" and method in {
+    if receiver == "File" and normalized_method == "open":
+        args = next((c for c in node.named_children if c.type == "arguments"), None)
+        modes = " ".join(_txt(a) for a in args.named_children if a.type == "list") if args else ""
+        if re.search(r":(write|append|exclusive|delayed_write)\b", modes):
+            return SideEffect("file", "write", callee, line, verb="open")
+        return None
+    if receiver == "File" and normalized_method in {
         "write",
-        "write!",
         "write_link",
-        "write_link!",
+        "write_stat",
         "mkdir",
-        "mkdir!",
+        "mkdir_p",
         "rm",
-        "rm!",
+        "rm_rf",
+        "rmdir",
         "rename",
         "cp",
-        "cp!",
+        "cp_r",
+        "copy",
         "ln",
-        "ln!",
+        "ln_s",
+        "chgrp",
         "chmod",
-        "chmod!",
         "chown",
-        "chown!",
         "touch",
-        "touch!",
-        "mkdir_p",
-        "mkdir_p!",
     }:
-        return SideEffect("file", "write", callee, line, verb=method)
+        return SideEffect("file", "write", callee, line, verb=normalized_method)
     if receiver == "Oban" and method in {"insert", "insert!"}:
         return SideEffect("queue", "write", callee, line, verb=method)
     return None

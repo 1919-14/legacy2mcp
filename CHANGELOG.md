@@ -42,6 +42,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   inference recognizes `Auth`/`Jwt` guards conservatively; role,
   permission and throttling guards do not alone imply authentication. Global
   guard registration is not yet detected.
+- **Table view for the codebase map** (#373): added a Graph / Table toggle to
+  the Codebase map toolbar in `legacy2mcp analyze` / `legacy2mcp report`,
+  offering an accessible table of analyzed modules (language, line count,
+  function count, and side effects) that honors language filters, global
+  search, and the module detail side panel.
+- **Keyboard navigation for flow cards in the HTML report** (#367): `j` and `k`
+  move focus through the visible flows (respecting risk and search filters),
+  skipping the hidden ones, and `Enter` expands or collapses the focused flow.
+  The shortcuts do nothing while typing in the search box or when Ctrl, Alt or
+  Cmd is held.
 - **More email SDKs in the Python analyzer** (#329): Amazon SES through boto3
   (`send_raw_email`, `send_templated_email` and the bulk sends, besides
   `send_email`), Postmark (`postmarker` and `postmark-python`) and Mailgun
@@ -120,6 +130,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `connect()` call in the file is now recognised, as are `cur`, `curs` and `con`
   when passed in, and sqlite3's `executescript()`. Re-run `analyze` on Python
   code to check tools that were selected as read-only.
+- **EDIFACT values that contain an escaped delimiter are read whole** (#386): the `edi`
+  adapter unescaped the release character while it was still splitting the
+  message, so `PO?+42` came back as the document number `PO`, and the elements
+  after it moved one place to the right. `?+`, `?:` and `??` now stay in the
+  value they belong to. A space in the release position of `UNA` now means that
+  no release character is used, so spaces are no longer dropped from the text.
+- **`describe_capabilities` reports DB inserts and SOAP write operations as writes**
+  (#364). DB insert tools now set `write: true` in their metadata, and SOAP tools
+  set `write` from the same write-operation check that decides whether they are
+  exposed, so both `describe_capabilities` and the web UI's read-only badge label
+  them correctly. REST, queries, and procedures already carried the flag.
 - **`analyze` reports SQL writes that follow a statement it doesn't recognise**
   (follow-up to #343): `BEGIN; DELETE FROM orders; COMMIT` and
   `SET ...; UPDATE orders ...` are now database writes, as is a write inside a
@@ -150,6 +171,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `owners.deleteById(id)`, and a call on another of the app's classes is followed.
   Before, a `GET` route that deletes this way was shown as read-only and offered
   as a tool. Inherited fields are still not resolved.
+- **`analyze` sees more Elixir writes**: `Repo.insert_or_update`, `transact` and
+  `query_many`, `File.rm_rf`, `rmdir`, `cp_r`, `copy`, `ln_s`, `chgrp`, `write_stat`
+  and `open` for writing, and the `!` forms of `File` calls such as `rename!`.
+  Before, a `GET` route that made only such a call was shown as read-only and
+  selected as a tool. `Repo.delete!` is now high risk, like `Repo.delete`.
 - **`analyze` reports more SQL writes that start with a read keyword** (#342):
   `EXPLAIN ANALYZE` of a write, `SELECT ... INTO` a table or file, and a string
   with several statements, such as `SELECT 1; DELETE FROM orders`, are no longer
