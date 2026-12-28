@@ -228,6 +228,8 @@ const document = {
   createElement: (tag) => new FakeNode(tag),
   createTextNode: (t) => new FakeText(t),
   getElementById: (id) => findAll(body, (n) => n.id === id)[0] || null,
+  // the flow list's keyboard shortcuts (#370) listen on the document
+  addEventListener: () => {},
   querySelector: (sel) => document.querySelectorAll(sel)[0] || null,
   querySelectorAll: (sel) => {
     if (sel === "#flows .flow") return [];
