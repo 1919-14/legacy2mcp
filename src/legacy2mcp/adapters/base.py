@@ -32,6 +32,10 @@ class ToolDefinition:
 class AdapterError(Exception):
     """Raised for adapter-level failures (connection, invocation, mapping)."""
 
+    def __init__(self, message: str, *, audit_message: str | None = None):
+        super().__init__(message)
+        self.audit_message = audit_message
+
 
 class BaseAdapter(ABC):
     """Base class for all legacy2mcp adapters."""
