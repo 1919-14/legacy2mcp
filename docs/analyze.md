@@ -70,7 +70,8 @@ so a GET flow doesn't inherit its POST branch's writes.
 3. **Graphs**: the call graph (internal calls, plus queue hand-offs as async
    edges), the module graph (imports) and the data-access graph (function → table, host, payment provider, queue, email, file, auth).
 4. **Flows**: one per entry point, depth-first in source order, each function
-   expanded once.
+   expanded once. A flow is cut after 8 levels of functions (the handler is the
+   first) or 150 steps.
 5. **Risk** is assigned by rules first: *read-only*, *low-risk write*, or *high-risk*
    (payments, database deletes, external HTTP sends, email, credential and
    token changes, HTTP DELETE). Each reason carries its `file:line`. A write
@@ -122,7 +123,15 @@ fails the test.
 The entry point itself adds two rules. An HTTP `DELETE` is a high-risk write,
 and a `POST`/`PUT`/`PATCH` whose handler shows no write is a low-risk write
 with a "verify" reason. A read-only flow whose handler name suggests a write
-gets the same low-risk reason. Authentication is tracked separately: a write
+gets the same low-risk reason.
+
+A flow cut at the depth or step limit is never read-only, because nothing past
+the limit was checked. If no write was found before the cut, it is a low-risk
+write with an "unverified" reason, and its tool starts unselected. A flow that
+is already higher keeps its level. In both cases the tool carries a note to
+check the rest of the route.
+
+Authentication is tracked separately: a write
 with no visible auth middleware or token check is flagged, but that flag does
 not change the risk level.
 
