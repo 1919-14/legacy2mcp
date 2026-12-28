@@ -136,6 +136,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   after it moved one place to the right. `?+`, `?:` and `??` now stay in the
   value they belong to. A space in the release position of `UNA` now means that
   no release character is used, so spaces are no longer dropped from the text.
+- **`describe_capabilities` reports DB inserts and SOAP write operations as writes**
+  (#364). DB insert tools now set `write: true` in their metadata, and SOAP tools
+  set `write` from the same write-operation check that decides whether they are
+  exposed, so both `describe_capabilities` and the web UI's read-only badge label
+  them correctly. REST, queries, and procedures already carried the flag.
 - **`analyze` reports SQL writes that follow a statement it doesn't recognise**
   (follow-up to #343): `BEGIN; DELETE FROM orders; COMMIT` and
   `SET ...; UPDATE orders ...` are now database writes, as is a write inside a
