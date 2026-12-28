@@ -213,13 +213,21 @@
   // --------------------------------------------------------- codebase map
   const AGGREGATE_THRESHOLD = 300;
   let mapCy = null;
+  let syncMapTable = () => {};
+  const entryFiles = new Set(A.entry_points.map((e) => fileOf(e.handler)).concat(A.entry_points.map((e) => e.file)));
   function dirOf(path, depth) { const parts = path.split("/"); return parts.length > 1 ? parts.slice(0, Math.min(depth, parts.length - 1)).join("/") : "(root)"; }
+  function moduleMatchesQuery(m) {
+    if (!query) return true;
+    const label = m.path.split("/").pop() || "";
+    return m.path.toLowerCase().includes(query)
+      || label.toLowerCase().includes(query)
+      || m.functions.some((f) => f.qualname.toLowerCase().includes(query));
+  }
 
   function mapElements(langFilter) {
     const mods = A.modules.filter((m) => langFilter.has(m.language));
     const aggregate = mods.length > AGGREGATE_THRESHOLD;
     const els = [];
-    const entryFiles = new Set(A.entry_points.map((e) => fileOf(e.handler)).concat(A.entry_points.map((e) => e.file)));
     if (aggregate) {
       const groups = new Map();
       for (const m of mods) {
@@ -295,25 +303,105 @@
   function mapSection() {
     const langs = Object.keys(A.summary.languages);
     const filter = new Set(langs);
+    let view = "graph";
+    let aggregate = false;
+    let selectedPath = null;
     const container = h("div", { class: "graph" });
+    const graphWrap = h("div", { class: "graph-wrap" }, container, graphControls(() => mapCy));
     const panel = h("div", { class: "panel" }, h("p", { class: "empty" }, "Click a module to see its functions, entry points and side effects. Click a function to open its call graph below."));
     const note = h("p", { class: "secondary", style: "font-size:13px;margin:8px 0 0" });
-    function draw() {
-      if (mapCy) { mapCy.destroy(); graphs.splice(graphs.indexOf(mapCy), 1); mapCy = null; }
-      const { els, aggregate } = mapElements(filter);
+    const sortedModules = [...A.modules].sort((a, b) => a.path.localeCompare(b.path));
+    const emptyRow = h("tr", { class: "hidden" }, h("td", { colspan: "5", class: "empty" }, "No modules match the active filters."));
+    const rowEntries = sortedModules.map((m) => {
+      const effects = m.functions.reduce((n, f) => n + f.side_effects.length, 0);
+      const kinds = uniq(m.functions.flatMap((f) => f.side_effects.map((s) => s.kind)));
+      const btn = h("button", {
+        class: "fn-btn",
+        type: "button",
+        onclick: () => { selectedPath = m.path; selectRow(); modulePanel(panel, m.path); },
+      }, h("code", {}, m.path));
+      const row = h("tr", { dataset: { language: m.language, path: m.path } },
+        h("td", {}, btn, entryFiles.has(m.path) ? [" ", h("span", { class: "tag" }, "entry point")] : null),
+        h("td", {}, h("span", { class: "swatch", style: `background:var(${LANG_TOKEN[m.language] || "--series-7"})`, "aria-hidden": "true" }), " ", m.language),
+        h("td", { class: "num" }, fmt(m.lines)),
+        h("td", { class: "num" }, fmt(m.functions.length)),
+        h("td", {}, effects
+          ? [h("span", { style: "font-variant-numeric:tabular-nums" }, fmt(effects)), " ", ...kinds.map((k) => h("span", { class: "tag", style: "margin-left:4px" }, (KIND[k] || {}).label || k))]
+          : "0"));
+      return { module: m, row, btn };
+    });
+    function selectRow() {
+      for (const entry of rowEntries) {
+        const active = entry.module.path === selectedPath;
+        entry.row.classList.toggle("selected", active);
+        if (active) entry.btn.setAttribute("aria-current", "true");
+        else entry.btn.removeAttribute("aria-current");
+      }
+    }
+    const tableBody = h("tbody", {}, rowEntries.map((r) => r.row), emptyRow);
+    const tableWrap = h("div", { class: "table-wrap", hidden: true },
+      h("table", { class: "data", "aria-label": "Codebase map modules" },
+        h("caption", { class: "sr-only" }, "Analyzed modules with language, line count, function count, and side effects"),
+        h("thead", {}, h("tr", {},
+          h("th", { scope: "col" }, "Module"),
+          h("th", { scope: "col" }, "Language"),
+          h("th", { scope: "col", style: "text-align:right" }, "Lines"),
+          h("th", { scope: "col", style: "text-align:right" }, "Functions"),
+          h("th", { scope: "col" }, "Side effects"))),
+        tableBody));
+    function syncTable() {
+      let visible = 0;
+      for (const entry of rowEntries) {
+        const show = filter.has(entry.module.language) && moduleMatchesQuery(entry.module);
+        entry.row.classList.toggle("hidden", !show);
+        if (show) visible += 1;
+      }
+      emptyRow.classList.toggle("hidden", visible > 0);
+    }
+    syncMapTable = syncTable;
+    function updateNote() {
+      if (view === "table") {
+        note.textContent = "Each row is an analyzed module. Select a module to inspect its functions, entry points and side effects.";
+        return;
+      }
       note.textContent = aggregate
         ? `Large codebase: showing ${A.modules.length} modules grouped by directory. Node size = lines of code; edge label = number of imports.`
         : "Node = module (size by lines, color by language, outlined if it holds an entry point). Box = top-level directory. Arrow = import.";
-      if (!els.length) return;
-      mapCy = makeGraph(container, els, { name: "cose", animate: false, nodeRepulsion: 9000, idealEdgeLength: 80, padding: 30, randomize: false });
+    }
+    function draw() {
+      if (mapCy) { mapCy.destroy(); graphs.splice(graphs.indexOf(mapCy), 1); mapCy = null; }
+      const res = mapElements(filter);
+      aggregate = res.aggregate;
+      syncTable();
+      updateNote();
+      if (!res.els.length) return;
+      mapCy = makeGraph(container, res.els, { name: "cose", animate: false, nodeRepulsion: 9000, idealEdgeLength: 80, padding: 30, randomize: false });
       if (!mapCy) return;
       mapCy.on("tap", "node", (e) => {
         const d = e.target.data();
         if (d.dir) return;
-        if (!e.target.isParent()) modulePanel(panel, d.id);
+        if (!e.target.isParent()) { selectedPath = d.id; selectRow(); modulePanel(panel, d.id); }
       });
       applySearchToMap();
     }
+    const graphBtn = h("button", { class: "chip", type: "button", "aria-pressed": "true" }, "Graph");
+    const tableBtn = h("button", { class: "chip", type: "button", "aria-pressed": "false" }, "Table");
+    function setView(next) {
+      if (view === next) return;
+      view = next;
+      graphBtn.setAttribute("aria-pressed", String(view === "graph"));
+      tableBtn.setAttribute("aria-pressed", String(view === "table"));
+      graphWrap.hidden = view !== "graph";
+      tableWrap.hidden = view !== "table";
+      syncTable();
+      updateNote();
+      if (view === "graph") {
+        if (!mapCy) draw();
+        else { mapCy.resize(); mapCy.fit(undefined, 30); }
+      }
+    }
+    graphBtn.addEventListener("click", () => setView("graph"));
+    tableBtn.addEventListener("click", () => setView("table"));
     const toolbar = h("div", { class: "toolbar no-print" },
       h("span", { class: "secondary" }, "Languages:"),
       langs.map((l) => {
@@ -327,10 +415,15 @@
           draw();
         });
         return chip;
-      }));
+      }),
+      h("span", { class: "spacer" }),
+      h("div", { role: "group", "aria-label": "Codebase map view", style: "display:inline-flex;gap:6px;align-items:center" },
+        graphBtn, tableBtn));
     const el = section("map", "Codebase map",
-      "Every analyzed module and the imports between them. Drag to pan, scroll to zoom, use the search box to highlight matches.",
-      [toolbar, h("div", { class: "map-layout" }, h("div", { class: "graph-wrap" }, container, graphControls(() => mapCy)), panel), note]);
+      "Every analyzed module and the imports between them. Drag to pan, scroll to zoom, switch to the table view, or use the search box to highlight matches.",
+      [toolbar, h("div", { class: "map-layout" }, h("div", {}, graphWrap, tableWrap), panel), note]);
+    syncTable();
+    updateNote();
     requestAnimationFrame(draw);
     return el;
   }
@@ -727,12 +820,13 @@
   }
 
   // ------------------------------------------------------------- search
+  const moduleByPath = new Map(A.modules.map((m) => [m.path, m]));
   function applySearchToMap() {
+    syncMapTable();
     if (!mapCy) return;
     mapCy.elements().removeClass("dim hit");
     if (!query) return;
-    const hits = mapCy.nodes().filter((n) => !n.isParent() && (n.id().toLowerCase().includes(query) || String(n.data("label")).toLowerCase().includes(query)
-      || (A.modules.find((m) => m.path === n.id()) || { functions: [] }).functions.some((f) => f.qualname.toLowerCase().includes(query))));
+    const hits = mapCy.nodes().filter((n) => !n.isParent() && moduleMatchesQuery(moduleByPath.get(n.id()) || { path: n.id(), functions: [] }));
     mapCy.elements().not(":parent").addClass("dim");
     hits.removeClass("dim").addClass("hit");
   }
