@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   write, with a reason that says the rest is unverified, and its tool starts
   unselected with a note to check the route. Re-run `analyze`, then `generate`:
   an existing `config.yaml` or saved selections file keeps the old choice.
+### Added
+- **Microsoft Message Queuing (MSMQ) broker for the `queue` adapter.** Set
+  `broker: msmq` in `QueueAdapterSettings` with per-queue `format_name` or
+  `path_name` allowlist entries (`pip install "legacy2mcp[msmq]"` on Windows)
+  to expose read-only `peek_<queue>` tools (`MQ_PEEK_ACCESS` via
+  `PeekCurrent`/`PeekNext`, never consuming messages) and write-gated
+  `send_<queue>` tools (`MQ_NO_TRANSACTION`).
 
 ## [0.12.0] - 2026-12-27
 
