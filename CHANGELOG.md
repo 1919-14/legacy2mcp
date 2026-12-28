@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **`analyze` sees `SELECT ... INTO` a table whose name has spaces or several
+  quoted parts**: `SELECT * INTO [Order Archive] FROM orders` and
+  `INTO [dbo].[Order Archive]` were reads, so the tool of such a route could be
+  selected as read-only. They are now database writes, as are
+  `"dbo"."Order Archive"`, a name with `$`, `#` or non-English letters, a name
+  filled in at run time (`[%s]`, `${name}`), and a name followed by Access's
+  `IN 'file'` or SQL Server's `ON filegroup`. Text in brackets is now read both
+  as a name and as a PostgreSQL array, so a quote or semicolon in a name such as
+  `[Bob's orders]` doesn't hide a write after it.
+
 ## [0.12.0] - 2026-12-27
 
 ### Removed
@@ -133,15 +144,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   re-export selections after re-running `analyze`.
 
 ### Fixed
-- **`analyze` sees `SELECT ... INTO` a table whose name has spaces or several
-  quoted parts**: `SELECT * INTO [Order Archive] FROM orders` and
-  `INTO [dbo].[Order Archive]` were reads, so the tool of such a route could be
-  selected as read-only. They are now database writes, as are
-  `"dbo"."Order Archive"`, a name with `$`, `#` or non-English letters, a name
-  filled in at run time (`[%s]`, `${name}`), and a name followed by Access's
-  `IN 'file'` or SQL Server's `ON filegroup`. Text in brackets is now read both
-  as a name and as a PostgreSQL array, so a quote or semicolon in a name such as
-  `[Bob's orders]` doesn't hide a write after it.
 - **`analyze` sees Python SQL run on a cursor called `cur`** (#382): `execute()` counted
   as a database call only when the variable's name contained `cursor`, `conn`,
   `session`, `db` or `engine`. With `cur = conn.cursor()`, a route running
