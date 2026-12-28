@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Cursor plugin rule and one-click install.** The agent plugin now has a
+  Cursor manifest (`.cursor-plugin/plugin.json`) with a safety rule (writes
+  off, secrets in environment variables, inspect before trusting), and the
+  repository root has a Cursor marketplace file. `init` and `generate` print
+  a `cursor://` install link for the generated server next to the JSON
+  snippets.
+- **[docs/llama.md](docs/llama.md):** using legacy2mcp with a local Llama,
+  OGX (formerly Llama Stack) and Meta's hosted API.
 - **legacy2mcp is now an agent plugin.** `plugins/legacy2mcp/` follows the
   open Agent Plugins format (Codex, Cursor, Grok Build) and also carries a
   Claude Code manifest; the repository root has a Claude Code marketplace
