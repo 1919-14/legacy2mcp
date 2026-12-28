@@ -319,7 +319,7 @@ def build_config(finding: MongoFinding) -> tuple[dict[str, Any], list[str]]:
             if f.needs_review:
                 entry["needs_review"] = True
                 todos.append(
-                    f"Review field '{collection.name}.{f.name}' (needs_review): sampled documents showed "
+                    f"Review field '{_label(collection.name)}.{f.name}' (needs_review): sampled documents showed "
                     f"{', '.join(f.observed_types)} values; it was typed '{f.type}' with no filter."
                 )
             fields.append(entry)

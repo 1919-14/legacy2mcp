@@ -9,16 +9,14 @@ import argparse
 from datetime import datetime
 
 import pytest
-
 import yaml
-from legacy2mcp.discovery import generate, mongodb # noqa: E402
 
 mongomock = pytest.importorskip("mongomock")
 bson = pytest.importorskip("bson")
 
 from legacy2mcp.cli import _cmd_init  # noqa: E402
 from legacy2mcp.config import load_config  # noqa: E402
-from legacy2mcp.discovery import mongodb  # noqa: E402
+from legacy2mcp.discovery import generate, mongodb  # noqa: E402
 from legacy2mcp.discovery.contract import ContractError  # noqa: E402
 
 DSN = "mongodb://admin:s3cret@db.internal:27017/shop"
@@ -174,6 +172,7 @@ def test_a_collection_name_cannot_break_out_of_a_todo_comment():
 
     text = generate.render_yaml(config, "MongoDB database shop", todos)
     assert yaml.safe_load(text) == config
+
 
 def test_driver_errors_never_echo_the_dsn():
     class Boom:
