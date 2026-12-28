@@ -53,7 +53,7 @@ mocked provider). Tests run against an
 in-process mock SOAP service (Flask), an in-process mock REST service
 (Flask), and an in-process SQLite stand-in for the DB adapter -- no network,
 no real Postgres/SQL Server/Oracle required. CI runs the suite on Python
-3.10-3.12 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), plus a
+3.10-3.13 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), plus a
 separate job ([`mcp-compatibility.yml`](.github/workflows/mcp-compatibility.yml))
 that drives a real MCP `tools/list` / `tools/call` against the bundled demo
 through MCP Inspector.

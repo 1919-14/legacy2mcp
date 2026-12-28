@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   snippets.
 - **[docs/llama.md](docs/llama.md):** using legacy2mcp with a local Llama,
   OGX (formerly Llama Stack) and Meta's hosted API.
+- **Python 3.13 is tested and declared as supported** (#430): CI runs the full
+  suite on 3.13 alongside 3.10-3.12, and the package classifiers list it.
 - **legacy2mcp is now an agent plugin.** `plugins/legacy2mcp/` follows the
   open Agent Plugins format (Codex, Cursor, Grok Build) and also carries a
   Claude Code manifest; the repository root has a Claude Code marketplace
