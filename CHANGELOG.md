@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **ONC RPC (Sun RPC) adapter (`type: oncrpc`).** One tool per allowlisted
+  procedure of a `.x` file, over TCP with `AUTH_NONE`, with the port from the
+  config or the host's portmapper. Read-only by default; standard library only.
+  Traffic is not encrypted, and recursive types aren't supported. (#121)
+
 ## [0.13.0] - 2026-12-28
 
 ### Fixed

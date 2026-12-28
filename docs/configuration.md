@@ -1483,6 +1483,80 @@ A template lives at [`examples/grpc/config.template.yaml`](../examples/grpc/conf
 Tool names don't include the service, so two listed operations with the same
 method name are a config error.
 
+## Point it at an ONC RPC (Sun RPC) service
+
+No extra to install. The tools come from the service's `.x` file.
+
+```yaml
+# config.yaml
+adapters:
+  - id: billing
+    type: oncrpc
+    config:
+      host: rpc.example.internal
+      port: 20049                  # leave out to ask the host's portmapper
+      definition: ./billing.x      # relative to this file
+      program: BILLING_PROG
+      version: BILLING_VERS
+      allow_write_operations: false
+      procedures:                  # only these can become tools
+        - name: GET_BALANCE
+        - name: LOOKUP_ACCOUNT
+          read_only: true          # a read without a read verb
+        - name: POST_PAYMENT       # a write: hidden until writes are allowed
+```
+
+| Key | Meaning |
+|---|---|
+| `host` | Host name or IP address. IPv6 works with or without brackets. |
+| `port` | TCP port. It always wins. Without it, each call first asks the portmapper on `host` (port 111). |
+| `definition` | The `.x` file, at most 1 MiB. |
+| `program`, `version` | The names of the `program` and `version` blocks in it. |
+| `allow_write_operations` | `false` by default. |
+| `timeout_seconds` | One limit for a whole call, port lookup included. Default 15, at most 300. DNS lookup isn't covered. |
+| `max_response_bytes` | Limit on one reply. Default 1 MiB, at most 64 MiB. |
+| `procedures` | Each has a `name` and optionally `read_only: true` or `write: true`. |
+
+Each listed procedure becomes one tool, such as **`billing_GET_BALANCE`**. A
+single struct argument gives its fields as the tool's arguments. Any other single
+argument is `arg`, and several arguments (`rpcgen -N`) are `arg1`, `arg2` and
+so on.
+
+| XDR | JSON |
+|---|---|
+| `int`, `short`, `char` and their unsigned forms | integer (`long` is 32 bits) |
+| `hyper`, `unsigned hyper` | decimal string |
+| `float`, `double` | number; a reply's `NaN` and infinities are strings |
+| `bool` | boolean |
+| `enum` | the member's name |
+| `string` | string; the `<N>` limit counts UTF-8 bytes, and NUL is refused |
+| `opaque` | base64 string |
+| fixed and variable arrays | array |
+| `struct` | object with no extra fields; `*` fields are optional or null |
+| `union` | object with the discriminant and its arm's field |
+
+**Reads and writes.** A procedure is a read when its name starts with a read verb
+(`get`, `list`, `read`, `fetch`, `find`, `search`, `describe`) as a whole word.
+In a name that starts in capitals the verb must be followed by `_`, a digit or
+nothing: `GET_BALANCE` is a read; `LISTEN` and `GETATTRv3` are writes. `READ_AND_CLEAR`
+also counts as a read, so mark anything like that `write: true`. `read_only:
+true` exposes a procedure without the write gate; review it as you would a write.
+
+**Limits.** TCP and `AUTH_NONE` only, with no encryption (see
+[security.md](security.md#onc-rpc-adapter)). Calls are never retried. Every
+listed procedure's types must be usable, or startup fails and names the problem:
+no recursive types (linked lists), `quadruple`, or inline `struct`/`enum`/`union`,
+at most 32 levels and 5,000 type nodes. Types that only the C headers define,
+such as `netobj`, are unknown unless the file defines them, and a file with a
+string constant (`const X = "..."`) is rejected. A file that uses `#include` or `#ifdef` must be preprocessed first
+(`cpp -P service.x > service.flat.x`). Strings must be UTF-8: a reply with other
+bytes is an error.
+
+The portmapper reports the port the server itself registered. Behind NAT or port
+mapping (a container, for example) that can be wrong, so set `port`.
+
+A template lives at [`examples/oncrpc/config.template.yaml`](../examples/oncrpc/config.template.yaml).
+
 ## Point it at a GraphQL API
 
 ```bash
