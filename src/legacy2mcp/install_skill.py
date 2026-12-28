@@ -20,7 +20,7 @@ import sys
 
 # The canonical legacy2mcp instruction block shared across every assistant
 # target. Kept intentionally short and command-first so an assistant can act
-# on it immediately -- the full walkthrough lives in skill/legacy2mcp/ and
+# on it immediately -- the full walkthrough lives in plugins/legacy2mcp/skills/ and
 # the README for anyone who wants more detail.
 SKILL_CONTENT = """\
 legacy2mcp turns an existing SOAP/WSDL service, a database, a REST API, or a
