@@ -12,11 +12,17 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python-version: ["3.10", "3.11", "3.12"]
+        include:
+          - os: macos-latest
+            python-version: "3.12"
+          - os: windows-latest
+            python-version: "3.12"
 
     steps:
       - uses: actions/checkout@v7
@@ -39,16 +45,50 @@ jobs:
 
       - name: Verify tool discovery (WSDL -> MCP tools) still works
         run: |
-          python examples/soap/run_mock_calculator.py &
-          sleep 3
-          legacy2mcp inspect --config examples/soap/config.calculator.yaml
+          python -c '
+          import socket, subprocess, sys, time
+          proc = subprocess.Popen([sys.executable, "examples/soap/run_mock_calculator.py"])
+          try:
+              deadline = time.monotonic() + 15
+              while time.monotonic() < deadline:
+                  if proc.poll() is not None:
+                      raise RuntimeError(f"Mock calculator exited early: {proc.returncode}")
+                  try:
+                      with socket.create_connection(("127.0.0.1", 8123), timeout=0.5):
+                          break
+                  except OSError:
+                      time.sleep(0.2)
+              else:
+                  raise TimeoutError("Mock calculator did not listen on port 8123")
+              subprocess.run(["legacy2mcp", "inspect", "--config", "examples/soap/config.calculator.yaml"], check=True)
+          finally:
+              proc.terminate()
+              proc.wait(timeout=5)
+          '
 
       - name: Verify the Orders and Petstore demo configs still generate tools
         run: |
-          python examples/soap/mock_orders_service.py &
-          sleep 3
-          legacy2mcp inspect --config examples/soap/config.orders.yaml
-          legacy2mcp inspect --config examples/rest/config.petstore.yaml
+          python -c '
+          import socket, subprocess, sys, time
+          proc = subprocess.Popen([sys.executable, "examples/soap/mock_orders_service.py"])
+          try:
+              deadline = time.monotonic() + 15
+              while time.monotonic() < deadline:
+                  if proc.poll() is not None:
+                      raise RuntimeError(f"Mock orders exited early: {proc.returncode}")
+                  try:
+                      with socket.create_connection(("127.0.0.1", 8124), timeout=0.5):
+                          break
+                  except OSError:
+                      time.sleep(0.2)
+              else:
+                  raise TimeoutError("Mock orders did not listen on port 8124")
+              subprocess.run(["legacy2mcp", "inspect", "--config", "examples/soap/config.orders.yaml"], check=True)
+              subprocess.run(["legacy2mcp", "inspect", "--config", "examples/rest/config.petstore.yaml"], check=True)
+          finally:
+              proc.terminate()
+              proc.wait(timeout=5)
+          '
 
   report-smoke:
     # Loads every fixture's HTML report in headless Chromium: no console
