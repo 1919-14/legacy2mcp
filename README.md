@@ -80,7 +80,7 @@
   <img alt="Fortran" title="Fortran" src="https://cdn.simpleicons.org/fortran" width="32">
   <img alt="PHP" title="PHP" src="https://cdn.simpleicons.org/php" width="32">
 </div>
-<p align="center"><sub>…plus ColdFusion (CFML), Oracle PL/SQL, T-SQL (SQL Server) and Classic ASP.</sub></p>
+<p align="center"><sub>…plus ColdFusion (CFML), VB.NET, Oracle PL/SQL, T-SQL (SQL Server) and Classic ASP.</sub></p>
 
 <p align="center"><strong>With your favorite AI client:</strong></p>
 <div class="flex" align="center">
@@ -178,6 +178,7 @@ The full walkthrough is in the [analyze guide](docs/analyze.md) and the [CLI gui
 | **Fortran** | `program` units and public module procedures as batch jobs, embedded SQL, file I/O, `system`/`execute_command_line` |
 | **PHP** | Laravel (routes, Artisan, scheduler), Symfony (attributes, annotations), plain PHP pages |
 | **ColdFusion (CFML)** | `.cfm` pages, remote CFC methods, ColdBox, FW/1 |
+| **VB.NET** | ASP.NET MVC / Web API controllers, WebForms code-behind, `Web.config` authorization, ADO.NET, Entity Framework, typed DataSets, `HttpWebRequest`/`WebClient`/`HttpClient`, `SmtpClient`, MSMQ |
 | **Oracle PL/SQL** | Packages, ORDS REST handlers, Oracle Scheduler, `DBMS_JOB` |
 | **T-SQL (SQL Server)** | Stored procedures, functions, triggers, SQL Server Agent jobs |
 | **Classic ASP** | `.asp` pages and `#include`d modules, ADO, CDO, `MSXML2` |
