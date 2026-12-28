@@ -45,6 +45,20 @@ _SQL_WRITE_RE = re.compile(
     r"(?:TABLE|VIEW|INDEX|SEQUENCE|SCHEMA|DATABASE|TRIGGER|PROCEDURE|PROC|FUNCTION)\b)",
     re.IGNORECASE | re.DOTALL,
 )
+# T-SQL needs no `;` between statements: `SET NOCOUNT ON DELETE FROM orders`. Only
+# these openings are searched for one, as "Set a date, then delete from ..." is prose.
+_TSQL_OPENING_RE = re.compile(
+    r"(?:DECLARE\s+@|SET\s+(?:@|(?:NOCOUNT|ROWCOUNT|ARITHABORT|ARITHIGNORE|DATEFIRST|DATEFORMAT|TEXTSIZE"
+    r"|TRANSACTION\s+ISOLATION|[A-Z]+_[A-Z_]+)\b))",
+    re.IGNORECASE,
+)
+_TSQL_ROUTINE_RE = re.compile(
+    r"\b(?:CREATE|ALTER)\s+(?:OR\s+ALTER\s+)?(?:TRIGGER|PROCEDURE|PROC|FUNCTION)\b", re.IGNORECASE
+)
+# Not the UPDATE of a cursor's `FOR UPDATE`, or part of a name such as @delete.
+_TSQL_NEXT_RE = re.compile(
+    rf"(?<![\w@#$.\[])(?<!\bFOR\s)(?:{_SQL_WRITE_RE.pattern}|SELECT\b)", re.IGNORECASE | re.DOTALL
+)
 
 
 def sql_code(sql: str) -> str:
@@ -197,16 +211,21 @@ def sql_statement_verb(code: str, position: int = 0) -> tuple[str, int]:
         return sql_statement_verb(code, position)
 
 
-def sql_select_into(code: str) -> int:
-    """Offset of the table or file that a SELECT in `sql_code` output writes with
-    INTO, or -1. Only the outermost query can have one."""
+def _sql_outer(code: str) -> str:
+    """`sql_code` output with everything inside parentheses blanked."""
     depth = 0
     outer = []
     for char in code:
         depth -= char == ")" and depth > 0
         outer.append(" " if depth else char)
         depth += char == "("
-    match = _SELECT_INTO_RE.search("".join(outer))
+    return "".join(outer)
+
+
+def sql_select_into(code: str) -> int:
+    """Offset of the table or file that a SELECT in `sql_code` output writes with
+    INTO, or -1. Only the outermost query can have one."""
+    match = _SELECT_INTO_RE.search(_sql_outer(code))
     return match.start("target") if match else -1
 
 
@@ -254,6 +273,18 @@ def _sql_statement_effect(stripped: str) -> tuple[str, str, str] | None:
     return op, (m.group(1) if m else verb), verb
 
 
+def _tsql_unseparated(code: str) -> Iterator[tuple[int, int]]:
+    """(start, end) of each write or query that follows a T-SQL SET or DECLARE in
+    `sql_code` output with only whitespace between them."""
+    if not _TSQL_OPENING_RE.match(code):
+        return
+    outer = _sql_outer(code)
+    routine = _TSQL_ROUTINE_RE.search(outer)
+    end = routine.end() if routine else len(code)  # its body isn't run
+    starts = [match.start() for match in _TSQL_NEXT_RE.finditer(outer, 0, end)]
+    yield from zip(starts, [*starts[1:], end])
+
+
 def _sql_statements(sql: str, code: str) -> Iterator[tuple[str, str]]:
     """(statement, its `sql_code`) for each statement, without the comments or
     `BEGIN` before it. Stops at a routine, whose body has its own semicolons."""
@@ -267,6 +298,8 @@ def _sql_statements(sql: str, code: str) -> Iterator[tuple[str, str]]:
             start = begin.end()
         if start < end:
             yield sql[start:end].strip(), code[start:end].strip()
+            for first, last in _tsql_unseparated(code[start:end]):
+                yield sql[start + first:start + last].strip(), code[start + first:start + last].strip()
         if _SQL_ROUTINE_RE.match(code, start):
             return
         start = end + 1
@@ -281,7 +314,8 @@ def sql_effect(sql: str) -> tuple[str, str, str] | None:
     other write, then one that can't be classified, then a read.
 
     When the first statement isn't recognised (`BEGIN`, `SET ...`), a write after
-    it is still reported. A read is not, as the first statement could do anything."""
+    it is still reported, also when T-SQL leaves out the `;` between them. A read is
+    not, as the first statement could do anything."""
     stripped = sql.strip()
     code = sql_code(stripped)
     if ";" not in code or _SQL_ROUTINE_RE.match(code):

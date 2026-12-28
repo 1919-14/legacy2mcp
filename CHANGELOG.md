@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **`analyze` sees a T-SQL write that follows a `SET` or `DECLARE` with no
+  semicolon**: `SET NOCOUNT ON DELETE FROM orders` was not classified, so a
+  JavaScript route that ran it was read-only and its tool was selected by default.
+
 ## [0.12.0] - 2026-12-27
 
 ### Removed
