@@ -32,6 +32,8 @@ def test_https_and_ssh_urls_are_accepted(url):
     "http://github.com/OWASP/legacy2mcp",
     "https://github.com/x\n--upload-pack=y",
     " https://github.com/OWASP/legacy2mcp",
+    "https://github.com/OWASP/legacy 2mcp",
+    "https://github.com/OWASP/legacy\u00a0mcp",
     "fd::17/foo",
 ])
 def test_other_urls_are_refused(url):
