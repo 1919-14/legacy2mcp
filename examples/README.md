@@ -259,6 +259,21 @@ Without server reflection on the backend, build a descriptor set with
 and place `banking.protoset` beside the YAML file. Uncomment
 `descriptor_set: ./banking.protoset` in the template. Streaming RPCs aren't supported.
 
+## ONC RPC (Sun RPC)
+
+| File | What it shows |
+|------|---------------|
+| [`oncrpc/config.template.yaml`](oncrpc/config.template.yaml) | Allowlisted procedures of [`oncrpc/billing.x`](oncrpc/billing.x), a `read_only` override, a write kept hidden, and audit logging |
+
+`inspect` only reads the `.x` file, so the template works as it is:
+
+```bash
+legacy2mcp inspect --config examples/oncrpc/config.template.yaml
+```
+
+Before `run`, replace `rpc.example.internal` and use your service's own `.x`
+file. ONC RPC traffic is neither encrypted nor authenticated.
+
 ## SAP RFC / BAPI
 
 | File | What it shows |

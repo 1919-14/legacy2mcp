@@ -795,6 +795,26 @@ client-certificate binds, and writes.
 What it does *not* do yet: streaming RPCs, mutual TLS, servers that offer
 only `grpc.reflection.v1` (use `descriptor_set`), and `init --grpc-target`.
 
+## ONC RPC adapter
+
+1. **Nothing is encrypted or authenticated.** Calls use `AUTH_NONE` over plain
+   TCP, so anyone on the path can read and change them. A warning is logged at
+   startup. Use it only on a trusted network or through a tunnel.
+2. **Only listed procedures exist as tools**, and host, program, version and
+   procedure come from the config, never from the model.
+3. **Writes are hidden by default.** The read verb rule is a guess from the name;
+   mark a read-named procedure that changes state `write: true`, and review every
+   `read_only: true`.
+4. **Replies are not trusted.** Lengths are checked before anything is built,
+   all fragments together are capped by `max_response_bytes`, type nesting is
+   bounded, and one deadline covers each call.
+5. **The portmapper only chooses the port.** The call always goes to the
+   configured `host`. Set `port` to skip the lookup.
+6. **A failed write may still have happened.** When a call was sent and no good
+   reply came back, the error says so. The adapter never retries.
+7. **Errors quote no data**: they name the tool, the host and port, and what went
+   wrong. Arguments are still written to the audit log like any adapter's.
+
 ## SAP RFC / BAPI adapter
 
 1. **Only explicitly named function modules are reachable.** Every tool is

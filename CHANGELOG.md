@@ -51,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `type: mongodb` config of field names and inferred types. Sampled values are
   never written. Fields seen with mixed types are marked `needs_review: true`,
   and secret-looking or nested fields are left out for review.
+- **ONC RPC (Sun RPC) adapter (`type: oncrpc`).** One tool per allowlisted
+  procedure of a `.x` file, over TCP with `AUTH_NONE`, with the port from the
+  config or the host's portmapper. Read-only by default; standard library only.
+  Traffic is not encrypted, and recursive types aren't supported. (#121)
 
 ### Fixed
 - **The `edi` adapter rejects damaged files it used to read in part or wrongly**
