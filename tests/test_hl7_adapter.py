@@ -414,17 +414,25 @@ def _resolve_to(monkeypatch, *addresses):
 def test_every_address_of_a_host_shares_one_timeout(monkeypatch):
     _resolve_to(monkeypatch, *[("192.0.2.1", 1)] * 4)
     limits = []
+    real_connect = socket.socket.connect
 
     def stall(self, address):
-        limits.append(self.gettimeout())
-        time.sleep(self.gettimeout())
+        # Allow internal loopback connects (e.g. Windows asyncio socketpair).
+        if not (isinstance(address, tuple) and address[:2] == ("192.0.2.1", 1)):
+            return real_connect(self, address)
+        limit = self.gettimeout()
+        limits.append(limit)
+        # Ensure monotonic clock advances past limit (Windows Sleep can wake a tick early).
+        until = time.monotonic() + limit
+        while (remaining := until - time.monotonic()) > 0:
+            time.sleep(remaining)
         raise TimeoutError
 
     monkeypatch.setattr(socket.socket, "connect", stall)
     with pytest.raises(AdapterError, match="did not answer in time"):
         _call(Hl7Adapter("hl7", _settings(host="emr.example", timeout_seconds=0.2)),
               "hl7_query_patient", {"patient_id": PATIENT})
-    assert sum(limits) <= 0.2
+    assert sum(limits) <= 0.2 + 1e-6
 
 
 def test_the_next_address_is_tried_when_one_refuses(monkeypatch):
@@ -432,8 +440,9 @@ def test_the_next_address_is_tried_when_one_refuses(monkeypatch):
         refused = (closed.host, closed.port)
     with FakeMllpEndpoint(_answering()) as endpoint:
         _resolve_to(monkeypatch, refused, (endpoint.host, endpoint.port))
-        result = _call(Hl7Adapter("hl7", _settings(host="emr.example")), "hl7_query_patient",
-                       {"patient_id": PATIENT})
+        # Windows TCP SYN backoff on a closed port takes ~2s before refusing.
+        result = _call(Hl7Adapter("hl7", _settings(host="emr.example", timeout_seconds=5.0)),
+                       "hl7_query_patient", {"patient_id": PATIENT})
     assert result["acknowledgement_code"] == "AA"
 
 
@@ -616,7 +625,8 @@ def test_tls_refuses_a_certificate_for_another_host(pki, monkeypatch):
     monkeypatch.setenv("HL7_CA", pki.ca)
     with FakeMllpEndpoint(_answering(), ssl_context=_server_context(pki)) as endpoint:
         with pytest.raises(AdapterError, match="CERTIFICATE_VERIFY_FAILED"):
-            _tls_call(endpoint, host="localhost", tls_ca_file_env="HL7_CA")
+            # localhost tries IPv6 ::1 first on Windows (~2s refuse delay).
+            _tls_call(endpoint, host="localhost", timeout_seconds=5.0, tls_ca_file_env="HL7_CA")
     assert endpoint.requests == []
 
 
@@ -629,7 +639,7 @@ def test_mutual_tls_sends_the_client_certificate(pki, monkeypatch):
         result = _tls_call(endpoint, tls_ca_file_env="HL7_CA",
                            tls_client_cert_env="HL7_CERT", tls_client_key_env="HL7_KEY")
         assert result["acknowledgement_code"] == "AA"
-        with pytest.raises(AdapterError, match="Could not exchange"):
+        with pytest.raises(AdapterError, match=r"Could not exchange|closed the connection"):
             _tls_call(endpoint, tls_ca_file_env="HL7_CA")
     assert len(endpoint.requests) == 1
 

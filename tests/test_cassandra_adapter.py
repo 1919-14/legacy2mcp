@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import threading
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -449,9 +450,17 @@ def test_missing_password_environment_variable_is_reported(monkeypatch):
     assert settings.resolve_password() == "secret"
 
 
-def test_the_driver_is_only_needed_when_connecting():
-    # cassandra-driver is an optional extra, so it is not installed here: the
-    # adapter must say so instead of raising ImportError from somewhere deep.
+def test_the_driver_is_only_needed_when_connecting(monkeypatch):
+    # cassandra-driver is an optional extra installed in CI for serializer checks;
+    # block its modules so this test verifies the missing-driver AdapterError path.
+    for module_name in (
+        "cassandra",
+        "cassandra.auth",
+        "cassandra.cluster",
+        "cassandra.util",
+        "cassandra.query",
+    ):
+        monkeypatch.setitem(sys.modules, module_name, None)
     with pytest.raises(AdapterError, match=r"legacy2mcp\[cassandra\]"):
         _build_session(_settings())
 
