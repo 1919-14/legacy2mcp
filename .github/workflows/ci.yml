@@ -51,6 +51,8 @@ jobs:
           legacy2mcp inspect --config examples/rest/config.petstore.yaml
           
   postgres-tests:
+    # Runs the live Postgres recovery tests, which are skipped
+    # in other jobs because they have no database.
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -82,7 +84,7 @@ jobs:
         env:
           LEGACY2MCP_TEST_POSTGRES_DSN: postgresql://postgres:postgres@localhost:5432/postgres
         run: pytest tests/test_db_postgres_recovery.py -v -rs
-        
+
   report-smoke:
     # Loads every fixture's HTML report in headless Chromium: no console
     # errors/warnings and no network requests (the report must work offline).
