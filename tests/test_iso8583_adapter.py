@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from pydantic import ValidationError
 
 from legacy2mcp.adapters.base import AdapterError
@@ -460,3 +462,106 @@ def test_catch_all_handler_re_raises_and_redacts_audit_error(tmp_path, monkeypat
     assert MESSAGE_HEX not in audit
     assert "Unexpected error: RuntimeError" in audit
     app.close()
+
+
+# ------------------------------------------------------------------ properties
+
+_SEED_BYTES = bytes.fromhex(MESSAGE_HEX)
+_FIXTURE_SECRETS = (
+    "4111111111111111",
+    "4111111111111111=28121011234567890",
+    "CVV2=123;private",
+    "1234567890ABCDEF",
+    "9F2608AABBCCDD11223344",
+    "customer-note",
+)
+_ALL_MASKED_FIELDS = frozenset({"2", "35", "36", "45", "48", "52", "55", "56"})
+
+
+def _assert_sensitive_fields_masked(result: dict) -> None:
+    fields = result["fields"]
+    masked_fields = set(result["masked_fields"])
+    for field_id, value in fields.items():
+        if field_id not in _ALL_MASKED_FIELDS:
+            continue
+        assert field_id in masked_fields
+        assert isinstance(value, str)
+        if not value:
+            continue
+        if field_id in {"2", "35", "36", "45"} and len(value) > 4:
+            assert set(value[:-4]) == {"*"}
+        else:
+            assert set(value) == {"*"}
+    serialized = json.dumps(result)
+    for secret in _FIXTURE_SECRETS:
+        assert secret not in serialized
+
+
+@settings(max_examples=80, deadline=500)
+@given(
+    bitmap_hex=st.text(alphabet="0123456789ABCDEFabcdef", min_size=16, max_size=16),
+    tail=st.binary(min_size=0, max_size=64),
+)
+def test_property_random_bitmaps_decode_cleanly_and_mask(tmp_path_factory, bitmap_hex, tail):
+    adapter = _adapter(tmp_path_factory.mktemp("iso_bitmap"))
+    mutated = bytearray(_SEED_BYTES)
+    mutated[4:20] = bitmap_hex.encode("ascii")
+    payload = bytes(mutated) + tail
+    try:
+        result = asyncio.run(
+            adapter.invoke(
+                "iso_decode_message",
+                {"spec": "synthetic", "message_hex": payload.hex()},
+            )
+        )
+    except AdapterError:
+        return
+    _assert_sensitive_fields_masked(result)
+
+
+@pytest.mark.parametrize("prefix", ["none", "2byte_binary", "4digit_ascii"])
+@settings(max_examples=60, deadline=500)
+@given(
+    header=st.binary(min_size=0, max_size=6),
+    cut=st.integers(min_value=0, max_value=len(_SEED_BYTES)),
+)
+def test_property_wrong_length_prefixes_fail_cleanly_or_mask(tmp_path_factory, prefix, header, cut):
+    adapter = _adapter(tmp_path_factory.mktemp(f"iso_prefix_{prefix}"), length_prefix=prefix)
+    payload = header + _SEED_BYTES[:cut]
+    try:
+        result = asyncio.run(
+            adapter.invoke(
+                "iso_decode_message",
+                {"spec": "synthetic", "message_hex": payload.hex()},
+            )
+        )
+    except AdapterError:
+        return
+    _assert_sensitive_fields_masked(result)
+
+
+@settings(max_examples=80, deadline=500)
+@given(
+    cut=st.integers(min_value=0, max_value=len(_SEED_BYTES)),
+    mutation=st.binary(min_size=0, max_size=32),
+    offset=st.integers(min_value=0, max_value=max(0, len(_SEED_BYTES) - 1)),
+)
+def test_property_truncated_and_mutated_payloads_never_crash_or_leak(
+    tmp_path_factory, cut, mutation, offset
+):
+    adapter = _adapter(tmp_path_factory.mktemp("iso_trunc"))
+    buf = bytearray(_SEED_BYTES[:cut])
+    if buf and mutation:
+        start = offset % len(buf)
+        end = min(len(buf), start + len(mutation))
+        buf[start:end] = mutation[: end - start]
+    try:
+        result = asyncio.run(
+            adapter.invoke(
+                "iso_decode_message",
+                {"spec": "synthetic", "message_hex": bytes(buf).hex()},
+            )
+        )
+    except AdapterError:
+        return
+    _assert_sensitive_fields_masked(result)
