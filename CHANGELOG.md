@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   StartTLS unless `allow_insecure_credentials: true`, and the URL and bind
   credentials come from environment variables. `ldap3` is an optional extra
   (`legacy2mcp[ldap]`).
+- **Real-world OpenAPI/Swagger corpus test** (#439): 24 licensed specs
+  covering Swagger 2.0, OpenAPI 3.0 and 3.1 now run through offline discovery,
+  config generation, model validation, and MCP tool-schema validation.
 - **Cursor plugin rule and one-click install.** The agent plugin now has a
   Cursor manifest (`.cursor-plugin/plugin.json`) with a safety rule (writes
   off, secrets in environment variables, inspect before trusting), and the
