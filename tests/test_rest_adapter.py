@@ -5,6 +5,7 @@ import threading
 import time
 
 import pytest
+import requests
 
 from legacy2mcp.adapters.base import AdapterError
 from legacy2mcp.adapters.rest_adapter import RestAdapter
@@ -112,6 +113,40 @@ async def test_enum_on_a_non_string_param_accepts_values_of_its_type():
 
     result = await adapter.invoke(tool.name, {"order_id": 1})
     assert result["id"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value, sent", [(True, "true"), (False, "false")])
+async def test_booleans_are_lowercase_in_the_url(monkeypatch, value, sent):
+    settings = RestAdapterSettings.model_validate(
+        {
+            "base_url": BASE_URL,
+            "endpoints": [
+                {
+                    "name": "list_users",
+                    "method": "GET",
+                    "path": "/users/{active}",
+                    "params": [
+                        {"name": "active", "location": "path", "type": "boolean"},
+                        {"name": "archived", "location": "query", "type": "boolean"},
+                    ],
+                }
+            ],
+        }
+    )
+    adapter = RestAdapter("rest", settings)
+    [tool] = adapter.discover_tools()
+    urls = []
+
+    def send(self, request, **kwargs):
+        urls.append(request.url)
+        response = requests.Response()
+        response.status_code = 204
+        return response
+
+    monkeypatch.setattr(requests.Session, "send", send)
+    await adapter.invoke(tool.name, {"active": value, "archived": value})
+    assert urls == [f"{BASE_URL}/users/{sent}?archived={sent}"]
 
 
 def test_enum_values_that_are_not_exactly_of_the_param_type_stay_strings():

@@ -67,6 +67,14 @@ def _finite_float(value: str) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def _url_value(value: Any) -> Any:
+    """A boolean as it's written in a URL. str() would send Python's "True" and
+    "False", which some backends don't read as booleans."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return value
+
+
 def _redact_secrets(text: str, secrets: Sequence[str]) -> str:
     for secret in secrets:
         text = text.replace(secret, REDACTED)
@@ -254,7 +262,7 @@ class RestAdapter(BaseAdapter):
                 raise AdapterError(f"Invalid path parameter '{key}' for tool '{tool_name}': value must not be empty, '.' or '..'.")
         try:
             # Keep each value inside its own path segment (no extra "/", "?" or "#").
-            path = path.format(**{k: quote(str(v), safe="") for k, v in by_location["path"].items()})
+            path = path.format(**{k: quote(str(_url_value(v)), safe="") for k, v in by_location["path"].items()})
         except KeyError as exc:
             raise AdapterError(f"Missing path parameter {exc} for tool '{tool_name}'.") from exc
 
@@ -269,7 +277,7 @@ class RestAdapter(BaseAdapter):
             response = requests.request(
                 endpoint.method,
                 url,
-                params=by_location["query"] or None,
+                params={k: _url_value(v) for k, v in by_location["query"].items()} or None,
                 json=by_location["body"] or None,
                 auth=auth,
                 headers=headers,
