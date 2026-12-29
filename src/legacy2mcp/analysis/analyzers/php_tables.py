@@ -245,6 +245,9 @@ FILE_WRITE_FUNCTIONS = _words("""
     tmpfile ftruncate
 """)
 
+# Functions that run another program.
+PROCESS_FUNCTIONS = _words("exec passthru pcntl_exec popen proc_open shell_exec system")
+
 # Functions that run one of their arguments -> its position.
 CALLBACK_ARG = {
     "array_map": 0, "call_user_func": 0, "call_user_func_array": 0, "register_shutdown_function": 0,
@@ -270,7 +273,7 @@ INERT_FUNCTIONS = _words("""
     date date_add date_create date_create_immutable date_default_timezone_get date_default_timezone_set date_diff
     date_format date_interval_format date_modify date_parse date_parse_from_format date_sub date_timestamp_get debug_backtrace
     debug_print_backtrace decbin dechex decoct define defined deg2rad dirname disk_free_space disk_total_space
-    each end enum_exists error_clear_last error_get_last error_log error_reporting exp explode extension_loaded
+    each end enum_exists error_clear_last error_get_last error_log error_reporting escapeshellarg escapeshellcmd exp explode extension_loaded
     extract fclose fdiv feof fflush fgetc fgetcsv fgets file_exists fileatime filectime filemtime fileperms filesize
     filetype filter_has_var filter_input_array filter_var filter_var_array finfo_close finfo_file finfo_open floatval
     flock floor flush fmod fnmatch fpassthru fread fscanf fseek fstat ftell func_get_arg func_get_args
@@ -292,9 +295,9 @@ INERT_FUNCTIONS = _words("""
     min mktime money_format mt_getrandmax mt_rand mt_srand natcasesort natsort next nl2br number_format
     ob_clean ob_end_clean ob_end_flush ob_flush ob_get_clean ob_get_contents ob_get_flush ob_get_length ob_get_level
     ob_implicit_flush octdec opendir openssl_cipher_iv_length openssl_decrypt openssl_encrypt openssl_random_pseudo_bytes
-    openssl_verify ord pack parse_ini_file parse_ini_string parse_str parse_url password_get_info password_needs_rehash
+    openssl_verify ord pack pclose parse_ini_file parse_ini_string parse_str parse_url password_get_info password_needs_rehash
     pathinfo php_sapi_name php_uname phpinfo phpversion pi pos pow preg_grep preg_last_error preg_last_error_msg
-    preg_match preg_match_all preg_quote preg_replace preg_split prev print_r printf property_exists quoted_printable_decode
+    preg_match preg_match_all preg_quote preg_replace preg_split prev print_r printf proc_close proc_get_status property_exists quoted_printable_decode
     quoted_printable_encode rad2deg rand random_bytes random_int range rawurldecode rawurlencode readdir realpath reset
     restore_error_handler restore_exception_handler rewind rewinddir round rsort rtrim scandir session_abort session_cache_limiter
     session_destroy session_get_cookie_params session_id session_name session_set_cookie_params session_start session_status

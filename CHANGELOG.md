@@ -57,6 +57,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Traffic is not encrypted, and recursive types aren't supported. (#121)
 
 ### Fixed
+- **`analyze` rates PHP that runs another program** (#63): `exec`, `system`,
+  `shell_exec`, `passthru`, `popen`, `proc_open`, `pcntl_exec` and backticks are
+  now `process` effects, as in the other languages, instead of unresolved calls.
+  A command that isn't made only of string literals is high-risk.
 - **The `edi` adapter rejects damaged files it used to read in part or wrongly**
   (#435). These are now errors: a message without its closing `SE`/`UNT`, an
   interchange without its `IEA`/`UNZ` trailer, a closing control number that
