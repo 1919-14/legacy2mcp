@@ -34,8 +34,21 @@ jobs:
       - name: Lint (ruff)
         run: ruff check .
 
+      - name: Run test suite with coverage (Python 3.12)
+        if: matrix.python-version == '3.12'
+        run: pytest tests/ -v --cov=legacy2mcp --cov-report=term-missing --cov-report=html
+
       - name: Run test suite
+        if: matrix.python-version != '3.12'
         run: pytest tests/ -v
+
+      - name: Upload coverage HTML report
+        if: matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-html
+          path: htmlcov/
+          if-no-files-found: error
 
       - name: Verify tool discovery (WSDL -> MCP tools) still works
         run: |
