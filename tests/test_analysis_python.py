@@ -2438,3 +2438,54 @@ def test_route_call_from_another_library_is_not_starlette():
         routes = [Route("/", home)]
     """)
     assert result.entry_points == []
+
+
+def test_litestar_bare_decorators_and_path_converters():
+    result = _analyze("app.py", """
+        from litestar import get, post
+
+        @get("/users/{user_id:int}")
+        async def read_user(user_id: int) -> dict:
+            ...
+
+        @post(path="/users")
+        async def create_user(data: dict) -> dict:
+            ...
+    """)
+    assert [(ep.name, ep.framework, ep.method) for ep in result.entry_points] == [
+        ("GET /users/{user_id}", "litestar", "GET"),
+        ("POST /users", "litestar", "POST"),
+    ]
+    assert result.frameworks == {"litestar"}
+
+
+def test_litestar_decorator_takes_a_list_of_paths():
+    result = _analyze("app.py", """
+        from litestar import get
+
+        @get(["/a", "/b"])
+        async def both() -> None:
+            ...
+    """)
+    assert [(ep.name, ep.path) for ep in result.entry_points] == [("GET /a", "/a"), ("GET /b", "/b")]
+
+
+def test_litestar_router_and_controller_prefixes_nest():
+    result = _analyze("app.py", """
+        from litestar import Controller, Router, get
+
+        class UserController(Controller):
+            path = "/users"
+
+            @get("/{user_id:int}")
+            async def read_user(self, user_id: int) -> dict:
+                ...
+
+        @get("/health")
+        async def health() -> str:
+            ...
+
+        api = Router(path="/v1", route_handlers=[UserController, health])
+    """)
+    assert [ep.name for ep in result.entry_points] == ["GET /v1/users/{user_id}", "GET /v1/health"]
+    assert {ep.framework for ep in result.entry_points} == {"litestar"}
