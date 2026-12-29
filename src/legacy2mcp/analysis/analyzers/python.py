@@ -654,6 +654,8 @@ def classify_call(
         if parsed:
             return effect("db", parsed[0], parsed[1], verb=parsed[2])
         return effect("db", "unknown")
+    if last == "callproc" and receiver:  # DB-API: cur.callproc("purge_orders", args)
+        return effect("db", "unknown", (_str_const(call.args[0]) if call.args else None) or "")
     if last in {"save", "delete"} and receiver and call.args == [] and not receiver.startswith(("self", "os", "Path")):
         owner = receiver.split(".")[-1]
         return effect("db", "write", owner if owner[:1].isupper() else "")

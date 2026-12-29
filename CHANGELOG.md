@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **`analyze` no longer reports a stored procedure call as read-only.** Python's
+  `cursor.callproc()`, Java and Kotlin's `prepareCall()`, and `CALL p()`,
+  `EXEC p` or `{call p()}` in a call that otherwise reads (`db.run`,
+  `queryForList`, or after `SELECT 1;`) had no effect recorded, so the tool of
+  such a route was selected by default. They are now `db`/`unknown`, a low-risk
+  write to review, with the procedure's name. Re-run `analyze`, then `generate`.
+
 ### Added
 - **LDAP / Active Directory adapter, read-only** (#101): a new `type: ldap`
   adapter with up to four tools, only those listed under `operations`:
