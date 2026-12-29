@@ -420,15 +420,19 @@ def test_every_address_of_a_host_shares_one_timeout(monkeypatch):
         # Allow internal loopback connects (e.g. Windows asyncio socketpair).
         if not (isinstance(address, tuple) and address[:2] == ("192.0.2.1", 1)):
             return real_connect(self, address)
-        limits.append(self.gettimeout())
-        time.sleep(self.gettimeout())
+        limit = self.gettimeout()
+        limits.append(limit)
+        # Ensure monotonic clock advances past limit (Windows Sleep can wake a tick early).
+        until = time.monotonic() + limit
+        while (remaining := until - time.monotonic()) > 0:
+            time.sleep(remaining)
         raise TimeoutError
 
     monkeypatch.setattr(socket.socket, "connect", stall)
     with pytest.raises(AdapterError, match="did not answer in time"):
         _call(Hl7Adapter("hl7", _settings(host="emr.example", timeout_seconds=0.2)),
               "hl7_query_patient", {"patient_id": PATIENT})
-    assert sum(limits) <= 0.2 + 1e-6 + 1e-6
+    assert sum(limits) <= 0.2 + 1e-6
 
 
 def test_the_next_address_is_tried_when_one_refuses(monkeypatch):
