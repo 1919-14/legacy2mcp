@@ -2052,7 +2052,7 @@ to use `auth` and environment variables, independently of this media type.
 
 **EDI adapter config:**
 
-The EDI adapter uses a built-in X12 / UN/EDIFACT parser with no extra package dependencies. `list_documents` scans newest files first (by modification time), capped by `max_scan_files`.
+The EDI adapter uses a built-in X12 / UN/EDIFACT parser with no extra package dependencies. `list_documents` scans newest files first (by modification time), capped by `max_scan_files`. Files with a damaged or incomplete envelope (for example no `IEA`/`UNZ` trailer, or control numbers that don't match) are skipped by `list_documents` and are an error in `get_document`.
 
 | Key | Default | Meaning |
 |---|---|---|
