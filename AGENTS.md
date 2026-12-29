@@ -44,3 +44,6 @@ absolute path to config.yaml):
 
 Full docs: https://github.com/OWASP/legacy2mcp
 
+Contributing a new language or framework to `analyze`? Follow
+.claude/skills/legacy2mcp-add-analyzer/SKILL.md (Claude Code loads it as the
+`/legacy2mcp-add-analyzer` skill; other agents can read it directly).

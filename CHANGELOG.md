@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **A contributor skill for adding an analyzer.** Claude Code users working in
+  a clone get `/legacy2mcp-add-analyzer`
+  (`.claude/skills/legacy2mcp-add-analyzer/SKILL.md`), which walks through
+  `docs/adding-an-analyzer.md`: the claim and design note, the files to touch,
+  the rules reviewers check, tests, the golden file and the PR. The guide no
+  longer says only Python, JS/TS and Java are supported.
 - **Java RMI adapter** (#119): expose explicitly approved remote signatures
   as typed tools through a packaged Java source helper. Writes require
   explicit opt in. Tested offline with a loopback RMI registry.
