@@ -815,6 +815,30 @@ only `grpc.reflection.v1` (use `descriptor_set`), and `init --grpc-target`.
 7. **Errors quote no data**: they name the tool, the host and port, and what went
    wrong. Arguments are still written to the audit log like any adapter's.
 
+## Java RMI
+
+Use standard RMI only with trusted registries and services on an isolated
+network. Plain JRMP provides neither authentication nor encryption. Restrict
+outbound access to the configured registry and service. The helper checks
+the advertised host and ports and accepts only dynamic stubs for the selected
+remote interface. Treat the Java executable and every classpath entry as
+trusted code. Review DTO constructors and serialization behavior before use.
+
+The helper installs a JEP 290 filter before registry lookup. Lookup permits
+the expected interface and JDK proxy infrastructure. Calls permit the types
+derived from the selected signature and their serialization dependencies.
+Limits are 24 levels, 20,000 references, 10,000 array elements and 1 MiB at
+filter checkpoints. Strings and primitives can pass between checkpoints.
+The helper uses a separate JVM with a bounded heap, local classes and a
+deadline. A timeout can leave the outcome of a write unknown. Check the
+backend before retrying.
+
+Every method needs an explicit `write` declaration. A config author who
+marks a mutating method as a read exposes it by default. Review each overload
+and give the service account the minimum permissions it needs. The adapter
+redacts all argument values from audit events and suppresses bridge diagnostics.
+Keep credentials out of tool inputs, client JARs, JVM arguments and YAML.
+
 ## SAP RFC / BAPI adapter
 
 1. **Only explicitly named function modules are reachable.** Every tool is

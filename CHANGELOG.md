@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Java RMI adapter** (#119): expose explicitly approved remote signatures
+  as typed tools through a packaged Java source helper. Writes require
+  explicit opt in. Tested offline with a loopback RMI registry.
 - **LDAP / Active Directory adapter, read-only** (#101): a new `type: ldap`
   adapter with up to four tools, only those listed under `operations`:
   `find_user`, `find_group`, `user_groups` and a paged, capped
@@ -57,6 +60,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Traffic is not encrypted, and recursive types aren't supported. (#121)
 
 ### Fixed
+- **`analyze` no longer reports a stored procedure call as read-only.** Python's
+  `cursor.callproc()`, Java and Kotlin's `prepareCall()`, and `CALL p()`,
+  `EXEC p` or `{call p()}` in a call that otherwise reads (`db.run`,
+  `queryForList`, or after `SELECT 1;`) had no effect recorded, so the tool of
+  such a route was selected by default. They are now `db`/`unknown`, a low-risk
+  write to review, with the procedure's name. Re-run `analyze`, then `generate`.
+- **`analyze` rates PHP that runs another program** (#63): `exec`, `system`,
+  `shell_exec`, `passthru`, `popen`, `proc_open`, `pcntl_exec` and backticks are
+  now `process` effects, as in the other languages, instead of unresolved calls.
+  A command that isn't made only of string literals is high-risk.
 - **The `edi` adapter rejects damaged files it used to read in part or wrongly**
   (#435). These are now errors: a message without its closing `SE`/`UNT`, an
   interchange without its `IEA`/`UNZ` trailer, a closing control number that
