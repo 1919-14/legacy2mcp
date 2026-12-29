@@ -34,6 +34,9 @@ issues, not this file -- but in short, the biggest gaps today are:
   SDKs), and the first analyzer for another language. These are the best
   first contributions: [docs/good-first-issues.md](docs/good-first-issues.md)
   has a list of small, well-scoped ones with exact file pointers.
+  Adding an analyzer with Claude Code? The
+  [`legacy2mcp-add-analyzer`](.claude/skills/legacy2mcp-add-analyzer/SKILL.md)
+  skill walks you through [docs/adding-an-analyzer.md](docs/adding-an-analyzer.md).
 
 Full version-by-version history: [docs/roadmap.md](docs/roadmap.md).
 

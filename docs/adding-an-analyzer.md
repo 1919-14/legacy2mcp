@@ -1,13 +1,25 @@
 # Adding a language or framework to `legacy2mcp analyze`
 
-`legacy2mcp analyze` understands Python, JavaScript/TypeScript and Java today. Many
-legacy systems are written in something else: C#, PHP, Ruby, Go, VB6, COBOL.
-Each new language analyzer lets those teams map their business flows and generate
-a safe MCP server the same way.
+`legacy2mcp analyze` already understands many languages (the "What it finds"
+table in [analyze.md](analyze.md) lists them). Many legacy systems are written
+in something else: COBOL, RPG, Delphi, PowerBuilder, Progress ABL. Each new
+language analyzer lets those teams map their business flows and generate a safe
+MCP server the same way.
+
+> **Using Claude Code?** This repo ships a contributor skill,
+> [`legacy2mcp-add-analyzer`](../.claude/skills/legacy2mcp-add-analyzer/SKILL.md),
+> that walks you through this guide step by step: the claim and design note,
+> the files to touch, the rules reviewers check, tests and the PR. Open Claude
+> Code in your clone and ask it to add an analyzer, or run
+> `/legacy2mcp-add-analyzer`. Other coding agents can read the same file.
 
 Before you start, open a
 [New language or framework](https://github.com/OWASP/legacy2mcp/issues/new?template=new-analyzer.yml)
 issue (or comment on an existing one) so the work isn't duplicated.
+Wait to be assigned, and for a new language agree a short design note on the
+issue (parser, first-PR scope, entry points, side effects, what stays
+unresolved, offline tests) before writing code. Each contributor has one open
+claim at a time.
 
 ## Smaller first: a new framework in an existing language
 
@@ -64,6 +76,13 @@ Rules:
   `analyze` extra, with an `available()` check like
   [`analyzers/javascript.py`](../src/legacy2mcp/analysis/analyzers/javascript.py).
 - A file that fails to parse sets `Module.parse_error`; it must not crash the run.
+- Anything that can't be resolved (a handler, a callee, an include, an SQL
+  string) is recorded as an `unresolved` effect or an `unknown` op, never
+  dropped, so the flow can't come out `read_only`.
+- SQL text goes through `sql_effect()` in
+  [`analyzers/common.py`](../src/legacy2mcp/analysis/analyzers/common.py), and
+  running another program is the shared `process` kind (`verb="dynamic"` unless
+  the command is only string literals).
 
 ### 3. Register it
 
