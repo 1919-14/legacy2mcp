@@ -1742,6 +1742,66 @@ adapters:
           max_size: 50
 ```
 
+## Java RMI
+
+Use `type: rmi` for standard Java RMI with a registry and dynamic stubs.
+This adapter was tested offline with a loopback registry. Vendor EJB and JNDI
+providers need separate client support.
+
+You need a JDK 21 installation, a local Gson JAR (CI uses 2.11.0), and the
+reviewed client classes for your service. The wheel ships `RmiBridge.java`.
+The Java source launcher compiles it in memory for discovery and each call.
+You can check the classpath and signatures locally with
+`legacy2mcp inspect --config config.yaml`. The first invocation performs the
+registry lookup. See the [example config](../examples/rmi/config.template.yaml)
+and [RMI trust requirements](security.md#java-rmi).
+
+```yaml
+adapters:
+  - id: stock
+    type: rmi
+    config:
+      host: inventory.example.org
+      registry_port: 1099
+      service_port: 1200
+      classpath: [/opt/inventory/gson-2.11.0.jar, /opt/inventory/client.jar]
+      methods:
+        - tool: find
+          binding: Inventory
+          interface: com.example.Inventory
+          method: find
+          parameter_types: [java.lang.String]
+          write: false
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `host` | Registry host. The exported object must advertise this same host. |
+| `registry_port`, `service_port` | Registry port (default 1099) and required fixed object port. |
+| `java` | JDK launcher path or command (default `java`). |
+| `classpath` | Explicit absolute paths to Gson and trusted client JARs or class directories. |
+| `dto_classes` | Approved data classes by binary name, empty by default. |
+| `timeout_seconds` | Deadline per helper process including compilation, lookup and call (default 15). |
+| `allow_write_operations` | Defaults to false. Enables explicitly listed writes. |
+| `methods` | Required allowlist. Each entry needs all six fields shown above. |
+
+The example exposes `stock_find`. Each `tool` must be unique. The registry
+`binding`, remote `interface`, `method` and ordered `parameter_types` identify
+one overload. Use binary names such as `com.example.Outer$Item`, `int[]`,
+and `java.util.List` for a typed list. Use `[]` for a method with no arguments.
+Parameter names come from Java reflection (`arg0`, `arg1` unless compiled
+with `javac -parameters`). The output schema comes from the return type.
+
+The bridge accepts primitives, boxed values, strings, enums, arrays and
+`List<T>` with a concrete element class (wire implementation `ArrayList`).
+Use plain decimal strings for `BigDecimal` and integer strings for `BigInteger`.
+DTOs must be final serializable classes extending Object with a public
+zero argument constructor and public mutable fields. Nested DTOs need their
+own entries. All fields are required. Use `void` for an empty result.
+Discovery rejects recursive or unsupported types and nesting beyond eight
+levels. Each array or list accepts up to 10,000 items. The helper limits
+request and response JSON to 1 MiB each.
+
 ## SAP RFC / BAPI
 
 > [!WARNING]
@@ -1977,7 +2037,7 @@ Rhapsody, Cloverleaf or any other). See
 | `server.path` | `/mcp` | `http` only: the MCP endpoint's path |
 | `server.token_env` | — | `http` only: the environment variable holding the bearer token callers must send |
 | `adapters[].id` | — | prefix for this adapter's tool names |
-| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `ldap`, `mqtt`, `hl7`, `swift_mt`, `grpc`, `iso8583`, or `file_drop` |
+| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `rmi`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `ldap`, `mqtt`, `hl7`, `swift_mt`, `grpc`, `iso8583`, or `file_drop` |
 | `adapters[].authorization` | unset | allow/deny tool patterns and per-role patterns (see [Authorization](#authorization)) |
 | `authorization` | unset | caller roles (see [Authorization](#authorization)) |
 
@@ -2152,6 +2212,8 @@ to use `auth` and environment variables, independently of this media type.
 | `adapters[].config.operations[].name` / `.description` | — | one allowlisted operation; `name` is the tool-name suffix |
 | `adapters[].config.operations[].query` | — | the full GraphQL document; its variables become the tool's arguments |
 | `adapters[].config.operations[].operation_name` | unset | which operation to run, required when `query` holds more than one; only it and the document's fragments are sent |
+**Java RMI adapter config:** See [Java RMI](#java-rmi).
+
 **SAP RFC adapter config:**
 
 | Key | Default | Meaning |

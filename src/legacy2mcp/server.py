@@ -42,6 +42,7 @@ from legacy2mcp.adapters.opcua_adapter import OpcUaAdapter
 from legacy2mcp.adapters.queue_adapter import QueueAdapter
 from legacy2mcp.adapters.redis_adapter import RedisAdapter
 from legacy2mcp.adapters.rest_adapter import RestAdapter
+from legacy2mcp.adapters.rmi_adapter import RmiAdapter
 from legacy2mcp.adapters.sap_rfc_adapter import SapRfcAdapter
 from legacy2mcp.adapters.soap_adapter import SoapAdapter
 from legacy2mcp.adapters.swift_mt_adapter import SwiftMtAdapter
@@ -76,6 +77,8 @@ def build_adapter(adapter_config: AdapterConfig) -> BaseAdapter:
         return ElasticsearchAdapter(adapter_config.id, adapter_config.elasticsearch_settings())
     if adapter_config.type == "sap_rfc":
         return SapRfcAdapter(adapter_config.id, adapter_config.sap_rfc_settings())
+    if adapter_config.type == "rmi":
+        return RmiAdapter(adapter_config.id, adapter_config.rmi_settings())
     if adapter_config.type == "redis":
         return RedisAdapter(adapter_config.id, adapter_config.redis_settings())
 

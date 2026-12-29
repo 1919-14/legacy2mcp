@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Java RMI adapter** (#119): expose explicitly approved remote signatures
+  as typed tools through a packaged Java source helper. Writes require
+  explicit opt in. Tested offline with a loopback RMI registry.
 - **LDAP / Active Directory adapter, read-only** (#101): a new `type: ldap`
   adapter with up to four tools, only those listed under `operations`:
   `find_user`, `find_group`, `user_groups` and a paged, capped
