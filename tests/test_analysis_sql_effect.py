@@ -23,6 +23,30 @@ def test_plain_statements_and_read_only_ctes(sql, expected):
 
 
 @pytest.mark.parametrize("sql, expected", [
+    ("select*from orders", ("read", "orders", "SELECT")),
+    ("SELECT(id) FROM orders", ("read", "orders", "SELECT")),
+    ("SELECT'x' FROM orders", ("read", "orders", "SELECT")),
+    ('SELECT"id" FROM orders', ("read", "orders", "SELECT")),
+    ("SELECT/*+ INDEX(orders) */ * FROM orders", ("read", "orders", "SELECT")),
+    ("UPDATE[orders] SET paid = 1", ("write", "orders", "UPDATE")),
+    ("UPDATE`orders` SET paid = 1", ("write", "orders", "UPDATE")),
+    ("INSERT/*+ APPEND */INTO orders VALUES (1)", ("write", "orders", "INSERT")),
+    ("DELETE/**/FROM orders", ("write", "orders", "DELETE")),
+    ("DELETE--old rows\nFROM orders", ("write", "orders", "DELETE")),
+    ("WITH[old] AS (SELECT id FROM src) DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("SELECT 1; DELETE/**/FROM orders", ("write", "orders", "DELETE")),
+    ("SET NOCOUNT ON; UPDATE[orders] SET paid = 1", ("write", "orders", "UPDATE")),
+])
+def test_a_keyword_without_a_space_after_it(sql, expected):
+    assert sql_effect(sql) == expected
+
+
+@pytest.mark.parametrize("text", ["select('id')", "select(option)", "update('orders')", "delete(order)", "create-order"])
+def test_a_function_call_is_not_sql(text):
+    assert sql_effect(text) is None
+
+
+@pytest.mark.parametrize("sql, expected", [
     ("WITH old AS (SELECT id FROM orders) DELETE FROM invoices USING old", ("write", "invoices", "DELETE")),
     ("with s as (select 1) insert into audit select * from s", ("write", "audit", "INSERT")),
     ("WITH s AS (SELECT id FROM src) UPDATE orders SET paid = 1", ("write", "orders", "UPDATE")),
