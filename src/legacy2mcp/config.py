@@ -396,6 +396,9 @@ class DbQuerySettings(BaseModel):
     max_rows: int = 200
 
 
+PROCEDURE_NAME_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]*$"
+
+
 class DbProcedureSettings(BaseModel):
     """One allowlisted stored procedure or function, exposed as a
     `proc_<name>` tool. Only the name lives here: parameters, their
@@ -406,7 +409,7 @@ class DbProcedureSettings(BaseModel):
 
     # The routine's name exactly as the catalog has it. Also the tool-name
     # suffix, hence the plain-identifier rule (it's still quoted in the SQL).
-    name: str = Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+    name: str = Field(pattern=PROCEDURE_NAME_PATTERN)
     db_schema: str | None = Field(default=None, alias="schema")
     description: str = ""
     # We can't tell from the catalog what a procedure does, so every one
