@@ -38,6 +38,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   and secret-looking or nested fields are left out for review.
 
 ### Fixed
+- **The `edi` adapter rejects damaged files it used to read in part or wrongly**
+  (#435). These are now errors: a message without its closing `SE`/`UNT`, an
+  interchange without its `IEA`/`UNZ` trailer, a closing control number that
+  doesn't match its opening one, content outside an interchange, a misaligned
+  `ISA` header, a broken `UNA`, and joined interchanges with different
+  delimiters. `list_documents` skips such files, as it does other unreadable
+  ones. An EDIFACT `BGM` segment with no elements no longer crashes the parser,
+  a control character (0x1c-0x1f) set as the release character in `UNA` is no
+  longer ignored, and an `encoding` that isn't a text encoding gives a clean
+  error. Property-based tests cover random delimiters, cut-off and damaged files.
 - **REST tool errors include a short, redacted excerpt of the response body**
   (capped at 200 characters, stripped of control characters, with configured auth
   secrets redacted before truncation), while keeping response bodies out of the
