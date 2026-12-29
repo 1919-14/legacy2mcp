@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   as it does from a list. Such a route was listed as a read-only `GET` with its tool
   selected. A method named twice, such as `["post", "POST"]`, now gives one tool,
   not two. Re-run `analyze`, then `generate`.
+- **`analyze` follows a Java call into another class of the same file or package.**
+  With `class Cleaner` below `class Owners` in `Owners.java`, a route that called
+  `cleaner.clean()` came out read-only although `clean()` deletes, and so did one
+  that called `Cleaner.sweep()` on a class of its own package, which needs no import.
+  Re-run `analyze`, then `generate`.
 
 ## [0.15.0] - 2026-12-30
 
