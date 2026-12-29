@@ -429,10 +429,12 @@ def test_mutated_hl7_never_crashes_hangs_or_leaks_phi(
     tail=st.text(alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789|^", min_size=1, max_size=40),
 )
 def test_mixed_cr_and_lf_segment_ends_always_raise_adapter_error(prefix: str, tail: str) -> None:
-    mixed = f"{prefix}\rPID|1||{_PHI_ID}\nNTE|1||{tail}\r"
+    sentinel = f"TAIL-SENTINEL-73104-{tail}"
+    mixed = f"{prefix}\rPID|1||{_PHI_ID}\nNTE|1||{sentinel}\r"
     with pytest.raises(AdapterError, match="mixes line feeds") as exc_info:
         _parse(mixed)
-    assert _PHI_ID not in str(exc_info.value) and tail not in str(exc_info.value)
+    err = str(exc_info.value)
+    assert _PHI_ID not in err and sentinel not in err
 
 
 @settings(max_examples=40, deadline=500)
