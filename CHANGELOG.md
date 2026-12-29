@@ -66,6 +66,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Traffic is not encrypted, and recursive types aren't supported. (#121)
 
 ### Fixed
+- **REST tools send booleans as `true`/`false` in the URL** (#494). Query and
+  path arguments were written as Python's `True`/`False`, which some backends
+  don't read as booleans (Rails reads `"False"` as true).
+- **OpenAPI discovery keeps fields defined with `allOf`** (#497). Request
+  bodies and parameters built from `allOf` (a model extending another, or a
+  referenced field with its own description) lost their fields, type and enum.
+  Re-run `init`/`discover` to pick them up.
 - **`analyze` no longer reports a stored procedure call as read-only.** Python's
   `cursor.callproc()`, Java and Kotlin's `prepareCall()`, and `CALL p()`,
   `EXEC p` or `{call p()}` in a call that otherwise reads (`db.run`,

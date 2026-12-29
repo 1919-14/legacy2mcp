@@ -86,6 +86,7 @@ Microsoft Dataverse, which stores Dynamics 365 CRM data, describes its Web API i
 OData CSDL rather than OpenAPI. See
 [Connect Microsoft Dynamics 365](connecting/dynamics.md) for converting it, the
 access token, and a tested read-only allowlist.
+For the ERP products, see [Connect Business Central / NAV and Finance & Operations / AX](connecting/dynamics-erp.md) for local-fixture-tested configurations and a live-tenant checklist.
 
 A live database has a flag of its own (no menu entry): `--db-dialect`
 (`postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql`, `db2`, `teradata`, `firebird`, `sqlanywhere`, `openedge`, `sybase`, or `informix`) with `--db-dsn-env`, the environment
