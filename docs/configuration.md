@@ -1484,7 +1484,9 @@ taken, also when it differs only in upper and lower case, nothing is delivered.
 
 SFTP connects only when the server's key matches the one in the known_hosts file, or in the variable
 named by `host_key_env`. FTPS uses explicit TLS on port 21 and checks the certificate; implicit FTPS on
-port 990 is not supported. Plain FTP logs a warning when its tools are listed, and refuses a username
+port 990 is not supported. When using a private CA (`tls_ca_file_env`), Python 3.13+ (and newer OpenSSL builds)
+enforce strict X.509 verification (`VERIFY_X509_STRICT`), so the CA certificate must
+include `keyUsage = critical, keyCertSign, cRLSign`. Plain FTP logs a warning when its tools are listed, and refuses a username
 or password in the URL unless `allow_insecure_credentials: true`. FTP servers without `MLSD` give no
 reliable file times, so `modified` is null there; `size_bytes` is null when a server doesn't give the size.
 
@@ -1983,9 +1985,12 @@ reply short or the endpoint says it holds more (`DSC-1`); the rest is not fetche
 
 **TLS.** With `tls: true` the server's certificate and host name are always checked,
 against the system CAs or the bundle whose path is in the variable named by
-`tls_ca_file_env`. `tls_client_cert_env` and `tls_client_key_env` name the variables
-holding a client certificate and unencrypted key path for mutual TLS. Plain TCP is
-allowed, but `legacy2mcp inspect` and `run` warn that patient data is sent unencrypted.
+`tls_ca_file_env`. Python 3.13+ (and newer OpenSSL builds) enforce strict X.509
+verification (`VERIFY_X509_STRICT`), so a private CA certificate must include
+`keyUsage = critical, keyCertSign, cRLSign`. `tls_client_cert_env` and
+`tls_client_key_env` name the variables holding a client certificate and unencrypted
+key path for mutual TLS. Plain TCP is allowed, but `legacy2mcp inspect` and `run`
+warn that patient data is sent unencrypted.
 
 **HL7 adapter config:**
 
