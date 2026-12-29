@@ -58,6 +58,10 @@ separate job ([`mcp-compatibility.yml`](.github/workflows/mcp-compatibility.yml)
 that drives a real MCP `tools/list` / `tools/call` against the bundled demo
 through MCP Inspector.
 
+The `wheel-smoke-test` CI job installs the built wheel with `[analyze]` in a
+fresh virtual environment and runs the CLI outside the checkout. This catches
+missing package files that an editable install can hide.
+
 ## Working on `legacy2mcp analyze`
 
 **Adding a language or framework? See [docs/adding-an-analyzer.md](docs/adding-an-analyzer.md)**
