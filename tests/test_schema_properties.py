@@ -49,7 +49,7 @@ _SETTINGS = settings(
 _HAS_PROTOBUF = importlib.util.find_spec("google.protobuf") is not None
 
 
-def _sample_value(schema: dict[str, Any]) -> Any:
+def _sample_value(schema: dict[str, Any], optional: bool = True) -> Any:
     """One value that should validate against `schema`.
 
     The fragments these converters emit are small (a type, an optional
@@ -57,11 +57,26 @@ def _sample_value(schema: dict[str, Any]) -> Any:
     schema instead of generating from the source type again. For a pattern or
     a format it tries a few candidates and keeps the first that validates,
     which is also how a wrong pattern shows up as a failure here.
+
+    `optional=False` leaves out object properties that are not required, the
+    smallest shape a schema accepts. It is the fallback for a protobuf
+    message with a real oneof, which forbids two of its members at once.
     """
     if "enum" in schema:
         return schema["enum"][0]
     if "anyOf" in schema:
-        return _sample_value(schema["anyOf"][0])
+        # A union only has to accept the value through one branch, and a
+        # branch can be unsampleable on its own (a pattern none of the
+        # candidates below match), so try them in turn.
+        validator = Draft202012Validator(schema)
+        for member in schema["anyOf"]:
+            try:
+                value = _sample_value(member, optional)
+            except AssertionError:
+                continue
+            if validator.is_valid(value):
+                return value
+        raise AssertionError(f"no sample value satisfies {schema}")
     json_type = schema.get("type")
     if isinstance(json_type, list):
         json_type = json_type[0]
@@ -85,14 +100,15 @@ def _sample_value(schema: dict[str, Any]) -> Any:
         count = schema.get("minItems", 0)
         if "maxItems" in schema:
             count = min(count, schema["maxItems"])
-        return [_sample_value(items) for _ in range(count)]
+        return [_sample_value(items, optional) for _ in range(count)]
     if json_type == "object":
         properties = schema.get("properties") or {}
-        value = {name: _sample_value(properties[name]) for name in schema.get("required", [])}
+        names = list(properties) if optional else schema.get("required", [])
+        value = {name: _sample_value(properties[name], optional) for name in names}
         for pattern, item_schema in (schema.get("patternProperties") or {}).items():
             key = next((k for k in ("x", "0", "1", "true", "a b") if re.search(pattern, k)), None)
             if key is not None:
-                value[key] = _sample_value(item_schema)
+                value[key] = _sample_value(item_schema, optional)
         return value
     raise AssertionError(f"unhandled schema {schema}")
 
@@ -101,7 +117,11 @@ def _assert_callable_schema(schema: dict[str, Any]) -> None:
     Draft202012Validator.check_schema(schema)
     round_tripped = json.loads(json.dumps(schema))
     assert round_tripped == schema
-    Draft202012Validator(round_tripped).validate(_sample_value(round_tripped))
+    validator = Draft202012Validator(round_tripped)
+    value = _sample_value(round_tripped)
+    if not validator.is_valid(value):
+        value = _sample_value(round_tripped, optional=False)
+    validator.validate(value)
 
 
 # --------------------------------------------------------------------------
@@ -253,6 +273,14 @@ def test_xsd_types_stay_callable(type_obj):
 # protobuf request messages
 # --------------------------------------------------------------------------
 
+# The key types a protobuf map may use, which the converter turns into typed
+# `patternProperties` rather than one open pattern.
+_PROTO_MAP_KEYS = [
+    "TYPE_STRING", "TYPE_BOOL", "TYPE_INT32", "TYPE_SINT32", "TYPE_SFIXED32",
+    "TYPE_INT64", "TYPE_SINT64", "TYPE_SFIXED64", "TYPE_UINT32", "TYPE_FIXED32",
+    "TYPE_UINT64", "TYPE_FIXED64",
+]
+
 _PROTO_SCALARS = [
     "TYPE_STRING", "TYPE_BOOL", "TYPE_BYTES", "TYPE_DOUBLE", "TYPE_FLOAT",
     "TYPE_INT32", "TYPE_SINT32", "TYPE_SFIXED32", "TYPE_UINT32", "TYPE_FIXED32",
@@ -275,6 +303,7 @@ def _request_messages(draw: st.DrawFn) -> Any:
                 draw(st.sampled_from(["scalar", "scalar", "enum", "message", "map"])),
                 draw(st.sampled_from(["optional", "optional", "repeated"])),
                 draw(st.sampled_from(_PROTO_SCALARS)),
+                draw(st.sampled_from(_PROTO_MAP_KEYS)),
             )
         )
     return fields, enum_values, draw(st.integers(min_value=0, max_value=3))
@@ -297,7 +326,7 @@ def _build_request_message(spec: Any) -> Any:
 
     seen: set[str] = set()
     number = 1
-    for name, kind, label, scalar in fields:
+    for name, kind, label, scalar, key_type in fields:
         if name in seen:
             continue
         seen.add(name)
@@ -307,7 +336,7 @@ def _build_request_message(spec: Any) -> Any:
             entry_name = f"{name[0].upper()}{name[1:]}Entry"
             entry = request.nested_type.add(name=entry_name)
             entry.options.map_entry = True
-            entry.field.add(name="key", number=1, type=field_proto.TYPE_STRING)
+            entry.field.add(name="key", number=1, type=getattr(field_proto, key_type))
             entry.field.add(name="value", number=2, type=getattr(field_proto, scalar))
             request.field.add(
                 name=name,
