@@ -35,7 +35,12 @@ from fnmatch import fnmatchcase
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from legacy2mcp.adapters.base import AdapterError, BaseAdapter, ToolDefinition
+from legacy2mcp.adapters.base import (
+    AdapterError,
+    BaseAdapter,
+    ToolDefinition,
+    missing_ca_key_usage_message,
+)
 from legacy2mcp.config import (
     FileDropAdapterSettings,
     FileDropSettings,
@@ -528,6 +533,11 @@ class _FtpSession(_Session):
             try:
                 ftp.auth()  # before login, so nothing is sent if TLS fails
             except ssl.SSLCertVerificationError as exc:
+                message = missing_ca_key_usage_message(
+                    exc, f"the FTPS server at {target.where}"
+                )
+                if message is not None:
+                    raise AdapterError(message) from exc
                 raise AdapterError(
                     f"The certificate of the FTPS server at {target.where} could not be verified."
                 ) from exc
