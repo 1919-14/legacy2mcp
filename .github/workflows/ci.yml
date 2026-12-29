@@ -36,6 +36,9 @@ jobs:
 
       - name: Run test suite with coverage (Python 3.12)
         if: matrix.python-version == '3.12'
+        # Lower tracing overhead than ctrace on 3.12 so timing-sensitive tests stay reliable.
+        env:
+          COVERAGE_CORE: sysmon
         run: pytest tests/ -v --cov=legacy2mcp --cov-report=term-missing --cov-report=html
 
       - name: Run test suite
