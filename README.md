@@ -161,6 +161,24 @@ Add it to your MCP client (Claude Desktop, Claude Code, Cursor, VS Code). Per-cl
 }
 ```
 
+### Use it from your coding agent
+
+legacy2mcp ships as an agent plugin with skills that walk the agent through connecting a source, analyzing a codebase and wiring the server into your client (read-only by default):
+
+```bash
+# Claude Code
+claude plugin marketplace add OWASP/legacy2mcp
+claude plugin install legacy2mcp@legacy2mcp
+
+# Codex
+codex plugin marketplace add OWASP/legacy2mcp
+
+# Gemini CLI / Antigravity
+gemini extensions install https://github.com/OWASP/legacy2mcp
+```
+
+Cursor, Grok Build and OpenClaw: see [plugins/legacy2mcp/README.md](plugins/legacy2mcp/README.md).
+
 The full walkthrough is in the [analyze guide](docs/analyze.md) and the [CLI guide](docs/cli.md). See also a [sample report from a real open-source app](docs/sample-report/).
 
 ## Supported frameworks
