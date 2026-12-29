@@ -324,12 +324,22 @@ def _build_request_message(spec: Any) -> Any:
         enum.value.add(name=value, number=number)
     request = file_proto.message_type.add(name="Req")
 
+    # Two field names can still collide on json_name (`a` and `a_` both become
+    # `a`), which the descriptor pool rejects, so a name is only taken when its
+    # underscores are stripped is free too.
     seen: set[str] = set()
+
+    def claim(name: str) -> bool:
+        key = name.replace("_", "")
+        if key in seen:
+            return False
+        seen.add(key)
+        return True
+
     number = 1
     for name, kind, label, scalar, key_type in fields:
-        if name in seen:
+        if not claim(name):
             continue
-        seen.add(name)
         repeated = label == "repeated"
         label_value = field_proto.LABEL_REPEATED if repeated else field_proto.LABEL_OPTIONAL
         if kind == "map":
@@ -370,8 +380,12 @@ def _build_request_message(spec: Any) -> Any:
     if oneof_members >= 2:
         request.oneof_decl.add(name="choice")
         for index in range(oneof_members):
+            # A drawn field can be called o0, so step past any name in use.
+            member = f"o{index}"
+            while not claim(member):
+                member += "x"
             request.field.add(
-                name=f"o{index}",
+                name=member,
                 number=number,
                 type=field_proto.TYPE_STRING,
                 label=field_proto.LABEL_OPTIONAL,
