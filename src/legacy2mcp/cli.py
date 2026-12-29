@@ -279,7 +279,8 @@ def _analyze_ai_step(args: argparse.Namespace, analysis) -> None:
         out = Path(args.out) / "ai-payload.json"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps([{"task": r.task, "system": r.system, "user": json.loads(r.user),
-                                    "max_tokens": r.max_tokens} for r in plan.requests], indent=2) + "\n")
+                                    "max_tokens": r.max_tokens} for r in plan.requests], indent=2) + "\n",
+                       encoding="utf-8")
         print(f"  Dry run: wrote the exact payloads to {out}; nothing was sent.")
         return
     if not args.yes:
@@ -454,15 +455,20 @@ def _cmd_discover(args: argparse.Namespace) -> None:
         try:
             config_dict, todos = classify.build_config_from_contract(contract)
         except ContractError as exc:
-            # Not every contract is runnable yet (db_proc-only, say)
-            # -- that's not a discover failure, just nothing to demo.
+            # Not every contract converts cleanly (e.g., unsupported dialect
+            # or mixed source kinds) -- not a discover failure, just nothing to demo.
             print(f"Skipping the demo -- {exc}", file=sys.stderr)
             return
-        if config_dict["adapters"][0]["type"] == "queue" and not _config_is_runnable(config_dict):
-            # Every queue tool call would fail without a broker to talk to.
-            url_env = config_dict["adapters"][0]["config"]["url_env"]
+        adapter = config_dict["adapters"][0]
+        demo_hint = {
+            "queue": ("url_env", "your broker's URL"),
+            "db": ("dsn_env", "your database DSN"),
+        }.get(adapter["type"])
+        if demo_hint and not _config_is_runnable(config_dict):
+            env_key, target = demo_hint
+            env_name = adapter["config"][env_key]
             print(
-                f"Skipping the demo -- set {url_env} to your broker's URL, then run "
+                f"Skipping the demo -- set {env_name} to {target}, then run "
                 f"`legacy2mcp demo --from-contract {out_path}`.",
                 file=sys.stderr,
             )
@@ -945,7 +951,7 @@ def _cmd_init(args: argparse.Namespace) -> None:
     if adapter_type == "rest":
         tool_count = len(adapter_settings["endpoints"])
     elif adapter_type == "db":
-        tool_count = len(adapter_settings["tables"])
+        tool_count = len(adapter_settings.get("tables", [])) + len(adapter_settings.get("procedures", []))
     elif adapter_type == "queue":
         tool_count = len(adapter_settings["queues"])
     elif adapter_type == "mongodb":

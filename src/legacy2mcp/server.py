@@ -34,8 +34,10 @@ from legacy2mcp.adapters.grpc_adapter import GrpcAdapter
 from legacy2mcp.adapters.hl7_adapter import Hl7Adapter
 from legacy2mcp.adapters.iso8583_adapter import Iso8583Adapter
 from legacy2mcp.adapters.jms_adapter import JmsAdapter
+from legacy2mcp.adapters.ldap_adapter import LdapAdapter
 from legacy2mcp.adapters.mongodb_adapter import MongoAdapter
 from legacy2mcp.adapters.mqtt_adapter import MqttAdapter
+from legacy2mcp.adapters.oncrpc_adapter import OncRpcAdapter
 from legacy2mcp.adapters.opcua_adapter import OpcUaAdapter
 from legacy2mcp.adapters.queue_adapter import QueueAdapter
 from legacy2mcp.adapters.redis_adapter import RedisAdapter
@@ -85,10 +87,14 @@ def build_adapter(adapter_config: AdapterConfig) -> BaseAdapter:
         return SwiftMtAdapter(adapter_config.id, adapter_config.swift_mt_settings())
     if adapter_config.type == "mongodb":
         return MongoAdapter(adapter_config.id, adapter_config.mongodb_settings())
+    if adapter_config.type == "ldap":
+        return LdapAdapter(adapter_config.id, adapter_config.ldap_settings())
     if adapter_config.type == "mqtt":
         return MqttAdapter(adapter_config.id, adapter_config.mqtt_settings())
     if adapter_config.type == "hl7":
         return Hl7Adapter(adapter_config.id, adapter_config.hl7_settings())
+    if adapter_config.type == "oncrpc":
+        return OncRpcAdapter(adapter_config.id, adapter_config.oncrpc_settings())
     if adapter_config.type == "grpc":
         return GrpcAdapter(adapter_config.id, adapter_config.grpc_settings())
     if adapter_config.type == "opcua":

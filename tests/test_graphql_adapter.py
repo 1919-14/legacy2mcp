@@ -253,6 +253,80 @@ def test_missing_token_env_is_an_adapter_error(monkeypatch):
         asyncio.run(_adapter().invoke("billing_get_invoice", {"id": "1"}))
 
 
+def test_bearer_token_redacted_in_request_exception(monkeypatch):
+    import requests
+
+    secret = "super-secret-bearer-token-xyz"
+    monkeypatch.setenv("GRAPHQL_TOKEN", secret)
+    adapter = _adapter()
+
+    def boom(*args, **kwargs):
+        raise requests.exceptions.ConnectionError(f"failed with Authorization: Bearer {secret}")
+
+    monkeypatch.setattr(requests, "post", boom)
+    with pytest.raises(AdapterError) as exc_info:
+        asyncio.run(adapter.invoke("billing_get_invoice", {"id": "1"}))
+    assert secret not in str(exc_info.value)
+    assert "[redacted]" in str(exc_info.value)
+
+
+def test_bearer_token_redacted_before_error_truncation(monkeypatch):
+    import requests
+
+    secret = "super-secret-bearer-token-1234567890"
+    monkeypatch.setenv("GRAPHQL_TOKEN", secret)
+    adapter = _adapter()
+
+    class _FakeResponse:
+        ok = True
+        status_code = 200
+
+        def json(self):
+            return {"errors": [{"message": ("x" * 190) + secret + " tail"}]}
+
+    monkeypatch.setattr(requests, "post", lambda *args, **kwargs: _FakeResponse())
+    with pytest.raises(AdapterError) as exc_info:
+        asyncio.run(adapter.invoke("billing_get_invoice", {"id": "1"}))
+    message = str(exc_info.value)
+    assert "super-secret" not in message
+    assert secret not in message
+    assert "[redacted]" in message
+
+
+def test_basic_auth_secrets_redacted_in_errors(monkeypatch):
+    import base64
+
+    import requests
+
+    password = "basic-secret-password!"
+    encoded = base64.b64encode(f"svc:{password}".encode("utf-8")).decode("ascii")
+    monkeypatch.setenv("GRAPHQL_PASS", password)
+    settings = GraphQLAdapterSettings.model_validate(
+        {
+            "url": URL,
+            "auth": {"type": "basic", "username": "svc", "password_env": "GRAPHQL_PASS"},
+            "operations": [{"name": "get_invoice", "query": GET_INVOICE}],
+        }
+    )
+    adapter = GraphQLAdapter("billing", settings)
+    adapter.discover_tools()
+
+    class _FakeResponse:
+        ok = True
+        status_code = 200
+
+        def json(self):
+            return {"errors": [{"message": f"bad auth {encoded} for {password}"}]}
+
+    monkeypatch.setattr(requests, "post", lambda *args, **kwargs: _FakeResponse())
+    with pytest.raises(AdapterError) as exc_info:
+        asyncio.run(adapter.invoke("billing_get_invoice", {"id": "1"}))
+    message = str(exc_info.value)
+    assert password not in message
+    assert encoded not in message
+    assert "[redacted]" in message
+
+
 def test_end_to_end_call_is_audit_logged(tmp_path):
     config = Legacy2McpConfig(
         server=ServerConfig(name="test"),

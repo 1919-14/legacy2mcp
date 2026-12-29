@@ -1194,6 +1194,83 @@ names look like secrets, and nested objects or arrays, are left out and listed i
 `--mongo-collections` picks the collections; without it, a database with more than
 `--mongo-max-collections` (default 25) collections is refused.
 
+## Look people and groups up in LDAP or Active Directory
+
+```bash
+pip install "legacy2mcp[ldap]"   # adds ldap3
+```
+
+```yaml
+# config.yaml
+adapters:
+  - id: corp
+    type: ldap
+    config:
+      url_env: CORP_LDAP_URL                # ldaps://dc1.corp.example:636, never in the YAML
+      bind_dn_env: CORP_LDAP_BIND_DN        # leave both bind_* keys out for an anonymous bind
+      bind_password_env: CORP_LDAP_PASSWORD
+      base_dn: dc=corp,dc=example
+      operations: [find_user, find_group, user_groups, group_members]
+      user_object_class: user               # Active Directory; `person` or `inetOrgPerson` elsewhere
+      group_object_class: group             # `groupOfNames` on OpenLDAP
+      search_attributes: [sAMAccountName, mail]          # what the model may match on
+      return_attributes: [sAMAccountName, mail, displayName, title, manager, cn, description]
+      max_results: 50
+      max_group_members: 200
+      timeout_seconds: 10
+```
+
+Each entry in `operations` becomes one read-only tool. The arguments of every tool are the
+`search_attributes` (exact string values, combined with AND; give at least one) plus an
+optional `limit`. The model never writes a filter: the adapter escapes each value (RFC 4515)
+and builds the filter itself, so `*` or `)(` in a value only ever match those characters.
+
+| Tool | What it returns |
+|---|---|
+| `corp_find_user` | user entries that match, at most `max_results` |
+| `corp_find_group` | group entries that match, at most `max_results` |
+| `corp_user_groups` | the groups whose `member_attribute` lists the one user that matches |
+| `corp_group_members` | the users whose `member_of_attribute` names the one group that matches, read in pages of `page_size`, at most `max_group_members` |
+
+```text
+corp_find_user {"sAMAccountName": "alice"}
+-> {"entries": [{"dn": "cn=alice,ou=people,dc=corp,dc=example",
+                 "sAMAccountName": ["alice"], "mail": ["alice@corp.example"],
+                 "displayName": ["Alice Liddell"]}],
+    "count": 1, "truncated": false}
+```
+
+Each entry carries its `dn` and only the `return_attributes` it has, every value as a list of
+strings (binary values such as `objectGUID` as base64). `user_groups` and `group_members` need
+the search to match exactly one user or group: none gives `"found": false`, more than one is an
+error asking for another attribute. `group_members` searches on `memberOf`, which Active
+Directory keeps; OpenLDAP needs the `memberof` overlay.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `url_env` | — | env var holding the server URL, `ldaps://` or `ldap://` |
+| `bind_dn_env` / `bind_password_env` | unset | env vars holding the bind DN and its password; set both, or neither for an anonymous bind |
+| `start_tls` | `false` | upgrade an `ldap://` connection with StartTLS before binding |
+| `ca_file_env` | system store | env var holding a CA bundle file to verify the server certificate |
+| `allow_insecure_credentials` | `false` | allow a password bind over plain `ldap://` without StartTLS (lab or isolated network only) |
+| `base_dn` | — | every search runs under this DN |
+| `operations` | — | which of `find_user`, `find_group`, `user_groups`, `group_members` become tools |
+| `user_object_class` / `group_object_class` | `person` / `group` | the `objectClass` that marks a user and a group |
+| `member_attribute` / `member_of_attribute` | `member` / `memberOf` | the group attribute listing member DNs, and the user attribute listing group DNs |
+| `search_attributes` | — | attributes the model may match on (equality only) |
+| `return_attributes` | — | attributes returned for each entry |
+| `max_results` | `50` | most entries one `find_user`, `find_group` or `user_groups` call returns (1-1000) |
+| `max_group_members` | `200` | most members one `group_members` call returns (1-5000) |
+| `page_size` | `100` | members read per page |
+| `timeout_seconds` | `10` | connect and receive timeout, and each search's server-side time limit |
+| `allow_write_operations` | `false` | no write tools exist; kept so the safe default is explicit |
+
+Attributes that hold passwords, hashes or keys (`userPassword`, `unicodePwd`, LAPS passwords,
+`msDS-KeyCredentialLink` and similar) are dropped from both lists, with a warning, and from
+every result. A template lives at
+[`examples/ldap/config.template.yaml`](../examples/ldap/config.template.yaml); see
+[security.md](security.md#ldap-adapter) for how searches are bounded.
+
 ## Point it at MQTT telemetry
 
 ```bash
@@ -1496,6 +1573,80 @@ and on every call. Calls are never retried, by the adapter or by gRPC itself.
 A template lives at [`examples/grpc/config.template.yaml`](../examples/grpc/config.template.yaml).
 Tool names don't include the service, so two listed operations with the same
 method name are a config error.
+
+## Point it at an ONC RPC (Sun RPC) service
+
+No extra to install. The tools come from the service's `.x` file.
+
+```yaml
+# config.yaml
+adapters:
+  - id: billing
+    type: oncrpc
+    config:
+      host: rpc.example.internal
+      port: 20049                  # leave out to ask the host's portmapper
+      definition: ./billing.x      # relative to this file
+      program: BILLING_PROG
+      version: BILLING_VERS
+      allow_write_operations: false
+      procedures:                  # only these can become tools
+        - name: GET_BALANCE
+        - name: LOOKUP_ACCOUNT
+          read_only: true          # a read without a read verb
+        - name: POST_PAYMENT       # a write: hidden until writes are allowed
+```
+
+| Key | Meaning |
+|---|---|
+| `host` | Host name or IP address. IPv6 works with or without brackets. |
+| `port` | TCP port. It always wins. Without it, each call first asks the portmapper on `host` (port 111). |
+| `definition` | The `.x` file, at most 1 MiB. |
+| `program`, `version` | The names of the `program` and `version` blocks in it. |
+| `allow_write_operations` | `false` by default. |
+| `timeout_seconds` | One limit for a whole call, port lookup included. Default 15, at most 300. DNS lookup isn't covered. |
+| `max_response_bytes` | Limit on one reply. Default 1 MiB, at most 64 MiB. |
+| `procedures` | Each has a `name` and optionally `read_only: true` or `write: true`. |
+
+Each listed procedure becomes one tool, such as **`billing_GET_BALANCE`**. A
+single struct argument gives its fields as the tool's arguments. Any other single
+argument is `arg`, and several arguments (`rpcgen -N`) are `arg1`, `arg2` and
+so on.
+
+| XDR | JSON |
+|---|---|
+| `int`, `short`, `char` and their unsigned forms | integer (`long` is 32 bits) |
+| `hyper`, `unsigned hyper` | decimal string |
+| `float`, `double` | number; a reply's `NaN` and infinities are strings |
+| `bool` | boolean |
+| `enum` | the member's name |
+| `string` | string; the `<N>` limit counts UTF-8 bytes, and NUL is refused |
+| `opaque` | base64 string |
+| fixed and variable arrays | array |
+| `struct` | object with no extra fields; `*` fields are optional or null |
+| `union` | object with the discriminant and its arm's field |
+
+**Reads and writes.** A procedure is a read when its name starts with a read verb
+(`get`, `list`, `read`, `fetch`, `find`, `search`, `describe`) as a whole word.
+In a name that starts in capitals the verb must be followed by `_`, a digit or
+nothing: `GET_BALANCE` is a read; `LISTEN` and `GETATTRv3` are writes. `READ_AND_CLEAR`
+also counts as a read, so mark anything like that `write: true`. `read_only:
+true` exposes a procedure without the write gate; review it as you would a write.
+
+**Limits.** TCP and `AUTH_NONE` only, with no encryption (see
+[security.md](security.md#onc-rpc-adapter)). Calls are never retried. Every
+listed procedure's types must be usable, or startup fails and names the problem:
+no recursive types (linked lists), `quadruple`, or inline `struct`/`enum`/`union`,
+at most 32 levels and 5,000 type nodes. Types that only the C headers define,
+such as `netobj`, are unknown unless the file defines them, and a file with a
+string constant (`const X = "..."`) is rejected. A file that uses `#include` or `#ifdef` must be preprocessed first
+(`cpp -P service.x > service.flat.x`). Strings must be UTF-8: a reply with other
+bytes is an error.
+
+The portmapper reports the port the server itself registered. Behind NAT or port
+mapping (a container, for example) that can be wrong, so set `port`.
+
+A template lives at [`examples/oncrpc/config.template.yaml`](../examples/oncrpc/config.template.yaml).
 
 ## Point it at a GraphQL API
 
@@ -1826,7 +1977,7 @@ Rhapsody, Cloverleaf or any other). See
 | `server.path` | `/mcp` | `http` only: the MCP endpoint's path |
 | `server.token_env` | — | `http` only: the environment variable holding the bearer token callers must send |
 | `adapters[].id` | — | prefix for this adapter's tool names |
-| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `mqtt`, `hl7`, `swift_mt`, `grpc`, `iso8583`, or `file_drop` |
+| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `ldap`, `mqtt`, `hl7`, `swift_mt`, `grpc`, `iso8583`, or `file_drop` |
 | `adapters[].authorization` | unset | allow/deny tool patterns and per-role patterns (see [Authorization](#authorization)) |
 | `authorization` | unset | caller roles (see [Authorization](#authorization)) |
 
@@ -2052,7 +2203,7 @@ to use `auth` and environment variables, independently of this media type.
 
 **EDI adapter config:**
 
-The EDI adapter uses a built-in X12 / UN/EDIFACT parser with no extra package dependencies. `list_documents` scans newest files first (by modification time), capped by `max_scan_files`.
+The EDI adapter uses a built-in X12 / UN/EDIFACT parser with no extra package dependencies. `list_documents` scans newest files first (by modification time), capped by `max_scan_files`. Files with a damaged or incomplete envelope (for example no `IEA`/`UNZ` trailer, or control numbers that don't match) are skipped by `list_documents` and are an error in `get_document`.
 
 | Key | Default | Meaning |
 |---|---|---|
