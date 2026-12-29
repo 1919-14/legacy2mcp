@@ -66,10 +66,10 @@ def test_header_value_never_persisted_only_a_note(tmp_path):
 
 
 def test_body_field_value_never_persisted_except_as_gated_enum(tmp_path):
-    entries = [_entry("POST", "https://api.example.com/orders", body={"total": 42.5, "note": "a one-off secret-ish note"})]
+    entries = [_entry("POST", "https://api.example.com/orders", body={"total": 8765.43, "note": "a one-off secret-ish note"})]
     contract = contract_from_har(_write_har(tmp_path, entries))
     rendered = contract.model_dump_json()
-    assert "42.5" not in rendered
+    assert "8765.43" not in rendered
     assert "secret-ish" not in rendered
 
 
