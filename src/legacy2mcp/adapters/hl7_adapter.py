@@ -42,7 +42,12 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
-from legacy2mcp.adapters.base import AdapterError, BaseAdapter, ToolDefinition
+from legacy2mcp.adapters.base import (
+    AdapterError,
+    BaseAdapter,
+    ToolDefinition,
+    missing_ca_key_usage_message,
+)
 from legacy2mcp.config import (
     Hl7AdapterSettings,
     Hl7QueryParamSettings,
@@ -144,6 +149,14 @@ def mllp_exchange(
                     )
     except TimeoutError as exc:
         raise AdapterError(f"The HL7 endpoint {where} did not answer in time.") from exc
+    except ssl.SSLCertVerificationError as exc:
+        message = missing_ca_key_usage_message(exc, f"the HL7 endpoint {where}")
+        if message is not None:
+            raise AdapterError(message) from exc
+        raise AdapterError(
+            f"Could not exchange a message with the HL7 endpoint {where}: "
+            f"{type(exc).__name__}: {exc}"
+        ) from exc
     except (OSError, UnicodeError) as exc:  # UnicodeError: a host name IDNA can't encode
         raise AdapterError(
             f"Could not exchange a message with the HL7 endpoint {where}: "
