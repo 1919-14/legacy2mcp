@@ -325,12 +325,14 @@ class DbAdapter(BaseAdapter):
         self, conn: Any, table: DbTableSettings, allowed_names: list[str], arguments: dict[str, Any]
     ) -> list[dict[str, Any]]:
         limit = arguments.get("limit", table.max_rows)
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            raise AdapterError("Argument 'limit' must be a positive integer.")
         filters = {k: v for k, v in arguments.items() if k != "limit"}
         # Defense in depth: filter names are interpolated into the SQL text, so
         # never rely on upstream schema validation alone.
-        unknown = [k for k in filters if k not in allowed_names]
-        if unknown:
-            raise AdapterError(f"Table '{table.name}': column(s) {sorted(unknown)} are not selectable.")
+        not_filterable = [k for k in filters if k not in table.filterable_columns]
+        if not_filterable:
+            raise AdapterError(f"Table '{table.name}': column(s) {sorted(not_filterable)} are not filterable.")
 
         cols_sql = ", ".join(self.dialect.quote_ident(c) for c in allowed_names)
         qualified = self.dialect.qualify(table.name, table.db_schema)

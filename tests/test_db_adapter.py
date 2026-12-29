@@ -114,6 +114,31 @@ async def test_select_respects_max_rows_cap(db_path):
     adapter.close()
 
 
+@pytest.mark.asyncio
+async def test_select_rejects_unfilterable_selectable_column(db_path):
+    table = DbTableSettings.model_validate(
+        {"name": "orders", "columns": ["id", "status", "customer_email"], "filterable_columns": ["status"]}
+    )
+    adapter = DbAdapter("db", _settings(db_path, tables=[table]), dialect=SqliteTestDialect())
+    adapter.discover_tools()
+
+    with pytest.raises(AdapterError, match="customer_email.*not filterable"):
+        await adapter.invoke("db_select_orders", {"customer_email": "a@example.com"})
+    adapter.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_limit", [0, -1, True, False, "2", 1.5, None])
+async def test_select_rejects_invalid_limit(db_path, bad_limit):
+    table = DbTableSettings.model_validate({"name": "orders", "max_rows": 5})
+    adapter = DbAdapter("db", _settings(db_path, tables=[table]), dialect=SqliteTestDialect())
+    adapter.discover_tools()
+
+    with pytest.raises(AdapterError, match="Argument 'limit' must be a positive integer."):
+        await adapter.invoke("db_select_orders", {"limit": bad_limit})
+    adapter.close()
+
+
 def test_column_allowlist_restricts_exposed_columns(db_path):
     table = DbTableSettings.model_validate({"name": "orders", "columns": ["id", "status"]})
     settings = _settings(db_path, tables=[table])
