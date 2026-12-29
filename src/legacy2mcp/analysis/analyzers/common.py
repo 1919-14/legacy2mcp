@@ -64,6 +64,15 @@ _SQL_WRITE_RE = re.compile(
     r"(?:TABLE|VIEW|INDEX|SEQUENCE|SCHEMA|DATABASE|TRIGGER|PROCEDURE|PROC|FUNCTION)\b)",
     re.IGNORECASE | re.DOTALL,
 )
+# A statement keyword needs no space before `*`, a quoted name or a comment: `SELECT*FROM t`,
+# `UPDATE[orders]`, `INSERT/*+ APPEND */INTO t`. A bracket or a string can also follow SELECT,
+# but only counts as SQL with a FROM after it, as `select('id')` is common in other code.
+_SQL_GLUED_VERB_RE = re.compile(
+    r"(?:SELECT(?=\*|[(\'].*\bFROM\b)"
+    r"|(?:SELECT|UPDATE|TRUNCATE|WITH)(?=[\"`\[])"
+    r"|(?:SELECT|INSERT|UPDATE|DELETE|MERGE|REPLACE|UPSERT|TRUNCATE|CREATE|ALTER|DROP|WITH|EXPLAIN|SHOW)(?=/\*|--))",
+    re.IGNORECASE | re.DOTALL,
+)
 # T-SQL needs no `;` between statements: `SET NOCOUNT ON DELETE FROM orders`. Only
 # these openings are searched for one, as "Set a date, then delete from ..." is prose.
 _TSQL_OPENING_RE = re.compile(
@@ -298,6 +307,12 @@ def _sql_name(sql: str, code: str, position: int) -> str:
     return "".join(parts)
 
 
+def _sql_space_verb(statement: str) -> str:
+    """The statement with a space after its first keyword, when SQL let it be left out."""
+    glued = _SQL_GLUED_VERB_RE.match(statement)
+    return f"{glued.group()} {statement[glued.end():]}" if glued else statement
+
+
 def _select_kind(statement: str, verb: str, bracket_names: bool) -> tuple[str, str]:
     """(verb, op) of a query, which writes when it is a SELECT ... INTO."""
     if sql_select_into(sql_code(statement, bracket_names)) >= 0:
@@ -326,6 +341,7 @@ def _sql_statement_effect(stripped: str, bracket_names: bool) -> tuple[str, str,
     """`sql_effect` for one statement with no surrounding whitespace."""
     if not stripped:
         return None
+    stripped = _sql_space_verb(stripped)
     verb = stripped.split(None, 1)[0].upper()
     if verb == "WITH":
         # The CTEs or the statement after them can write.
@@ -431,6 +447,7 @@ def _sql_effect(sql: str, bracket_names: bool) -> tuple[str, str, str] | None:
         if effect is None:
             continue
         if first is None:
+            statement_code = _sql_space_verb(statement_code)
             verb = statement_code.split(None, 1)[0].upper()
             if effect[0] == "read" or (verb in SQL_WRITE_VERBS and not _SQL_WRITE_RE.match(statement_code)):
                 continue
