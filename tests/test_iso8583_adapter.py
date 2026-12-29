@@ -118,8 +118,9 @@ def test_load_config_normalizes_whitespace_and_tilde_spec_paths(tmp_path, monkey
     specs_dir = tmp_path / "specs"
     specs_dir.mkdir()
     spec_file = specs_dir / "synthetic_spec.json"
-    spec_file.write_text(SPEC_PATH.read_text())
+    spec_file.write_text(SPEC_PATH.read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     config_file = tmp_path / "config.yaml"
     config_file.write_text(
         """server:
@@ -142,7 +143,9 @@ def test_iso8583_spec_settings_reject_nul_path():
         Iso8583AdapterSettings(specs=[{"name": "synthetic", "path": "specs/a\x00b.json"}])
 
 
-def test_load_config_rejects_unresolvable_tilde_with_config_error(tmp_path):
+def test_load_config_rejects_unresolvable_tilde_with_config_error(tmp_path, monkeypatch):
+    for var in ("HOME", "USERPROFILE", "HOMEPATH", "HOMEDRIVE"):
+        monkeypatch.delenv(var, raising=False)
     config_file = tmp_path / "config.yaml"
     config_file.write_text(
         """server:

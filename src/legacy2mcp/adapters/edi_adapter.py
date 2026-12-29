@@ -47,6 +47,10 @@ _EDIFACT_MESSAGE_NAMES = {
 }
 
 
+# Whitespace, NUL and Ctrl-Z that file transfers leave after the last segment.
+_PADDING = " \t\r\n\x00\x1a"
+
+
 def _split_edifact_tokens(text: str, delimiter: str, release: str) -> list[str]:
     """Split `text` on unescaped `delimiter`, keeping `release` pairs as they are:
     a token may still have to be split on another delimiter."""
@@ -76,6 +80,12 @@ def _parse_edifact_element(text: str, component_sep: str, release: str) -> str |
         for component in _split_edifact_tokens(text, component_sep, release)
     ]
     return components if len(components) > 1 else components[0]
+
+
+def _same_control(opening: str, closing: list[Any]) -> bool:
+    """Whether a closing segment repeats the control number of its opening segment."""
+    value = closing[1] if len(closing) > 1 else ""
+    return isinstance(value, str) and value.strip().lstrip("0") == opening.strip().lstrip("0")
 
 
 def _x12_summary(code: str, segments: list[dict[str, Any]]) -> dict[str, Any]:
@@ -144,13 +154,16 @@ def _x12_summary(code: str, segments: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _parse_x12(raw: str) -> dict[str, Any]:
-    text = raw.lstrip("\ufeff \t\r\n")
+    text = raw.lstrip("\ufeff \t\r\n").rstrip(_PADDING)
     if len(text) < 106 or not text.startswith("ISA"):
         raise AdapterError("Invalid X12 document: missing 106-character ISA interchange header.")
 
     element_sep = text[3]
     subelement_sep = text[104]
     segment_term = text[105]
+    # The delimiters are read by position, so a shifted header would give wrong ones.
+    if text[103] != element_sep or text[:104].count(element_sep) != 16:
+        raise AdapterError("Invalid X12 document: malformed ISA interchange header.")
 
     raw_segments = [
         seg.strip("\r\n")
@@ -164,6 +177,7 @@ def _parse_x12(raw: str) -> dict[str, Any]:
     transaction_sets: list[dict[str, Any]] = []
     current_group: dict[str, Any] | None = None
     current_tx: dict[str, Any] | None = None
+    interchange_open = False
 
     for raw_seg in raw_segments:
         parts = raw_seg.split(element_sep)
@@ -171,10 +185,19 @@ def _parse_x12(raw: str) -> dict[str, Any]:
         elements = parts[1:]
         if not tag:
             continue
+        if current_tx is not None and tag in {"ISA", "GS", "ST", "GE", "IEA"}:
+            raise AdapterError("Invalid X12 document: unclosed ST transaction set (missing SE).")
+        if not interchange_open and tag != "ISA":
+            raise AdapterError("Invalid X12 document: content outside an ISA/IEA interchange.")
 
         if tag == "ISA":
+            if interchange_open:
+                raise AdapterError("Invalid X12 document: unclosed ISA interchange (missing IEA).")
+            interchange_open = True
             if len(elements) < 16:
                 raise AdapterError("Invalid X12 document: incomplete ISA segment.")
+            if interchange and elements[15] != subelement_sep:
+                raise AdapterError("Invalid X12 document: interchanges use different delimiters.")
             interchange = {
                 "sender_qualifier": elements[4].strip(),
                 "sender_id": elements[5].strip(),
@@ -206,14 +229,19 @@ def _parse_x12(raw: str) -> dict[str, Any]:
         elif tag == "SE":
             if current_tx is None:
                 raise AdapterError("Invalid X12 document: SE segment without matching ST.")
+            if not _same_control(current_tx["control_number"], elements):
+                raise AdapterError("Invalid X12 document: SE control number does not match its ST.")
             current_tx["summary"] = _x12_summary(
                 current_tx["transaction_set"], current_tx["segments"]
             )
             transaction_sets.append(current_tx)
             current_tx = None
-        elif tag in {"GE", "IEA"}:
-            if tag == "GE":
-                current_group = None
+        elif tag == "GE":
+            current_group = None
+        elif tag == "IEA":
+            if not _same_control(interchange["control_number"], elements):
+                raise AdapterError("Invalid X12 document: IEA control number does not match its ISA.")
+            interchange_open = False
         elif current_tx is not None:
             parsed_elements: list[Any] = [
                 el.split(subelement_sep) if subelement_sep in el else el for el in elements
@@ -224,6 +252,8 @@ def _parse_x12(raw: str) -> dict[str, Any]:
         raise AdapterError("Invalid X12 document: unclosed ST transaction set (missing SE).")
     if not transaction_sets:
         raise AdapterError("Invalid X12 document: no ST/SE transaction sets found.")
+    if interchange_open:
+        raise AdapterError("Invalid X12 document: unclosed ISA interchange (missing IEA).")
 
     return {
         "format": "x12",
@@ -246,8 +276,8 @@ def _edifact_summary(message_type: str, segments: list[dict[str, Any]]) -> dict[
         tag = seg["tag"]
         els = seg["elements"]
         if tag == "BGM":
-            doc_code = els[0][0] if isinstance(els[0], list) else els[0] if els else ""
-            summary["document_type_code"] = doc_code
+            doc_code = els[0] if els else ""
+            summary["document_type_code"] = doc_code[0] if isinstance(doc_code, list) else doc_code
             if len(els) > 1:
                 summary["document_number"] = els[1][0] if isinstance(els[1], list) else els[1]
         elif tag == "DTM" and els:
@@ -305,7 +335,7 @@ def _edifact_summary(message_type: str, segments: list[dict[str, Any]]) -> dict[
 
 
 def _parse_edifact(raw: str) -> dict[str, Any]:
-    text = raw.lstrip("\ufeff \t\r\n")
+    text = raw.lstrip("\ufeff \t\r\n").rstrip(_PADDING)
 
     component_sep = ":"
     element_sep = "+"
@@ -317,8 +347,15 @@ def _parse_edifact(raw: str) -> dict[str, Any]:
             raise AdapterError("Invalid EDIFACT document: truncated UNA service string advice.")
         component_sep = text[3]
         element_sep = text[4]
-        release_char = text[6].strip()  # a space means no release character is used
+        # A space means no release character is used. Not strip(): it also drops 0x1c-0x1f.
+        release_char = "" if text[6] == " " else text[6]
         segment_term = text[8]
+        # Position 7 is reserved: a space, or the repetition separator of syntax 4.
+        if segment_term in "\r\n" and text[7] not in " *":
+            raise AdapterError("Invalid EDIFACT document: truncated UNA service string advice.")
+        delimiters = component_sep + element_sep + release_char + segment_term
+        if len(set(delimiters)) != len(delimiters):
+            raise AdapterError("Invalid EDIFACT document: UNA repeats a delimiter.")
         text = text[9:]
 
     raw_segments = [
@@ -332,19 +369,34 @@ def _parse_edifact(raw: str) -> dict[str, Any]:
     interchange: dict[str, Any] = {}
     transaction_sets: list[dict[str, Any]] = []
     current_msg: dict[str, Any] | None = None
+    interchange_open = False
 
     for raw_seg in raw_segments:
+        if not interchange_open and raw_seg.startswith("UNA"):
+            # A later interchange may repeat the UNA, but not change the delimiters.
+            if raw_seg[3:5] + raw_seg[6:7] != component_sep + element_sep + (release_char or " "):
+                raise AdapterError("Invalid EDIFACT document: interchanges use different delimiters.")
+            continue
         parts = _split_edifact_tokens(raw_seg, element_sep, release_char)
         tag = parts[0].strip()
         raw_elements = parts[1:]
         if not tag:
             continue
+        if current_msg is not None and tag in {"UNB", "UNG", "UNH", "UNE", "UNZ"}:
+            raise AdapterError("Invalid EDIFACT document: unclosed UNH message (missing UNT).")
+        if not interchange_open and tag != "UNB":
+            raise AdapterError(
+                "Invalid EDIFACT document: missing UNB/UNH interchange envelope around a segment."
+            )
 
         elements = [
             _parse_edifact_element(el, component_sep, release_char) for el in raw_elements
         ]
 
         if tag == "UNB":
+            if interchange_open:
+                raise AdapterError("Invalid EDIFACT document: unclosed UNB interchange (missing UNZ).")
+            interchange_open = True
             if len(elements) < 5:
                 raise AdapterError("Invalid EDIFACT document: incomplete UNB segment.")
             syntax = elements[0] if isinstance(elements[0], list) else [elements[0]]
@@ -363,8 +415,11 @@ def _parse_edifact(raw: str) -> dict[str, Any]:
         elif tag == "UNH":
             if len(elements) < 2:
                 raise AdapterError("Invalid EDIFACT document: incomplete UNH segment.")
-            msg_id = elements[1] if isinstance(elements[1], list) else [elements[1]]
-            msg_type = (msg_id[0] if msg_id else "").strip().upper()
+            msg_id = elements[1]
+            if not isinstance(msg_id, list):
+                # Type, version and release are mandatory; one value means other delimiters.
+                raise AdapterError("Invalid EDIFACT document: incomplete UNH message identifier.")
+            msg_type = msg_id[0].strip().upper()
             if not msg_type:
                 raise AdapterError("Invalid EDIFACT document: UNH missing message type.")
             current_msg = {
@@ -377,13 +432,17 @@ def _parse_edifact(raw: str) -> dict[str, Any]:
         elif tag == "UNT":
             if current_msg is None:
                 raise AdapterError("Invalid EDIFACT document: UNT segment without matching UNH.")
+            if not _same_control(current_msg["control_number"], elements):
+                raise AdapterError("Invalid EDIFACT document: UNT reference does not match its UNH.")
             current_msg["summary"] = _edifact_summary(
                 current_msg["transaction_set"], current_msg["segments"]
             )
             transaction_sets.append(current_msg)
             current_msg = None
         elif tag == "UNZ":
-            continue
+            if not _same_control(interchange["control_reference"], elements):
+                raise AdapterError("Invalid EDIFACT document: UNZ reference does not match its UNB.")
+            interchange_open = False
         elif current_msg is not None:
             current_msg["segments"].append({"tag": tag, "elements": elements})
 
@@ -391,6 +450,8 @@ def _parse_edifact(raw: str) -> dict[str, Any]:
         raise AdapterError("Invalid EDIFACT document: unclosed UNH message (missing UNT).")
     if not interchange or not transaction_sets:
         raise AdapterError("Invalid EDIFACT document: missing UNB/UNH interchange envelope.")
+    if interchange_open:
+        raise AdapterError("Invalid EDIFACT document: unclosed UNB interchange (missing UNZ).")
 
     return {
         "format": "edifact",
@@ -570,7 +631,7 @@ class EdiAdapter(BaseAdapter):
         if folder.encoding is not None:
             try:
                 raw = raw_bytes.decode(folder.encoding)
-            except UnicodeDecodeError as exc:
+            except (UnicodeError, LookupError) as exc:  # LookupError: not a text encoding
                 raise AdapterError(
                     f"Could not decode EDI file '{file_path.name}' in folder '{folder.name}' "
                     f"as {folder.encoding}."

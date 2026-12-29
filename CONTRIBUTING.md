@@ -53,10 +53,14 @@ mocked provider). Tests run against an
 in-process mock SOAP service (Flask), an in-process mock REST service
 (Flask), and an in-process SQLite stand-in for the DB adapter -- no network,
 no real Postgres/SQL Server/Oracle required. CI runs the suite on Python
-3.10-3.12 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), plus a
+3.10-3.13 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), plus a
 separate job ([`mcp-compatibility.yml`](.github/workflows/mcp-compatibility.yml))
 that drives a real MCP `tools/list` / `tools/call` against the bundled demo
 through MCP Inspector.
+
+The `wheel-smoke-test` CI job installs the built wheel with `[analyze]` in a
+fresh virtual environment and runs the CLI outside the checkout. This catches
+missing package files that an editable install can hide.
 
 ## Working on `legacy2mcp analyze`
 

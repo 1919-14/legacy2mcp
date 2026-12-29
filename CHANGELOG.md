@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **LDAP / Active Directory adapter, read-only** (#101): a new `type: ldap`
+  adapter with up to four tools, only those listed under `operations`:
+  `find_user`, `find_group`, `user_groups` and a paged, capped
+  `group_members`. Their arguments are the `search_attributes` (exact
+  values); the adapter escapes each value (RFC 4515) and builds every
+  filter, so the model never sends filter text. Only `return_attributes`
+  come back, and password and key attributes (`userPassword`, `unicodePwd`,
+  LAPS passwords, ...) are dropped from both lists and every result. Every
+  search carries a size and time limit, a password bind needs `ldaps://` or
+  StartTLS unless `allow_insecure_credentials: true`, and the URL and bind
+  credentials come from environment variables. `ldap3` is an optional extra
+  (`legacy2mcp[ldap]`).
+- **Real-world OpenAPI/Swagger corpus test** (#439): 24 licensed specs
+  covering Swagger 2.0, OpenAPI 3.0 and 3.1 now run through offline discovery,
+  config generation, model validation, and MCP tool-schema validation.
 - **Cursor plugin rule and one-click install.** The agent plugin now has a
   Cursor manifest (`.cursor-plugin/plugin.json`) with a safety rule (writes
   off, secrets in environment variables, inspect before trusting), and the
@@ -16,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   snippets.
 - **[docs/llama.md](docs/llama.md):** using legacy2mcp with a local Llama,
   OGX (formerly Llama Stack) and Meta's hosted API.
+- **Python 3.13 is tested and declared as supported** (#430): CI runs the full
+  suite on 3.13 alongside 3.10-3.12, and the package classifiers list it.
 - **legacy2mcp is now an agent plugin.** `plugins/legacy2mcp/` follows the
   open Agent Plugins format (Codex, Cursor, Grok Build) and also carries a
   Claude Code manifest; the repository root has a Claude Code marketplace
@@ -29,6 +46,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   variables. The skill moved from `skill/legacy2mcp/` to
   `plugins/legacy2mcp/skills/legacy2mcp/`; a test keeps every manifest's
   version equal to `pyproject.toml`'s.
+- **MongoDB `init` sampling** (#97): `legacy2mcp init --mongo-dsn-env VAR`
+  samples up to 100 documents per collection and writes a read-only
+  `type: mongodb` config of field names and inferred types. Sampled values are
+  never written. Fields seen with mixed types are marked `needs_review: true`,
+  and secret-looking or nested fields are left out for review.
+- **ONC RPC (Sun RPC) adapter (`type: oncrpc`).** One tool per allowlisted
+  procedure of a `.x` file, over TCP with `AUTH_NONE`, with the port from the
+  config or the host's portmapper. Read-only by default; standard library only.
+  Traffic is not encrypted, and recursive types aren't supported. (#121)
+
+### Fixed
+- **The `edi` adapter rejects damaged files it used to read in part or wrongly**
+  (#435). These are now errors: a message without its closing `SE`/`UNT`, an
+  interchange without its `IEA`/`UNZ` trailer, a closing control number that
+  doesn't match its opening one, content outside an interchange, a misaligned
+  `ISA` header, a broken `UNA`, and joined interchanges with different
+  delimiters. `list_documents` skips such files, as it does other unreadable
+  ones. An EDIFACT `BGM` segment with no elements no longer crashes the parser,
+  a control character (0x1c-0x1f) set as the release character in `UNA` is no
+  longer ignored, and an `encoding` that isn't a text encoding gives a clean
+  error. Property-based tests cover random delimiters, cut-off and damaged files.
+- **REST tool errors include a short, redacted excerpt of the response body**
+  (capped at 200 characters, stripped of control characters, with configured auth
+  secrets redacted before truncation), while keeping response bodies out of the
+  audit log.
 
 ## [0.13.0] - 2026-12-28
 

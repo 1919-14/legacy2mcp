@@ -15,11 +15,15 @@ posture as the other adapters.
 
 from __future__ import annotations
 
+import base64
 import copy
 import logging
+from collections.abc import Sequence
 from typing import Any
+from urllib.parse import quote
 
 from legacy2mcp.adapters.base import AdapterError, BaseAdapter, ToolDefinition
+from legacy2mcp.adapters.rest_adapter import _redact_secrets
 from legacy2mcp.config import (
     BasicAuthConfig,
     BearerAuthConfig,
@@ -36,13 +40,14 @@ _MAX_ERRORS = 3
 _MAX_ERROR_CHARS = 200
 
 
-def _errors_message(errors: Any) -> str:
+def _errors_message(errors: Any, secrets: Sequence[str] = ()) -> str:
     if not isinstance(errors, list):
-        return str(errors)[:_MAX_ERROR_CHARS]
+        return _redact_secrets(str(errors), secrets)[:_MAX_ERROR_CHARS]
     messages = []
     for error in errors[:_MAX_ERRORS]:
         message = error.get("message") if isinstance(error, dict) else None
-        messages.append(str(message or error)[:_MAX_ERROR_CHARS])
+        # Redact before truncating so a secret straddling the cutoff cannot leak partially.
+        messages.append(_redact_secrets(str(message or error), secrets)[:_MAX_ERROR_CHARS])
     if len(errors) > _MAX_ERRORS:
         messages.append(f"(+{len(errors) - _MAX_ERRORS} more)")
     return "; ".join(messages)
@@ -109,6 +114,30 @@ class GraphQLAdapter(BaseAdapter):
             headers["Authorization"] = f"Bearer {self.settings.auth.resolve_token()}"
         return headers
 
+    def _configured_secrets(self, auth: Any, headers: dict[str, str]) -> list[str]:
+        candidates: set[str] = set()
+        if isinstance(self.settings.auth, BasicAuthConfig) and auth is not None:
+            password = getattr(auth, "password", "")
+            if password:
+                candidates.add(password)
+                raw = f"{self.settings.auth.username}:{password}"
+                candidates.add(base64.b64encode(raw.encode("utf-8")).decode("ascii"))
+                try:
+                    candidates.add(base64.b64encode(raw.encode("latin1")).decode("ascii"))
+                except UnicodeEncodeError:
+                    pass
+        elif isinstance(self.settings.auth, BearerAuthConfig):
+            token = headers.get("Authorization", "").removeprefix("Bearer ")
+            if token:
+                candidates.add(token)
+
+        for value in list(candidates):
+            encoded = quote(value, safe="")
+            if encoded != value:
+                candidates.add(encoded)
+        # Longest first so encoded forms or longer secrets match before substrings.
+        return sorted(candidates, key=len, reverse=True)
+
     async def invoke(self, tool_name: str, arguments: dict[str, Any]) -> Any:
         op = self._tool_index.get(tool_name)
         if op is None:
@@ -120,18 +149,25 @@ class GraphQLAdapter(BaseAdapter):
 
         import requests
 
+        auth: Any = None
+        headers: dict[str, str] = {}
         try:
+            auth = self._auth()
+            headers = self._headers()
             response = requests.post(
                 self.settings.url,
                 json=payload,
-                auth=self._auth(),
-                headers=self._headers(),
+                auth=auth,
+                headers=headers,
                 timeout=self.settings.timeout_seconds,
             )
         except ValueError as exc:  # an auth env var that isn't set
             raise AdapterError(str(exc)) from exc
         except requests.exceptions.RequestException as exc:
-            raise AdapterError(f"HTTP error calling '{tool_name}': {exc}") from exc
+            secrets = self._configured_secrets(auth, headers)
+            raise AdapterError(
+                f"HTTP error calling '{tool_name}': {_redact_secrets(str(exc), secrets)}"
+            ) from exc
 
         try:
             body = response.json()
@@ -142,7 +178,10 @@ class GraphQLAdapter(BaseAdapter):
         # array, sometimes next to partial `data`. Any error fails the call:
         # partial data passed through as a success would hide what broke.
         if isinstance(body, dict) and body.get("errors"):
-            raise AdapterError(f"GraphQL error from '{tool_name}': {_errors_message(body['errors'])}")
+            secrets = self._configured_secrets(auth, headers)
+            raise AdapterError(
+                f"GraphQL error from '{tool_name}': {_errors_message(body['errors'], secrets)}"
+            )
         if not response.ok:
             raise AdapterError(f"HTTP {response.status_code} calling '{tool_name}'.")
         if not isinstance(body, dict) or "data" not in body:

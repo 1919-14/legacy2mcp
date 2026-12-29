@@ -396,6 +396,9 @@ class DbQuerySettings(BaseModel):
     max_rows: int = 200
 
 
+PROCEDURE_NAME_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]*$"
+
+
 class DbProcedureSettings(BaseModel):
     """One allowlisted stored procedure or function, exposed as a
     `proc_<name>` tool. Only the name lives here: parameters, their
@@ -406,7 +409,7 @@ class DbProcedureSettings(BaseModel):
 
     # The routine's name exactly as the catalog has it. Also the tool-name
     # suffix, hence the plain-identifier rule (it's still quoted in the SQL).
-    name: str = Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+    name: str = Field(pattern=PROCEDURE_NAME_PATTERN)
     db_schema: str | None = Field(default=None, alias="schema")
     description: str = ""
     # We can't tell from the catalog what a procedure does, so every one
@@ -1543,6 +1546,9 @@ class MongoFieldSettings(BaseModel):
     type: Literal["string", "integer", "number", "boolean", "objectid", "datetime"] = "string"
     filter: Literal["none", "equality", "range"] = "none"
     description: str = ""
+    # Set by `init --mongo-dsn-env` when sampled documents disagreed on this
+    # field's type (or never showed a usable value). Review and clear it.
+    needs_review: bool = False
 
     @model_validator(mode="after")
     def _check(self) -> MongoFieldSettings:
@@ -1632,6 +1638,161 @@ class MongoAdapterSettings(BaseModel):
             raise ValueError(
                 f"Environment variable '{self.dsn_env}' is not set (required for the MongoDB "
                 f"connection string)."
+            )
+        return value
+
+
+# LDAP attribute descriptors (RFC 4512): a letter, then letters, digits and hyphens.
+_LDAP_ATTRIBUTE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9-]*$")
+
+# Attributes that hold passwords, password hashes or keys. They are never
+# searched on or returned, even when a config lists them. Compared without case,
+# as LDAP attribute names are case-insensitive.
+LDAP_SECRET_ATTRIBUTES = frozenset(
+    name.lower()
+    for name in (
+        "userPassword",
+        "unicodePwd",
+        "dBCSPwd",
+        "lmPwdHistory",
+        "ntPwdHistory",
+        "supplementalCredentials",
+        "msDS-ManagedPassword",
+        "msDS-KeyCredentialLink",
+        "ms-Mcs-AdmPwd",
+        "msLAPS-Password",
+        "msLAPS-EncryptedPassword",
+        "msLAPS-EncryptedPasswordHistory",
+        "msLAPS-EncryptedDSRMPassword",
+        "msLAPS-EncryptedDSRMPasswordHistory",
+        "unixUserPassword",
+        "sambaNTPassword",
+        "sambaLMPassword",
+        "krbPrincipalKey",
+    )
+)
+
+LDAP_OPERATIONS = ("find_user", "find_group", "user_groups", "group_members")
+
+
+def is_ldap_secret_attribute(name: str) -> bool:
+    return name.lower() in LDAP_SECRET_ATTRIBUTES
+
+
+class LdapAdapterSettings(BaseModel):
+    """Read-only lookups in an LDAP directory or Active Directory. The model
+    only ever supplies attribute values; the adapter builds every filter."""
+
+    model_config = {"extra": "forbid"}
+
+    # Names the environment variable holding the server URL
+    # (ldaps://dc1.corp.example:636 or ldap://...) -- never the URL itself.
+    url_env: str = Field(min_length=1)
+    # Environment variables holding the bind DN and its password. Leave both
+    # out for an anonymous bind.
+    bind_dn_env: str | None = None
+    bind_password_env: str | None = None
+    # Upgrade an ldap:// connection with StartTLS before binding.
+    start_tls: bool = False
+    # Optional environment variable naming a CA bundle file used to verify the
+    # server certificate (ldaps:// or StartTLS). The system store otherwise.
+    ca_file_env: str | None = None
+    # A password bind over plain ldap:// without StartTLS sends the password
+    # unencrypted, so it's refused unless this is set (lab or isolated network).
+    allow_insecure_credentials: bool = False
+    # Every search runs under this DN.
+    base_dn: str = Field(min_length=1)
+    # Which lookups become tools. Nothing is exposed unless listed here.
+    operations: list[Literal["find_user", "find_group", "user_groups", "group_members"]] = Field(
+        min_length=1
+    )
+    # objectClass values that mark a user and a group entry.
+    user_object_class: str = "person"
+    group_object_class: str = "group"
+    # The group attribute that lists member DNs (groupOfNames and AD: member),
+    # and the user attribute that lists the groups it belongs to (AD: memberOf;
+    # OpenLDAP needs the memberof overlay). group_members searches on the latter.
+    member_attribute: str = "member"
+    member_of_attribute: str = "memberOf"
+    # What the model may filter on (equality only), and what comes back. These
+    # are separate decisions: a key you search on often shouldn't be returned.
+    # Secret attributes are dropped from both.
+    search_attributes: list[str] = Field(min_length=1)
+    return_attributes: list[str] = Field(min_length=1)
+    # No write tools exist; kept so the safe default is explicit in config.
+    allow_write_operations: bool = False
+    # Most entries a find_user / find_group / user_groups call returns.
+    max_results: int = Field(default=50, ge=1, le=1000)
+    # Most members group_members returns, read in pages of page_size.
+    max_group_members: int = Field(default=200, ge=1, le=5000)
+    page_size: int = Field(default=100, ge=1, le=1000)
+    # Connect, receive and each search's server-side time limit.
+    timeout_seconds: PositiveFiniteFloat = Field(default=10.0, le=120)
+
+    @model_validator(mode="after")
+    def _check(self) -> LdapAdapterSettings:
+        if (self.bind_dn_env is None) != (self.bind_password_env is None):
+            raise ValueError("bind_dn_env and bind_password_env go together; set both or neither.")
+        for label, value in (
+            ("user_object_class", self.user_object_class),
+            ("group_object_class", self.group_object_class),
+            ("member_attribute", self.member_attribute),
+            ("member_of_attribute", self.member_of_attribute),
+        ):
+            if not _LDAP_ATTRIBUTE_NAME.match(value):
+                raise ValueError(f"{label}: '{value}' is not a plain LDAP name.")
+        for label in ("search_attributes", "return_attributes"):
+            names = getattr(self, label)
+            for name in names:
+                if not _LDAP_ATTRIBUTE_NAME.match(name):
+                    raise ValueError(
+                        f"{label}: '{name}' is not a plain attribute name (letters, digits, hyphen)."
+                    )
+            lowered = [n.lower() for n in names]
+            duplicates = sorted({n for n in names if lowered.count(n.lower()) > 1})
+            if duplicates:
+                raise ValueError(f"{label}: {', '.join(duplicates)} listed more than once.")
+        if "limit" in {n.lower() for n in self.search_attributes}:
+            raise ValueError("search_attributes: 'limit' is reserved for the result cap.")
+        if not self.allowed_search_attributes():
+            raise ValueError("search_attributes: every listed attribute is a secret one.")
+        return self
+
+    def allowed_search_attributes(self) -> list[str]:
+        return [n for n in self.search_attributes if not is_ldap_secret_attribute(n)]
+
+    def allowed_return_attributes(self) -> list[str]:
+        return [n for n in self.return_attributes if not is_ldap_secret_attribute(n)]
+
+    def resolve_url(self) -> str:
+        value = os.environ.get(self.url_env)
+        if not value:
+            raise ValueError(
+                f"Environment variable '{self.url_env}' is not set (required for the LDAP server URL)."
+            )
+        return value
+
+    def resolve_bind(self) -> tuple[str, str] | None:
+        """(bind DN, password), or None for an anonymous bind."""
+        if self.bind_dn_env is None or self.bind_password_env is None:
+            return None
+        values = []
+        for env_name in (self.bind_dn_env, self.bind_password_env):
+            value = os.environ.get(env_name)
+            if not value:
+                raise ValueError(
+                    f"Environment variable '{env_name}' is not set (required for the LDAP bind)."
+                )
+            values.append(value)
+        return values[0], values[1]
+
+    def resolve_ca_file(self) -> str | None:
+        if self.ca_file_env is None:
+            return None
+        value = os.environ.get(self.ca_file_env)
+        if not value:
+            raise ValueError(
+                f"Environment variable '{self.ca_file_env}' is not set (required for the LDAP CA file)."
             )
         return value
 
@@ -2600,6 +2761,77 @@ class GrpcAdapterSettings(BaseModel):
         return data
 
 
+class OncRpcProcedureSettings(BaseModel):
+    """One explicitly allowlisted procedure.
+
+    A procedure is a read when its name starts with a read verb as a whole
+    word (`GET_BALANCE`, `getBalance`); anything else is a write.
+    `read_only: true` is an operator's assertion that an oddly named procedure
+    is a read, and so bypasses the write gate; `write: true` forces a
+    read-named procedure to be a write."""
+
+    model_config = {"extra": "forbid"}
+
+    # As spelled in the .x definition.
+    name: str = Field(min_length=1)
+    read_only: bool = False
+    write: bool = False
+
+    @model_validator(mode="after")
+    def _one_override(self) -> OncRpcProcedureSettings:
+        if self.read_only and self.write:
+            raise ValueError(f"{self.name}: read_only and write can't both be true.")
+        return self
+
+
+class OncRpcAdapterSettings(BaseModel):
+    """`type: oncrpc`: ONC RPC (Sun RPC) over TCP, with AUTH_NONE."""
+
+    model_config = {"extra": "forbid"}
+
+    # A DNS name, IPv4 address, or IPv6 address with or without brackets.
+    host: str
+    # None asks the host's portmapper (port 111) before each call.
+    port: int | None = Field(default=None, ge=1, le=65535)
+    # The .x file. load_config resolves a relative path against the config
+    # file's folder.
+    definition: str = Field(min_length=1)
+    # The names of the `program` and `version` blocks in the definition.
+    program: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+    allow_write_operations: bool = False
+    # The bounds also refuse inf and NaN.
+    timeout_seconds: PositiveFiniteFloat = Field(default=15.0, le=300)
+    max_response_bytes: int = Field(default=1024 * 1024, ge=1024, le=64 * 1024 * 1024)
+    procedures: list[OncRpcProcedureSettings] = Field(default_factory=list)
+
+    @field_validator("host")
+    @classmethod
+    def _valid_host(cls, value: str) -> str:
+        bare = value[1:-1] if value.startswith("[") and value.endswith("]") else value
+        # Brackets are only for IPv6, so anything else is checked as written.
+        if not _valid_grpc_host(f"[{bare}]" if ":" in bare else value):
+            raise ValueError(
+                f"host {value!r} must be a host name or IP address, without a port or URL scheme"
+            )
+        return bare  # sockets take an IPv6 address without brackets
+
+    @field_validator("definition")
+    @classmethod
+    def _definition_has_no_nul(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("definition must not contain a NUL character")
+        return value
+
+    @model_validator(mode="after")
+    def _distinct_procedures(self) -> OncRpcAdapterSettings:
+        names = [p.name for p in self.procedures]
+        for name in names:
+            if names.count(name) > 1:
+                raise ValueError(f"procedures: '{name}' is listed twice.")
+        return self
+
+
 class AdapterAuthorizationConfig(BaseModel):
     """`adapters[].authorization`: glob patterns over this adapter's tool
     names, written without the `<adapter_id>_` prefix. They are applied to
@@ -2658,9 +2890,11 @@ class AdapterConfig(BaseModel):
 
         "edi",
         "mongodb",
+        "ldap",
         "mqtt",
         "hl7",
         "grpc",
+        "oncrpc",
         "opcua",
         "swift_mt",
         "iso8583",
@@ -2753,6 +2987,11 @@ class AdapterConfig(BaseModel):
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'mongodb'.")
         return MongoAdapterSettings.model_validate(self.config)
 
+    def ldap_settings(self) -> LdapAdapterSettings:
+        if self.type != "ldap":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'ldap'.")
+        return LdapAdapterSettings.model_validate(self.config)
+
     def mqtt_settings(self) -> MqttAdapterSettings:
         if self.type != "mqtt":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'mqtt'.")
@@ -2766,6 +3005,11 @@ class AdapterConfig(BaseModel):
         if self.type != "grpc":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'grpc'.")
         return GrpcAdapterSettings.model_validate(self.config)
+
+    def oncrpc_settings(self) -> OncRpcAdapterSettings:
+        if self.type != "oncrpc":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'oncrpc'.")
+        return OncRpcAdapterSettings.model_validate(self.config)
 
     def opcua_settings(self) -> OpcUaAdapterSettings:
         if self.type != "opcua":
@@ -2960,9 +3204,11 @@ def load_config(path: str) -> Legacy2McpConfig:
                     f_val = auth_cfg.get("file")
                     if f_val and not Path(f_val).is_absolute():
                         auth_cfg["file"] = str((config_dir / f_val).resolve())
-            if adapter.type == "grpc":
-                d_val = adapter.config.get("descriptor_set")
-                # A NUL is left for GrpcAdapterSettings to refuse: resolve()
+            # Files that are named relative to the config file.
+            file_key = {"grpc": "descriptor_set", "oncrpc": "definition"}.get(adapter.type)
+            if file_key:
+                d_val = adapter.config.get(file_key)
+                # A NUL is left for the settings model to refuse: resolve()
                 # would raise a bare ValueError on it here.
                 if (
                     isinstance(d_val, str)
@@ -2970,7 +3216,7 @@ def load_config(path: str) -> Legacy2McpConfig:
                     and "\x00" not in d_val
                     and not Path(d_val).is_absolute()
                 ):
-                    adapter.config["descriptor_set"] = str((config_dir / d_val).resolve())
+                    adapter.config[file_key] = str((config_dir / d_val).resolve())
             if adapter.type == "iso8583":
                 specs = adapter.config.get("specs")
                 if isinstance(specs, list):
