@@ -222,8 +222,7 @@ milestone by milestone in [v2-gap-analysis.md](v2-gap-analysis.md):
   `db` adapter can call a Postgres, SQL Server or Oracle procedure or
   function listed under `procedures:` (see [configuration.md](configuration.md)).
   Still to do: Oracle packaged routines and `REF CURSOR` results, SQL
-  Server table-valued parameters, overloaded procedures, and letting `init --from-contract` turn a `discover
-  --stored-procs` contract into a `procedures:` list instead of skipping it.
+  Server table-valued parameters, and overloaded procedures.
 - Multi-step workflow composition with human-in-the-loop approval
   gates (chain several tools into one guarded operation).
 - OpenTelemetry tracing export (spans per tool call) alongside the
