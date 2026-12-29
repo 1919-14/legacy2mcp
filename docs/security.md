@@ -694,6 +694,46 @@ subscriptions.
 What it does *not* do yet: writes, nested (dotted) fields, `$in` / list
 filters, and sorting.
 
+## LDAP adapter
+
+1. **The model never writes a filter.** Each operation under `operations:`
+   becomes one fixed tool whose arguments are the `search_attributes`
+   (plain strings, at most 256 characters) and `limit`, with
+   `additionalProperties: false`. The adapter escapes every value per
+   RFC 4515 (`*`, `(`, `)`, `\` and NUL) and builds the filter itself, so a
+   value like `*` or `*)(|(cn=*` matches only those literal characters.
+   Attribute and objectClass names in config must be plain names, and
+   unknown config keys are an error.
+2. **Separate lists for searching and returning.** `search_attributes`
+   decides what may be matched on and `return_attributes` what comes back;
+   each entry is filtered against `return_attributes` again before it's
+   returned.
+3. **Secrets never come back.** Attributes that hold passwords, password
+   hashes or keys (`userPassword`, `unicodePwd`, `dBCSPwd`, the password
+   history attributes, `supplementalCredentials`,
+   `msDS-ManagedPassword`, `msDS-KeyCredentialLink`, LAPS passwords,
+   `sambaNTPassword` and similar) are dropped from both lists even when a
+   config names them, and from every result.
+4. **Every search is bounded.** Each search sends a size limit (`limit`,
+   capped at `max_results`) and a server-side time limit from
+   `timeout_seconds`, which also bounds connect and receive. Group members
+   are read with the simple paged results control and capped at
+   `max_group_members`; leftover paging state is released.
+5. **Encrypted binds.** A simple bind with a password needs `ldaps://` or
+   `start_tls: true`; plain `ldap://` with a password is refused unless
+   `allow_insecure_credentials: true`. TLS verifies the server
+   certificate, against `ca_file_env` when set.
+6. **Read-only.** The connection is opened read-only, and there are no
+   write tools: password resets and group changes are out of scope.
+7. **Credentials stay in the environment.** The URL, bind DN and password
+   are read from the variables named in config on the first call. Errors
+   carry the result code's name (`invalidCredentials`, `noSuchObject`) or
+   the library's error type, never the server's message, the URL or a DN.
+
+What it does *not* do yet: substring or prefix searches, nested group
+expansion, ranged retrieval of very large `member` attributes, Kerberos or
+client-certificate binds, and writes.
+
 ## gRPC adapter
 
 1. **Only listed methods can become tools.** Each entry under `operations:`

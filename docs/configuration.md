@@ -1194,6 +1194,83 @@ names look like secrets, and nested objects or arrays, are left out and listed i
 `--mongo-collections` picks the collections; without it, a database with more than
 `--mongo-max-collections` (default 25) collections is refused.
 
+## Look people and groups up in LDAP or Active Directory
+
+```bash
+pip install "legacy2mcp[ldap]"   # adds ldap3
+```
+
+```yaml
+# config.yaml
+adapters:
+  - id: corp
+    type: ldap
+    config:
+      url_env: CORP_LDAP_URL                # ldaps://dc1.corp.example:636, never in the YAML
+      bind_dn_env: CORP_LDAP_BIND_DN        # leave both bind_* keys out for an anonymous bind
+      bind_password_env: CORP_LDAP_PASSWORD
+      base_dn: dc=corp,dc=example
+      operations: [find_user, find_group, user_groups, group_members]
+      user_object_class: user               # Active Directory; `person` or `inetOrgPerson` elsewhere
+      group_object_class: group             # `groupOfNames` on OpenLDAP
+      search_attributes: [sAMAccountName, mail]          # what the model may match on
+      return_attributes: [sAMAccountName, mail, displayName, title, manager, cn, description]
+      max_results: 50
+      max_group_members: 200
+      timeout_seconds: 10
+```
+
+Each entry in `operations` becomes one read-only tool. The arguments of every tool are the
+`search_attributes` (exact string values, combined with AND; give at least one) plus an
+optional `limit`. The model never writes a filter: the adapter escapes each value (RFC 4515)
+and builds the filter itself, so `*` or `)(` in a value only ever match those characters.
+
+| Tool | What it returns |
+|---|---|
+| `corp_find_user` | user entries that match, at most `max_results` |
+| `corp_find_group` | group entries that match, at most `max_results` |
+| `corp_user_groups` | the groups whose `member_attribute` lists the one user that matches |
+| `corp_group_members` | the users whose `member_of_attribute` names the one group that matches, read in pages of `page_size`, at most `max_group_members` |
+
+```text
+corp_find_user {"sAMAccountName": "alice"}
+-> {"entries": [{"dn": "cn=alice,ou=people,dc=corp,dc=example",
+                 "sAMAccountName": ["alice"], "mail": ["alice@corp.example"],
+                 "displayName": ["Alice Liddell"]}],
+    "count": 1, "truncated": false}
+```
+
+Each entry carries its `dn` and only the `return_attributes` it has, every value as a list of
+strings (binary values such as `objectGUID` as base64). `user_groups` and `group_members` need
+the search to match exactly one user or group: none gives `"found": false`, more than one is an
+error asking for another attribute. `group_members` searches on `memberOf`, which Active
+Directory keeps; OpenLDAP needs the `memberof` overlay.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `url_env` | — | env var holding the server URL, `ldaps://` or `ldap://` |
+| `bind_dn_env` / `bind_password_env` | unset | env vars holding the bind DN and its password; set both, or neither for an anonymous bind |
+| `start_tls` | `false` | upgrade an `ldap://` connection with StartTLS before binding |
+| `ca_file_env` | system store | env var holding a CA bundle file to verify the server certificate |
+| `allow_insecure_credentials` | `false` | allow a password bind over plain `ldap://` without StartTLS (lab or isolated network only) |
+| `base_dn` | — | every search runs under this DN |
+| `operations` | — | which of `find_user`, `find_group`, `user_groups`, `group_members` become tools |
+| `user_object_class` / `group_object_class` | `person` / `group` | the `objectClass` that marks a user and a group |
+| `member_attribute` / `member_of_attribute` | `member` / `memberOf` | the group attribute listing member DNs, and the user attribute listing group DNs |
+| `search_attributes` | — | attributes the model may match on (equality only) |
+| `return_attributes` | — | attributes returned for each entry |
+| `max_results` | `50` | most entries one `find_user`, `find_group` or `user_groups` call returns (1-1000) |
+| `max_group_members` | `200` | most members one `group_members` call returns (1-5000) |
+| `page_size` | `100` | members read per page |
+| `timeout_seconds` | `10` | connect and receive timeout, and each search's server-side time limit |
+| `allow_write_operations` | `false` | no write tools exist; kept so the safe default is explicit |
+
+Attributes that hold passwords, hashes or keys (`userPassword`, `unicodePwd`, LAPS passwords,
+`msDS-KeyCredentialLink` and similar) are dropped from both lists, with a warning, and from
+every result. A template lives at
+[`examples/ldap/config.template.yaml`](../examples/ldap/config.template.yaml); see
+[security.md](security.md#ldap-adapter) for how searches are bounded.
+
 ## Point it at MQTT telemetry
 
 ```bash
@@ -1826,7 +1903,7 @@ Rhapsody, Cloverleaf or any other). See
 | `server.path` | `/mcp` | `http` only: the MCP endpoint's path |
 | `server.token_env` | — | `http` only: the environment variable holding the bearer token callers must send |
 | `adapters[].id` | — | prefix for this adapter's tool names |
-| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `mqtt`, `hl7`, `swift_mt`, `grpc`, `iso8583`, or `file_drop` |
+| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `ldap`, `mqtt`, `hl7`, `swift_mt`, `grpc`, `iso8583`, or `file_drop` |
 | `adapters[].authorization` | unset | allow/deny tool patterns and per-role patterns (see [Authorization](#authorization)) |
 | `authorization` | unset | caller roles (see [Authorization](#authorization)) |
 
