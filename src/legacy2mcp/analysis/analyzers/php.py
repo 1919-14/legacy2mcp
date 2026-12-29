@@ -55,6 +55,7 @@ from legacy2mcp.analysis.analyzers.php_tables import (
     INERT_FUNCTIONS,
     LARAVEL_HELPERS,
     MODEL_INERT,
+    PROCESS_FUNCTIONS,
     REQUEST_INERT,
     REQUEST_INPUT,
     STORAGE_READ,
@@ -186,9 +187,9 @@ def _array_items(node) -> list[tuple[object | None, object]]:
     return out
 
 
-def _literal(node) -> str | None:
+def _literal(node, kinds: Iterable[str] = _STRINGS) -> str | None:
     """The value of a string with nothing interpolated, else None."""
-    if node is None or node.type not in _STRINGS:
+    if node is None or node.type not in kinds:
         return None
     body = _field(node, "value") if node.type in {"heredoc", "nowdoc"} else node
     out = []
@@ -1112,7 +1113,7 @@ class _Body:
             elif n.type in _INCLUDES:
                 self._include(n)
             elif n.type == "shell_command_expression":
-                self._unresolved(n, "a shell command")
+                self.effects.append(self._process(n, "shell command", [n]))
             elif n.type == "subscript_expression":
                 self._superglobal(n)
         if self.unit.broken:
@@ -1282,6 +1283,15 @@ class _Body:
         effect = SideEffect(kind=kind, op=op, call=name, line=_line(node), detail=detail,
                             verb=DELETE_ALIASES.get(verb.lower(), verb))
         return _Outcome(returns=returns, effects=[effect])
+
+    @staticmethod
+    def _process(node, call: str, command: list) -> SideEffect:
+        """Running another program. Only a command written entirely as string
+        literals is known; anything else in it makes it `dynamic`, high-risk."""
+        parts = [_literal(part, {*_STRINGS, "shell_command_expression"}) for part in command]
+        known = bool(parts) and None not in parts
+        return SideEffect(kind="process", op="write", call=call, line=_line(node),
+                          detail=" ".join(parts)[:120] if known else "", verb=call if known else "dynamic")
 
     def _label(self, name: str) -> str:
         return _short(name)
@@ -1780,6 +1790,8 @@ class _Body:
         lowered = name.lower().lstrip("\\")
         if lowered in INERT_FUNCTIONS:
             return _Outcome()
+        if lowered in PROCESS_FUNCTIONS:  # array_map('system', $commands)
+            return _Outcome(returns=_SCALAR, effects=[self._process(node, lowered, [])])
         own = self._own_function(lowered)
         return _Outcome(calls=own[:]) if len(own) == 1 else None
 
@@ -1812,6 +1824,16 @@ class _Body:
             return self._effect(node, "auth", "write", returns=_SCALAR)
         if name == "password_verify":
             return self._effect(node, "auth", "read", returns=_SCALAR)
+        if name in PROCESS_FUNCTIONS:
+            # pcntl_exec takes the program's arguments separately; the rest take
+            # options or output variables after the command.
+            command = []
+            for value in [v for key, v in _args(node) if key in {"command", "path", "args"}] or args[
+                    :2 if name == "pcntl_exec" else 1]:
+                items = _array_items(value)
+                whole = len(items) == len(value.named_children) and all(key is None for key, _ in items)
+                command += [item for _, item in items] if items and whole else [value]
+            return _Outcome(returns=_SCALAR, effects=[self._process(node, name, command)])
         if name in {"curl_exec", "curl_multi_exec"}:
             return self._curl(node, name)
         if name in {"file_get_contents", "readfile", "file", "fopen"}:

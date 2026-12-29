@@ -360,6 +360,21 @@ def test_included_file_is_not_followed_so_the_page_is_unverified(tmp_path: Path)
     ("move_uploaded_file($a, 'up/x');", ("file", "write", "up/x", "move_uploaded_file")),
     ("unlink('a.txt');", ("file", "write", "a.txt", "unlink")),
     ("Storage::disk('s3')->delete('a.txt');", ("file", "write", "a.txt", "delete")),
+    ("exec('ls -l', $out);", ("process", "write", "ls -l", "exec")),
+    ("\\system('ls');", ("process", "write", "ls", "system")),
+    ("shell_exec(command: 'ls');", ("process", "write", "ls", "shell_exec")),
+    ("proc_open(['ls', '-l'], [], $pipes);", ("process", "write", "ls -l", "proc_open")),
+    ("pcntl_exec('/bin/ls', ['-l']);", ("process", "write", "/bin/ls -l", "pcntl_exec")),
+    ("`ls -l`;", ("process", "write", "ls -l", "shell command")),
+    ("passthru($command);", ("process", "write", "", "dynamic")),
+    ("popen(\"tar -cf $name\", 'r');", ("process", "write", "", "dynamic")),
+    ("system('ls ' . escapeshellarg($dir));", ("process", "write", "", "dynamic")),
+    ("exec(...$command);", ("process", "write", "", "dynamic")),
+    ("proc_open(cwd: '/tmp', command: $command);", ("process", "write", "", "dynamic")),
+    ("proc_open(['ls', ...$flags], [], $pipes);", ("process", "write", "", "dynamic")),
+    ("pcntl_exec('/bin/ls', [$dir]);", ("process", "write", "", "dynamic")),
+    ("`ls $dir`;", ("process", "write", "", "dynamic")),
+    ("array_map('shell_exec', $commands);", ("process", "write", "", "dynamic")),
     ("password_hash($p, PASSWORD_DEFAULT);", ("auth", "write", "", "password_hash")),
     ("Auth::login($u);", ("auth", "write", "", "login")),
     ("Hash::make($p);", ("auth", "write", "", "make")),
@@ -368,6 +383,28 @@ def test_included_file_is_not_followed_so_the_page_is_unverified(tmp_path: Path)
 def test_side_effects(tmp_path: Path, code: str, expected: tuple[str, str, str, str]):
     analysis = analyze(tmp_path, {"app/Order.php": ORDER, "x.php": f"{USES}{code}"})
     assert expected in effects(analysis)
+
+
+@pytest.mark.parametrize("code, risk", [
+    ("system('uptime');", "low_risk_write"),
+    ("echo `uptime`;", "low_risk_write"),
+    ("system('ping ' . $_GET['host']);", "high_risk"),
+    ("$host = escapeshellarg($_GET['host']); echo `ping $host`;", "high_risk"),
+])
+def test_running_a_program_is_high_risk_unless_the_command_is_fixed(tmp_path: Path, code: str, risk: str):
+    [flow] = analyze(tmp_path, {"ping.php": f"<?php\n$_GET['host'];\n{code}"}).flows
+    assert (flow.risk, flow.reasons[0].text, flow.reasons[0].where) == \
+        (risk, "runs a program outside the analyzed code; verify its effects", "ping.php:3")
+    assert not any("could not be resolved" in r.text for r in flow.reasons)
+
+
+def test_a_function_or_method_named_like_a_process_call_is_not_one(tmp_path: Path):
+    analysis = analyze(tmp_path, {"a.php": """<?php
+namespace App;
+function system($x) { return $x; }
+class Tool { function exec() { return 1; } }
+system($_GET['a']); (new Tool)->exec();"""})
+    assert effects(analysis) == set() and analysis.flows[0].risk == "read_only"
 
 
 def test_writing_to_the_response_is_not_a_file_write(tmp_path: Path):
