@@ -1,6 +1,7 @@
 """Adapter and server contract tests without Java or a registry."""
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from legacy2mcp.config import (
 from legacy2mcp.server import Legacy2McpApp, build_adapter
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the template's classpath uses POSIX absolute paths")
 def test_template_loads():
     path = Path(__file__).parents[1] / "examples/rmi/config.template.yaml"
     [adapter] = load_config(str(path)).adapters
