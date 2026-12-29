@@ -201,6 +201,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 legacy2mcp = [
     "py.typed",
+    "adapters/RmiBridge.java",
     "analysis/report/assets/*",
     "analysis/report/vendor/*",
 ]
