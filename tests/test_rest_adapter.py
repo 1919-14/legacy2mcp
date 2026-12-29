@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import json
-import threading
-import time
 
 import pytest
 import requests
@@ -11,6 +9,7 @@ from legacy2mcp.adapters.base import AdapterError
 from legacy2mcp.adapters.rest_adapter import RestAdapter
 from legacy2mcp.config import RestAdapterSettings
 from legacy2mcp.security.validation import ValidationError, validate_arguments
+from tests.live_server import serve_app
 from tests.mock_rest_service import create_app
 
 PORT = 8299
@@ -20,13 +19,8 @@ BASE_URL = f"http://127.0.0.1:{PORT}"
 @pytest.fixture(scope="module", autouse=True)
 def mock_rest_service():
     app = create_app()
-    thread = threading.Thread(
-        target=lambda: app.run(host="127.0.0.1", port=PORT, use_reloader=False),
-        daemon=True,
-    )
-    thread.start()
-    time.sleep(1)
-    yield
+    with serve_app(app, PORT):
+        yield
 
 
 def _settings(allow_write_operations: bool = False, auth=None) -> RestAdapterSettings:

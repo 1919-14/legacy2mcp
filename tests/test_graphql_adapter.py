@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import threading
-import time
 
 import pytest
 from pydantic import ValidationError as PydanticValidationError
@@ -26,6 +24,7 @@ from legacy2mcp.server import Legacy2McpApp
 pytest.importorskip("graphql")
 
 from tests import mock_graphql_service  # noqa: E402  (imports graphql-core)
+from tests.live_server import serve_app
 
 PORT = 8297
 URL = f"http://127.0.0.1:{PORT}/graphql"
@@ -42,13 +41,8 @@ CANCEL_INVOICE = "mutation Cancel($id: ID!) { cancelInvoice(id: $id) { id status
 @pytest.fixture(scope="module", autouse=True)
 def graphql_server():
     app =mock_graphql_service.create_app(token=TOKEN)
-    thread = threading.Thread(
-        target=lambda: app.run(host="127.0.0.1", port=PORT, use_reloader=False),
-        daemon=True,
-    )
-    thread.start()
-    time.sleep(1)
-    yield
+    with serve_app(app, PORT):
+        yield
 
 
 @pytest.fixture(autouse=True)

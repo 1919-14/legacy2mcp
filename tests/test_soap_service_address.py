@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import threading
-import time
 from types import SimpleNamespace
 
 import pytest
-import requests
 from pydantic import ValidationError
 from zeep.wsdl.bindings.soap import SoapBinding
 
@@ -15,6 +12,7 @@ from legacy2mcp.adapters import soap_adapter
 from legacy2mcp.adapters.base import AdapterError
 from legacy2mcp.adapters.soap_adapter import SoapAdapter
 from legacy2mcp.config import SoapAdapterSettings
+from tests.live_server import serve_app
 from tests.mock_soap_service import WSDL, create_app
 
 PORT = 8204
@@ -26,19 +24,8 @@ DEAD_ENDPOINT = "http://127.0.0.1:9/calculator"
 @pytest.fixture(scope="module", autouse=True)
 def mock_soap_service():
     app = create_app(DEAD_ENDPOINT)
-    thread = threading.Thread(
-        target=lambda: app.run(host="127.0.0.1", port=PORT, use_reloader=False),
-        daemon=True,
-    )
-    thread.start()
-    deadline = time.time() + 5
-    while time.time() < deadline:
-        try:
-            requests.get(WSDL_URL, timeout=0.2)
-            break
-        except requests.RequestException:
-            time.sleep(0.1)
-    yield
+    with serve_app(app, PORT):
+        yield
 
 
 def test_service_address_override_is_what_gets_called():

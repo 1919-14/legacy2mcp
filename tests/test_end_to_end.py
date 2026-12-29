@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import json
-import threading
-import time
 
 import pytest
 
 from legacy2mcp.config import AdapterConfig, AuditConfig, Legacy2McpConfig, SecurityConfig, ServerConfig
 from legacy2mcp.server import Legacy2McpApp
 from tests.mock_soap_service import create_app
+from tests.live_server import serve_app
 
 PORT = 8199
 WSDL_URL = f"http://127.0.0.1:{PORT}/calculator?wsdl"
@@ -17,13 +16,8 @@ WSDL_URL = f"http://127.0.0.1:{PORT}/calculator?wsdl"
 @pytest.fixture(scope="module", autouse=True)
 def mock_soap_service():
     app = create_app(f"http://127.0.0.1:{PORT}/calculator")
-    thread = threading.Thread(
-        target=lambda: app.run(host="127.0.0.1", port=PORT, use_reloader=False),
-        daemon=True,
-    )
-    thread.start()
-    time.sleep(1)
-    yield
+    with serve_app(app, PORT):
+        yield
 
 
 def _build_app(tmp_path, allow_write_operations: bool = False, exclude=None, include=None) -> Legacy2McpApp:
