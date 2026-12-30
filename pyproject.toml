@@ -38,6 +38,7 @@ dependencies = [
     "pydantic>=2.6,<3",
     "PyYAML>=6.0,<7",
     "requests>=2.31,<3",
+    "defusedxml>=0.7.1,<1",
 ]
 
 [project.optional-dependencies]
