@@ -14,6 +14,7 @@ from legacy2mcp.schema.sql_to_jsonschema import sql_type_to_jsonschema
 
 _EXPOSABLE_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 _METHOD_VERB = {"GET": "get", "POST": "create", "PUT": "replace", "PATCH": "update", "DELETE": "delete"}
+_TEXT_TYPES = {"char", "nchar", "varchar", "nvarchar", "varchar2", "nvarchar2", "text", "ntext", "clob", "nclob"}
 _SKIP_SEGMENTS = {"api", "rest", "v1", "v2", "v3", "v4"}
 _TYPE_MAP = {
     "int": "integer", "integer": "integer", "float": "number", "number": "number", "decimal": "number",
@@ -182,6 +183,7 @@ def input_schema(params: list[Param], path: str | None = None) -> dict:
         out["required"] = required
     return out
 
+
 def sql_input_schema(params: list[Param]) -> dict:
     props: dict[str, dict] = {}
     required: list[str] = []
@@ -190,8 +192,7 @@ def sql_input_schema(params: list[Param]) -> dict:
         base = (p.type or "").split("(")[0].strip().lower()
         schema = sql_type_to_jsonschema(base)
         # Unknown types also come back as "string", so mark them.
-        text_types = {"char", "nchar", "varchar", "nvarchar", "varchar2", "nvarchar2", "text", "ntext", "clob", "nclob"}
-        if schema == {"type": "string"} and base not in text_types:
+        if schema == {"type": "string"} and base not in _TEXT_TYPES:
             schema["description"] = f"TODO: check type {p.type}"
         props[p.name] = schema
         if p.required:
@@ -200,6 +201,8 @@ def sql_input_schema(params: list[Param]) -> dict:
     if required:
         out["required"] = required
     return out
+
+
 def _is_server_action(flow: Flow) -> bool:
     """A Next.js server action: a `POST` entry point with no URL of its own."""
     return flow.framework == "nextjs" and flow.method == "POST" and not flow.path

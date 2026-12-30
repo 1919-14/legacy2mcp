@@ -43,7 +43,8 @@ Dynamic guard expressions and global registration through
   and functions, ORDS REST handlers and Oracle scheduled jobs.
 - Public package routines and standalone procedures/functions appear
   as `stored_procedure` entry points in the analysis report.
-  `generate` does not wire these entry points into MCP tools.
+  `generate` can turn standalone ones into tools (see[Stored procedures]
+  (#stored-procedures)); packaged ones are skipped.
 - Files with `.pks`, `.pkb`, `.prc` and `.fnc` extensions are recognized
   as PL/SQL. Generic `.sql` files are analyzed only when their content
   contains recognizable Oracle-specific syntax. Files with SQL Server
@@ -76,10 +77,11 @@ Dynamic guard expressions and global registration through
 
 **T-SQL (SQL Server)** uses a lightweight, dependency-free tokenizer:
 
-- Entry points: each stored procedure and function (`cli_command`), each
+- Entry points: each stored procedure and function (`stored_procedure`), each
   trigger (`message_handler`), and each SQL Server Agent job step added with
-  `sp_add_jobstep` (`scheduled_job`). `generate` does not wire them into
-  MCP tools.
+  `sp_add_jobstep` (`scheduled_job`). `generate` can turn procedures and
+  functions into tools (see [Stored procedures](#stored-procedures)), but not
+  triggers or job steps.
 - A `.sql` file is read as T-SQL only when it has T-SQL syntax (`GO`
   separators, `CREATE PROCEDURE ... AS`, `[bracketed]` names, `@variables`,
   `sp_`/`xp_` calls) and none from another dialect. No file is read as both
@@ -122,7 +124,8 @@ so a GET flow doesn't inherit its POST branch's writes.
    approval, and phase 3 is orchestration. Each phase has effort, risk,
    prerequisites and exit criteria.
 9. **Report**: `report.html`, one self-contained file.
-10. **Generate**: approved tools become a `type: rest` config.
+10. **Generate**: approved HTTP tools become a `type: rest` adapter, and approved
+    stored procedures a `type: db` adapter.
 
 ### How risk is decided
 
@@ -255,8 +258,9 @@ legacy2mcp generate <analysis.json|dir> [--flows id,id] [--selections selections
 
 It selects tools from `--flows` (flow ids or tool names), the report's
 `selections.json`, or by default the read-only tools. It then writes a config for
-the existing REST adapter, so every tool gets JSON-Schema validation and
-audit logging. Selected write tools are in the config but stay hidden until
+the existing REST adapter (HTTP routes) and db adapter (stored procedures), 
+so every tool gets JSON-Schema validation and audit logging. 
+Selected write tools are in the config but stay hidden until
 `allow_write_operations: true` (`--allow-writes`). The config's `# TODO`
 header lists what static analysis couldn't settle: structured request
 bodies to spell out field by field, form-encoded endpoints, header or cookie
@@ -268,6 +272,39 @@ result with `legacy2mcp inspect --config config.yaml`.
 When you generate from a fresh analysis, tool descriptions omit userinfo from
 recorded absolute outbound URLs. Regenerate the analysis first if it was saved
 by an older version that recorded those credentials.
+
+### Stored procedures
+
+T-SQL and PL/SQL stored procedures and functions are proposed as tools. Those
+you select become a `type: db` adapter, one per dialect (`mssql`, `oracle`):
+
+```yaml
+adapters:
+  - id: legacy-db
+    type: db
+    config:
+      dialect: mssql
+      dsn_env: LEGACY2MCP_DB_DSN
+      allow_write_operations: false
+      procedures:
+        - name: GetCustomer
+          schema: dbo
+          read_only: true
+```
+
+- Only read-only procedures are selected by default.
+- You can select a procedure that writes with `--flows` or `--selections`, but
+  it stays hidden unless you pass `--allow-writes`.
+- Set `LEGACY2MCP_DB_DSN` to your database connection string before running the
+  server. If you generate both dialects, both adapters name this variable, so
+  give one of them a different `dsn_env`.
+- `--base-url` is only needed when the config also has HTTP tools.
+- `procedures:` calls standalone routines only. Packaged Oracle routines are
+  skipped with a TODO at the top of the config. Any dotted PL/SQL name is
+  treated as packaged, so this includes schema-qualified standalone routines.
+
+The db adapter reads each procedure's parameters from the live database at
+startup. See the [db adapter](adapters/db.md) for what it can call.
 
 ## `analysis.json`
 
@@ -296,8 +333,8 @@ Procedure parameter signatures, package initialization effects,
 database privileges and ORDS authorization policies are not modeled.
 Authentication warnings mean that no supported authentication check
 was detected, not that access is necessarily unrestricted.
-Stored procedures are reported as entry points, not exposed as
-runtime tools by the analyzer.
+Only standalone routines can be generated as tools; see
+[Stored procedures](#stored-procedures).
 
 C++ support has limits of its own. Tree-sitter reads the source; nothing is
 compiled, loaded or run. A file the parser cannot fully read sets `parse_error`

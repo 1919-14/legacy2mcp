@@ -150,8 +150,14 @@ def _db_adapters(tools: list[ToolProposal], analysis: Analysis, base_id: str, al
     kept: list[ToolProposal] = []
     for t in tools:
         flow = flows[t.flow_id]
-        dialect = _PROCEDURE_DIALECTS[flow.framework]
+        dialect = _PROCEDURE_DIALECTS.get(flow.framework)
         schema, _, name = flow.entry_name.rpartition(".")
+        if dialect is None:
+            todos.append(
+                f"Skipped '{flow.entry_name}': generate doesn't know "
+                f"the database dialect for {flow.framework} yet"
+            )
+            continue
         # A dotted Oracle name is usually a package, which `procedures:` can't call.
         if dialect == "oracle" and schema:
             todos.append(f"TODO(legacy2mcp): {flow.entry_name} is inside a package; "
@@ -190,6 +196,8 @@ def _db_adapters(tools: list[ToolProposal], analysis: Analysis, base_id: str, al
     if adapters:
         todos.append(f"Set the {_DSN_ENV} environment variable to your database connection string")
     return adapters, kept
+
+
 def build_config(analysis: Analysis, flows: list[str] | None = None, selections: dict[str, bool] | None = None,
                  base_url: str | None = None, allow_writes: bool = False, token_env: str | None = None,
                  server_name: str | None = None) -> GenerateResult:

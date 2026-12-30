@@ -11,6 +11,7 @@ import yaml
 from legacy2mcp.adapters.db.adapter import DbAdapter
 from legacy2mcp.adapters.db.dialects import OracleDialect, SqlServerDialect
 from legacy2mcp.analysis.generate import GenerateError, build_config
+from legacy2mcp.analysis.generate.config import _PROCEDURE_DIALECTS
 from legacy2mcp.analysis.pipeline import run_analysis
 from legacy2mcp.config import DbAdapterSettings, load_config
 
@@ -78,6 +79,8 @@ def test_packaged_oracle_procedures_are_skipped():
 
     with pytest.raises(GenerateError, match="billing.get_balance"):
         build_config(analysis, flows=["billing_get_balance"])
+
+         
 def _load_fakes(name):
     """Reuse the fake database from the db adapter tests."""
     path = Path(__file__).parent / "adapters" / "db" / f"{name}.py"
@@ -85,6 +88,15 @@ def _load_fakes(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_unknown_procedure_dialect_is_skipped(monkeypatch):
+    analysis = run_analysis(FIXTURES / "tsql_payroll")
+    # Stand in for an analyzer that generate has no dialect for yet.
+    monkeypatch.delitem(_PROCEDURE_DIALECTS, "tsql")
+
+    with pytest.raises(GenerateError, match="database dialect for tsql yet"):
+        build_config(analysis)
 
 
 def _tools(fixture, dialect, connection):
@@ -121,6 +133,7 @@ def test_generated_oracle_config_gives_the_procedure_tools():
 
     assert set(tools) == {"get_invoice_total"}
     assert set(tools["get_invoice_total"].input_schema["properties"]) == {"p_customer_id"}
+
 
 @pytest.mark.parametrize("fixture", ["tsql_payroll", "plsql_standalone"])
 def test_generated_config_loads_with_a_dummy_dsn(fixture, tmp_path, monkeypatch):
