@@ -203,6 +203,16 @@ def test_scan_takes_the_mysql_dialect_from_a_driver_import(tmp_path, driver_impo
     assert config["adapters"][0]["config"]["dialect"] == "mysql"
 
 
+@pytest.mark.parametrize("driver_import", ["import snowflake.connector", "from snowflake.connector import connect"])
+def test_scan_takes_the_snowflake_dialect_from_a_driver_import(tmp_path, driver_import):
+    (tmp_path / "models.py").write_text(SQLALCHEMY_MODEL.replace("import psycopg2", driver_import))
+    result = scan_repo(tmp_path)
+
+    assert result.db.dialect == "snowflake"
+    config, _ = build_config(result)
+    assert config["adapters"][0]["config"]["dialect"] == "snowflake"
+
+
 def test_scan_takes_the_sqlite_dialect_from_a_sqlite3_import(tmp_path):
     (tmp_path / "models.py").write_text(SQLALCHEMY_MODEL.replace("import psycopg2", "import sqlite3"))
     result = scan_repo(tmp_path)
@@ -263,6 +273,7 @@ MODELS_WITHOUT_DRIVER = SQLALCHEMY_MODEL.replace("import psycopg2\n", "")
         ('create_engine("oracle+oracledb://app@db:1521/?service_name=orders")', "oracle"),
         ('create_engine("mysql+pymysql://app@db/orders")', "mysql"),
         ('create_engine("mariadb+mariadbconnector://app@db/orders")', "mysql"),
+        ('create_engine("snowflake://app@myorg-legacy/orders/public")', "snowflake"),
     ],
 )
 def test_scan_takes_the_dialect_from_a_create_engine_url(tmp_path, engine_call, dialect):

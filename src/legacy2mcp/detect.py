@@ -68,6 +68,7 @@ _DSN_SCHEMES: tuple[tuple[str, str], ...] = (
     ("firebird", "firebird"),
     ("sybase", "sybase"),
     ("informix", "informix"),
+    ("snowflake", "snowflake"),
 )
 _SECRET_SCHEMES = {s for s, _ in _DSN_SCHEMES} | {"amqp", "amqps", "redis", "rediss", "ldap", "ldaps", "sftp", "ftp"}
 
