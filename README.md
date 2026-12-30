@@ -26,7 +26,7 @@
   <br />
 
   <br />
-  <a href="demo/legacy2mcp-one-command-demo.mp4" rel="dofollow"><strong>Watch the 33-second demo »</strong></a>
+  <a href="#-see-legacy2mcp-in-action" rel="dofollow"><strong>Watch the 33-second demo »</strong></a>
   <br />
 </p>
 
@@ -97,9 +97,9 @@
 ## 🔌 See legacy2mcp in action
 
 <p align="center">
-  <a href="demo/legacy2mcp-one-command-demo.mp4" target="_blank">
-    <img alt="One legacy2mcp init command against openIMIS insurance data in Postgres, then questions answered from the live MCP server (33 seconds)" src="assets/demo-video.png" />
-  </a>
+  <img alt="One legacy2mcp init command against openIMIS insurance data in Postgres, then questions answered from the live MCP server (33 seconds)" src="assets/demo.gif" width="100%" />
+  <br />
+  <sub>Full-quality video: <a href="https://github.com/OWASP/legacy2mcp/raw/main/demo/legacy2mcp-one-command-demo.mp4">legacy2mcp-one-command-demo.mp4</a> (33 s, 360 KB)</sub>
 </p>
 
 ## ✨ Features
