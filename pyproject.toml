@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "legacy2mcp"
-version = "0.14.0"
+version = "0.15.0"
 description = "OWASP legacy2mcp: understand any Python, JS/TS or Java codebase and turn its business flows, SOAP/WSDL services, databases, and REST APIs into safe, typed, audit-logged MCP servers for AI agents."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -252,3 +252,6 @@ select = ["E4", "E7", "E9", "F", "I"]
 "tests/adapters/soap/test_soap_oauth2.py" = ["I001", "F401", "F541", "F841"]
 "tests/test_webui.py" = ["I001"]
 "tests/test_xsd_to_jsonschema.py" = ["I001"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"

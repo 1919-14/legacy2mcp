@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `CREATE`/`ASSIGN`/`DELETE`/`BUFFER-COPY` writes, `OUTPUT TO`/`OUTPUT THROUGH`,
   `OpenEdge.Net.HTTP`, and `smtpmail.p`. Includes the `abl_distribution` fixture
   app, golden file, and tests under `tests/analyzers/abl/`.
+
+## [0.15.0] - 2026-12-30
+
+### Added
 - **Spreadsheet adapter: Excel and CSV files (`type: spreadsheet`)** (#525).
   `legacy2mcp init sales.xlsx` (or a `.csv`/`.tsv`) detects the file and writes
   a read-only config. Each sheet becomes a `<id>_<sheet>_rows` tool with column
