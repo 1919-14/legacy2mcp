@@ -1193,12 +1193,10 @@ class _AblParser:
                 ),
             )
             return
-        if target_tok.kind not in ("word", "string"):
-            return
         if target_tok.kind == "string":
             raw_target = _normalize_run_target(target_tok.value)
-        else:
-            # Join adjacent path tokens such as `helpers`, `/`, `delete-order.p`.
+        elif target_tok.kind == "word" or (target_tok.kind == "symbol" and target_tok.value in (".", "/", "\\")):
+            # Join adjacent path tokens such as `./save.p`, `../helpers/save.p`, or `helpers/delete-order.p`.
             parts = [target_tok.raw]
             j = 2
             while j < len(stmt):
@@ -1211,6 +1209,20 @@ class _AblParser:
                     continue
                 break
             raw_target = _normalize_run_target("".join(parts))
+        else:
+            raw_repr = target_tok.raw or "expression"
+            self._record_effect(
+                func,
+                SideEffect(
+                    kind="unresolved",
+                    op="unknown",
+                    call=f"RUN {raw_repr}",
+                    line=stmt[0].line,
+                    detail="",
+                    verb="dynamic run",
+                ),
+            )
+            return
         if not raw_target:
             return
         base = posixpath.basename(raw_target).lower()
@@ -1461,16 +1473,35 @@ class _AblParser:
         )
 
 
+_DRIVE_ABS_RE = re.compile(r"^[A-Za-z]:/")
+
+
+def _normalize_in_repo(path: str) -> str | None:
+    """Normalize a repo-relative POSIX path, returning None for absolute or escaping paths."""
+    norm = posixpath.normpath(path)
+    if norm in ("", ".") or norm.startswith("/") or norm == ".." or norm.startswith("../"):
+        return None
+    if norm.startswith("./"):
+        norm = norm[2:]
+    return norm
+
+
 def _resolve_repo_path(caller_path: str, target: str, by_rel_lower: dict[str, str], by_base_lower: dict[str, list[str]]) -> str | None:
     cleaned = target.replace("\\", "/").strip()
     if not cleaned or _DYNAMIC_INCLUDE_RE.search(cleaned):
         return None
+    if cleaned.startswith("/") or _DRIVE_ABS_RE.match(cleaned):
+        return None
     caller_dir = posixpath.dirname(caller_path)
-    joined = posixpath.normpath(posixpath.join(caller_dir, cleaned) if caller_dir else cleaned).lstrip("./")
-    if joined.lower() in by_rel_lower:
+    joined_raw = posixpath.join(caller_dir, cleaned) if caller_dir else cleaned
+    joined = _normalize_in_repo(joined_raw)
+    if joined is not None and joined.lower() in by_rel_lower:
         return by_rel_lower[joined.lower()]
-    repo_norm = posixpath.normpath(cleaned).lstrip("./")
-    if repo_norm.lower() in by_rel_lower:
+    # Explicit `./` or `../` targets are strictly caller-relative and must not jump to repo root.
+    if cleaned.startswith(("./", "../")) or cleaned in (".", ".."):
+        return None
+    repo_norm = _normalize_in_repo(cleaned)
+    if repo_norm is not None and repo_norm.lower() in by_rel_lower:
         return by_rel_lower[repo_norm.lower()]
     # Explicit directory-qualified paths must not fall back to an unrelated same-named file.
     if "/" in cleaned:

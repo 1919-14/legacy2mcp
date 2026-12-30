@@ -50,20 +50,32 @@ _ABL_CODE_MARKER_RE = re.compile(
 )
 
 
-def resolve_abl_include(caller_rel: str, target: str) -> str:
-    """Resolve an ABL `{path/file.i}` include target to a repo-relative POSIX path."""
+_DRIVE_ABS_RE = re.compile(r"^[A-Za-z]:/")
+
+
+def resolve_abl_include(caller_rel: str, target: str) -> str | None:
+    """Resolve an in-repo ABL `{path/file.i}` include target to a repo-relative POSIX path."""
     cleaned = target.replace("\\", "/").strip()
+    if not cleaned or cleaned.startswith("/") or _DRIVE_ABS_RE.match(cleaned):
+        return None
     base_dir = posixpath.dirname(caller_rel)
     joined = posixpath.join(base_dir, cleaned) if base_dir else cleaned
     norm = posixpath.normpath(joined)
-    while norm.startswith("./"):
+    if norm in ("", ".") or norm.startswith("/") or norm == ".." or norm.startswith("../"):
+        return None
+    if norm.startswith("./"):
         norm = norm[2:]
     return norm
 
 
 def abl_include_targets(text: str, caller_rel: str) -> list[str]:
-    """Return resolved repo-relative POSIX paths for literal `.i` includes in `text`."""
-    return [resolve_abl_include(caller_rel, target) for target in _INCLUDE_RE.findall(text)]
+    """Return resolved repo-relative POSIX paths for in-repo literal `.i` includes in `text`."""
+    resolved: list[str] = []
+    for target in _INCLUDE_RE.findall(text):
+        path = resolve_abl_include(caller_rel, target)
+        if path is not None:
+            resolved.append(path)
+    return resolved
 
 
 def is_abl_cls_text(text: str) -> bool:

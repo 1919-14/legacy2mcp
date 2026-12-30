@@ -485,3 +485,103 @@ def test_indexed_persistent_field_assignments_and_exclusions():
     exc_flow = _flow_for([exc_res], "GET")[0]
     assert exc_flow.risk == rules.READ_ONLY
     assert [e for f in exc_res.module.functions for e in f.side_effects] == []
+
+
+def _analyze_with_graph(results, entry_method: str = "GET"):
+    link_abl(results)
+    modules = [r.module for r in results]
+    resolver = Resolver(modules)
+    entries = [e for r in results for e in r.entry_points]
+    graph = build_graph(modules, resolver)
+    analysis = Analysis(project="test", modules=modules, entry_points=entries, graph=graph)
+    analysis.flows = trace_flows(analysis)
+    flow = next(f for f in analysis.flows if f.method == entry_method)
+    return flow, graph
+
+
+def test_relative_run_targets_resolve_and_trace_db_deletes():
+    delete_proc = "DELETE Order.\n"
+    for call_stmt, target_path, expected_target_key in (
+        ("RUN save.p.", "api/save.p", "api/save.p::save"),
+        ("RUN ./save.p.", "api/save.p", "api/save.p::save"),
+        ('RUN "./save.p".', "api/save.p", "api/save.p::save"),
+        ("RUN ../helpers/save.p.", "helpers/save.p", "helpers/save.p::save"),
+        ('RUN "../helpers/save.p".', "helpers/save.p", "helpers/save.p::save"),
+    ):
+        handler_code = f"""
+        USING OpenEdge.Web.IWebRequest.
+        USING OpenEdge.Web.WebHandler.
+        CLASS Api.RelHandler INHERITS WebHandler:
+            METHOD OVERRIDE PROTECTED INTEGER HandleGet(INPUT poRequest AS IWebRequest):
+                {call_stmt}
+                RETURN 200.
+            END METHOD.
+        END CLASS.
+        """
+        res_h = _analyze(handler_code, "api/RelHandler.cls")
+        res_p = _analyze(delete_proc, target_path)
+        flow, graph = _analyze_with_graph([res_h, res_p], "GET")
+        assert flow.risk == rules.HIGH, f"{call_stmt} produced {flow.risk}"
+        assert any(e.target == expected_target_key for e in graph.call_edges), (
+            f"{call_stmt} missing edge to {expected_target_key}: {graph.call_edges}"
+        )
+
+
+def test_relative_missing_absolute_and_outside_repo_refs_stay_unresolved():
+    # `other/save.p` and root `save.p` exist, but must NOT satisfy wrong relative/absolute/outside targets.
+    res_other = _analyze("DELETE Order.\n", "other/save.p")
+    res_root = _analyze("DELETE Order.\n", "save.p")
+    res_other_inc = _analyze("DEFINE TEMP-TABLE ttOther NO-UNDO.\n", "other/defs.i")
+
+    for bad_stmt in (
+        "RUN ./missing.p.",
+        "RUN ./save.p.",
+        "RUN ../missing/save.p.",
+        "RUN ../../outside/save.p.",
+        "RUN /abs/save.p.",
+        'RUN "C:\\abs\\save.p".',
+        "{/abs/defs.i}",
+        "{../../outside/defs.i}",
+    ):
+        handler_code = f"""
+        USING OpenEdge.Web.IWebRequest.
+        USING OpenEdge.Web.WebHandler.
+        CLASS Api.BadPathHandler INHERITS WebHandler:
+            METHOD OVERRIDE PROTECTED INTEGER HandleGet(INPUT poRequest AS IWebRequest):
+                {bad_stmt}
+                RETURN 200.
+            END METHOD.
+        END CLASS.
+        """
+        res_h = _analyze(handler_code, "api/BadPathHandler.cls")
+        flow, graph = _analyze_with_graph([res_h, res_other, res_root, res_other_inc], "GET")
+        assert flow.risk == rules.LOW, f"{bad_stmt} produced {flow.risk}"
+        assert not graph.call_edges, f"{bad_stmt} unexpectedly resolved: {graph.call_edges}"
+        assert any(
+            e.kind == "unresolved"
+            for f in res_h.module.functions
+            for e in f.side_effects
+        ), f"{bad_stmt} missing unresolved side effect"
+
+
+def test_parent_directory_include_propagates_temp_table_and_stays_read_only():
+    inc_code = "DEFINE TEMP-TABLE ttOrder NO-UNDO FIELD OrderNum AS INTEGER.\n"
+    handler_code = """
+    USING OpenEdge.Web.IWebRequest.
+    USING OpenEdge.Web.WebHandler.
+    CLASS Api.IncHandler INHERITS WebHandler:
+        {../defs/temp-tables.i}
+        METHOD OVERRIDE PROTECTED INTEGER HandleGet(INPUT poRequest AS IWebRequest):
+            CREATE ttOrder.
+            ASSIGN ttOrder.OrderNum = 1.
+            FOR EACH Order NO-LOCK:
+            END.
+            RETURN 200.
+        END METHOD.
+    END CLASS.
+    """
+    res_h = _analyze(handler_code, "api/IncHandler.cls")
+    res_i = _analyze(inc_code, "defs/temp-tables.i")
+    flow, _graph = _analyze_with_graph([res_h, res_i], "GET")
+    assert flow.risk == rules.READ_ONLY
+    assert [(r.resource, r.op) for r in flow.resources] == [("db:Order", "read")]
