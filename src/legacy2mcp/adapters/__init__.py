@@ -28,8 +28,6 @@ _MOVED = {
     "graphql_adapter": "graphql.adapter",
     "grpc_adapter": "grpc.adapter",
     "hl7_adapter": "hl7.adapter",
-    "ims_adapter": "ims.adapter",
-    "ims_wire": "ims.wire",
     "iso8583_adapter": "iso8583.adapter",
     "jms_adapter": "jms.adapter",
     "ldap_adapter": "ldap.adapter",

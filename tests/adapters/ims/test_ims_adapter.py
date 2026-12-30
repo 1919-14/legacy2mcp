@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+from pydantic import ValidationError
 
 from legacy2mcp.adapters.base import AdapterError
 from legacy2mcp.adapters.ims.adapter import ImsAdapter
@@ -181,7 +182,12 @@ def test_invoke_encodes_ebcdic_and_parses_structured_reply(monkeypatch):
     with pytest.raises(AdapterError) as exc_info:
         a = ImsAdapter(
             "ims",
-            _settings(9999, racf_userid_env="IMS_RACF_USER", racf_password_env="IMS_RACF_PASS"),
+            _settings(
+                9999,
+                racf_userid_env="IMS_RACF_USER",
+                racf_password_env="IMS_RACF_PASS",
+                allow_plaintext_racf_password=True,
+            ),
         )
         a.discover_tools()
         _call(a, "ims_get_balance", {"account": "ACC1"})
@@ -202,6 +208,7 @@ def test_invoke_encodes_ebcdic_and_parses_structured_reply(monkeypatch):
                 srv.port,
                 racf_userid_env="IMS_RACF_USER",
                 racf_password_env="IMS_RACF_PASS",
+                allow_plaintext_racf_password=True,
             ),
         )
         adapter.discover_tools()
@@ -478,3 +485,34 @@ def test_missing_racf_env_raises_adapter_error_and_cp500_roundtrip(monkeypatch):
     assert res["fields"] == {"status": "A[1]", "cents": 42}
     assert "A[1]    ".encode("cp500") in srv.received_frames[0]
     assert "A[1]    ".encode("cp037") not in srv.received_frames[0]
+
+
+def test_racf_password_requires_tls_unless_plaintext_explicitly_allowed(caplog):
+    with pytest.raises(ValidationError, match="allow_plaintext_racf_password"):
+        _settings(
+            9999,
+            tls=False,
+            racf_userid_env="IMS_RACF_USER",
+            racf_password_env="IMS_RACF_PASS",
+        )
+
+    tls_settings = _settings(
+        9999,
+        tls=True,
+        racf_userid_env="IMS_RACF_USER",
+        racf_password_env="IMS_RACF_PASS",
+    )
+    assert tls_settings.allow_plaintext_racf_password is False
+
+    opt_out = _settings(
+        9999,
+        tls=False,
+        racf_userid_env="IMS_RACF_USER",
+        racf_password_env="IMS_RACF_PASS",
+        allow_plaintext_racf_password=True,
+    )
+    adapter = ImsAdapter("ims", opt_out)
+    with caplog.at_level("WARNING"):
+        adapter.discover_tools()
+    assert "allow_plaintext_racf_password" in caplog.text
+    assert "AT-TLS" in caplog.text

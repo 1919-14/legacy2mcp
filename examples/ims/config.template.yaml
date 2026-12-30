@@ -31,7 +31,8 @@ adapters:
       # Optional RACF credentials (env var names only; never put values here):
       # racf_userid_env: IMS_RACF_USER
       # racf_group_env: IMS_RACF_GROUP
-      # racf_password_env: IMS_RACF_PASS
+      # racf_password_env: IMS_RACF_PASS   # requires tls: true unless allow_plaintext_racf_password: true (isolated test LPAR / AT-TLS tunnel only)
+      allow_plaintext_racf_password: false
       allow_write_operations: false
       redact_audit_arguments: true
       timeout_seconds: 15

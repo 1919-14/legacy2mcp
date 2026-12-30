@@ -170,14 +170,28 @@ class ImsAdapter(BaseAdapter):
 
     def discover_tools(self) -> list[ToolDefinition]:
         self._plans = {}
-        if self.settings.transactions and not self.settings.tls:
-            logger.warning(
-                "Adapter '%s': tls is off, so IMS Connect traffic to %s:%d is unencrypted. "
-                "Set tls: true if your IMS Connect or AT-TLS listener supports TLS.",
-                self.adapter_id,
-                self.settings.host,
-                self.settings.port,
-            )
+        if not self.settings.tls:
+            if (
+                self.settings.racf_password_env is not None
+                and self.settings.allow_plaintext_racf_password
+            ):
+                logger.warning(
+                    "Adapter '%s': tls is off and allow_plaintext_racf_password is true, so "
+                    "IMS Connect RACF passwords from %s are sent unencrypted to %s:%d; use only "
+                    "for an isolated test LPAR or behind an AT-TLS tunnel.",
+                    self.adapter_id,
+                    self.settings.racf_password_env,
+                    self.settings.host,
+                    self.settings.port,
+                )
+            elif self.settings.transactions:
+                logger.warning(
+                    "Adapter '%s': tls is off, so IMS Connect traffic to %s:%d is unencrypted. "
+                    "Set tls: true if your IMS Connect or AT-TLS listener supports TLS.",
+                    self.adapter_id,
+                    self.settings.host,
+                    self.settings.port,
+                )
 
         tools: list[ToolDefinition] = []
         plans: dict[str, _TransactionPlan] = {}

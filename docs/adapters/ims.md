@@ -61,7 +61,8 @@ adapters:
 | `lterm` | Optional 1–8 character logical terminal override (`IRM_LTERM`). |
 | `codepage` | Character encoding / EBCDIC code page (default `cp037`). Values that exceed a field's encoded byte length are rejected, never truncated. |
 | `tls`, `tls_ca_file_env`, `tls_client_cert_env`, `tls_client_key_env` | Wrap the socket in TLS (with optional mutual TLS) using file paths from environment variables. |
-| `racf_userid_env`, `racf_group_env`, `racf_password_env` | Optional RACF credential env var names (never put values in YAML). |
+| `racf_userid_env`, `racf_group_env`, `racf_password_env` | Optional RACF credential env var names (never put values in YAML). `racf_password_env` requires `tls: true` unless `allow_plaintext_racf_password: true` is set. |
+| `allow_plaintext_racf_password` | `false` by default. Explicit opt-out allowing `racf_password_env` with `tls: false` (only for an isolated test LPAR or an AT-TLS tunnel; logs a startup warning). |
 | `allow_write_operations` | `false` by default. Transactions without `read_only: true` stay hidden until enabled. |
 | `redact_audit_arguments` | `true` by default; keeps transaction argument values out of the audit log. |
 | `timeout_seconds` | One deadline covering connect, TLS, send, and full reply. Default 15, max 300. |
@@ -96,6 +97,10 @@ A template lives at [`examples/ims/config.template.yaml`](../../examples/ims/con
    Replies are bounded by both `max_response_bytes` (checked from `LLLL` before
    allocating/reading) and `max_segments` (`LLZZ` count).
 4. **Transport and credentials.** Set `tls: true` (via IMS Connect AT-TLS/TLS)
-   when traffic leaves a trusted network; RACF user ID, group, password, and TLS
-   key paths come from environment variables only, never YAML or error text,
-   and `redact_audit_arguments: true` keeps argument values out of audit logs.
+   when traffic leaves a trusted network; `racf_password_env` requires
+   `tls: true` by default so passwords are never sent over plain TCP unless
+   `allow_plaintext_racf_password: true` is explicitly set (for an isolated
+   test LPAR or an AT-TLS tunnel only, with a startup warning logged). RACF
+   user ID, group, password, and TLS key paths come from environment variables
+   only, never YAML or error text, and `redact_audit_arguments: true` keeps
+   argument values out of audit logs.

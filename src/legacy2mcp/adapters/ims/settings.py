@@ -109,6 +109,7 @@ class ImsAdapterSettings(BaseModel):
     racf_userid_env: str | None = None
     racf_group_env: str | None = None
     racf_password_env: str | None = None
+    allow_plaintext_racf_password: bool = False
     allow_write_operations: bool = False
     redact_audit_arguments: bool = True
     timeout_seconds: PositiveFiniteFloat = Field(default=15.0, le=300)
@@ -165,6 +166,14 @@ class ImsAdapterSettings(BaseModel):
             raise ValueError("tls_client_cert_env and tls_client_key_env must be set together.")
         if self.racf_password_env is not None and self.racf_userid_env is None:
             raise ValueError("racf_password_env requires racf_userid_env.")
+        if (
+            self.racf_password_env is not None
+            and not self.tls
+            and not self.allow_plaintext_racf_password
+        ):
+            raise ValueError(
+                "racf_password_env requires tls: true unless allow_plaintext_racf_password: true is set."
+            )
         return self
 
     @model_validator(mode="after")
