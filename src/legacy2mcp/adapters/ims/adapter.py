@@ -177,10 +177,9 @@ class ImsAdapter(BaseAdapter):
             ):
                 logger.warning(
                     "Adapter '%s': tls is off and allow_plaintext_racf_password is true, so "
-                    "IMS Connect RACF passwords from %s are sent unencrypted to %s:%d; use only "
+                    "the IMS Connect RACF password is sent unencrypted to %s:%d; use only "
                     "for an isolated test LPAR or behind an AT-TLS tunnel.",
                     self.adapter_id,
-                    self.settings.racf_password_env,
                     self.settings.host,
                     self.settings.port,
                 )
