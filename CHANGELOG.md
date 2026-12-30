@@ -50,6 +50,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   relative link and anchor in the docs resolves.
 
 ### Added
+- **`analyze` finds Litestar routes.** The Python analyzer now reads Litestar's
+  bare route decorators (`@get("/users/{user_id:int}")`, imported from
+  `litestar`, with no app or router receiver), the `path=` keyword form, the
+  list form `@get(["/a", "/b"])`, and `{param:type}` path converters. Router
+  and Controller prefixes are joined, including nested routers and controllers
+  listed in a router's `route_handlers`, so `Router(path="/v1", ...)` around a
+  `Controller(path="/users")` reports `/v1/users/...`. Detected entry points
+  carry `framework="litestar"`, and `litestar` is treated as a Python web
+  framework when the report groups them.
 - **A contributor skill for adding an analyzer.** Claude Code users working in
   a clone get `/legacy2mcp-add-analyzer`
   (`.claude/skills/legacy2mcp-add-analyzer/SKILL.md`), which walks through

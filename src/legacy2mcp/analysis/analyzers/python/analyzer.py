@@ -890,6 +890,14 @@ def normalize_path(raw: str) -> str:
     return path if path.startswith("/") else "/" + path
 
 
+_LITESTAR_PARAM_RE = re.compile(r"\{([A-Za-z_]\w*)(?::[^}]*)?\}")
+
+
+def litestar_path(raw: str) -> str:
+    """Litestar writes a path parameter as `{order_id:int}`; the tool models it as `{order_id}`."""
+    return _LITESTAR_PARAM_RE.sub(r"{\1}", raw)
+
+
 def django_route(raw: str, regex: bool) -> str:
     if regex:
         raw = _DJANGO_REGEX_GROUP_RE.sub(r"<\1>", raw).lstrip("^").rstrip("$")
@@ -1249,6 +1257,7 @@ class PythonAnalyzer:
         result.frameworks |= self._frameworks(imports)
 
         prefixes = self._router_prefixes(tree, imports)
+        litestar_prefixes = self._litestar_handler_prefixes(tree, imports)
         groups, result.cli = self._cli_group_paths(tree, imports)
         top_imports = _Imports(name, imports.is_package)
         for node in _module_level_statements(tree):
@@ -1296,7 +1305,8 @@ class PythonAnalyzer:
                     method_branches=sorted(visitor.branches, key=lambda b: (b.start, b.method)),
                 )
             )
-            result.entry_points.extend(self._decorator_entry_points(node, qualname, source.rel, imports, prefixes, groups,
+            result.entry_points.extend(self._decorator_entry_points(node, qualname, source.rel, imports, prefixes,
+                                                                    litestar_prefixes, groups,
                                                                     result.cli, result.blueprints, blueprint_names))
 
         for node in tree.body:
@@ -1348,12 +1358,69 @@ class PythonAnalyzer:
     def _frameworks(imports: _Imports) -> set[str]:
         found = set()
         targets = set(imports.map.values())
-        for fw in ("flask", "fastapi", "django", "celery", "click", "typer", "apscheduler"):
+        for fw in ("flask", "fastapi", "litestar", "django", "celery", "click", "typer", "apscheduler"):
             if any(t == fw or t.startswith(fw + ".") for t in targets):
                 found.add(fw)
         if "flask" not in found and any(t.startswith("flask_") for t in targets):
             found.add("flask")
         return found
+
+    @staticmethod
+    def _litestar_handler_prefixes(tree: ast.Module, imports: _Imports) -> dict[str, str]:
+        """`Router(path="/v1", route_handlers=[...])` and `Controller(path=..., route_handlers=[...])`
+        put a prefix in front of the handlers they list, including nested routers."""
+        groups: dict[str, ast.Call] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and len(node.targets) == 1:
+                target = node.targets[0]
+                ctor = (dotted(node.value.func) or "").split(".")[-1]
+                if isinstance(target, ast.Name) and ctor in {"Router", "Controller"}:
+                    groups[target.id] = node.value
+
+        prefixes: dict[str, str] = {}
+
+        def walk(call: ast.Call, prefix: str, seen: frozenset[str]) -> None:
+            own = next((_str_const(k.value) or "" for k in call.keywords if k.arg == "path"), "")
+            here = join_route(prefix, own) if own else prefix
+            listed = next((k.value for k in call.keywords if k.arg == "route_handlers"), None)
+            if not isinstance(listed, (ast.List, ast.Tuple)):
+                return
+            for element in listed.elts:
+                short = (dotted(element) or "").rsplit(".", 1)[-1]
+                if not short:
+                    continue
+                if short in groups and short not in seen:
+                    walk(groups[short], here, seen | {short})
+                else:
+                    prefixes.setdefault(short, here)
+
+        for name, call in groups.items():
+            if name not in prefixes:
+                walk(call, "", frozenset({name}))
+
+        # `class UserController(Controller): path = "/users"` prefixes its own handlers,
+        # on top of any router that lists the class in its route_handlers.
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ClassDef):
+                continue
+            bases = [(imports.qualify(dotted(base) or "") or "") for base in node.bases]
+            if not any(base.startswith("litestar.") and base.endswith("Controller") for base in bases):
+                continue
+            own = next(
+                (_str_const(stmt.value) or "" for stmt in node.body
+                 if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1
+                 and isinstance(stmt.targets[0], ast.Name) and stmt.targets[0].id == "path"),
+                "",
+            )
+            outer = prefixes.get(node.name, "")
+            class_prefix = join_route(outer, own) if own else outer
+            for method in node.body:
+                if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    # Keyed by the qualified name: two controllers in one module can
+                    # both define `remove`, and one bare-name key would give them
+                    # whichever prefix was recorded first.
+                    prefixes.setdefault(f"{node.name}.{method.name}", class_prefix)
+        return prefixes
 
     @staticmethod
     def _router_prefixes(tree: ast.Module, imports: _Imports) -> dict[str, str]:
@@ -1785,7 +1852,7 @@ class PythonAnalyzer:
                 return [m.upper() for m in (_str_const(e) for e in kw.value.elts) if m] or [default]
         return [default]
 
-    def _decorator_entry_points(self, func, qualname, rel, imports, prefixes, groups, cli: CliGroups,
+    def _decorator_entry_points(self, func, qualname, rel, imports, prefixes, litestar_prefixes, groups, cli: CliGroups,
                                 blueprints: Blueprints, blueprint_names: _BlueprintNames) -> list[EntryPoint]:
         eps: list[EntryPoint] = []
         handler = f"{rel}::{qualname}"
@@ -1798,6 +1865,28 @@ class PythonAnalyzer:
             qualified = imports.qualify(raw_name)
             segs = qualified.split(".")
             attr, receiver = segs[-1], raw_name.rsplit(".", 1)[0] if "." in raw_name else ""
+
+            # Litestar routes are bare decorators imported from litestar (`@get("/x")`), with
+            # no app or router receiver, a positional or `path=` target that may be a list,
+            # and `{param:type}` path converters.
+            if call is not None and not receiver and attr in HTTP_METHODS and qualified.startswith("litestar."):
+                target = call.args[0] if call.args else next((k.value for k in call.keywords if k.arg == "path"), None)
+                raw_paths = ([_str_const(e) for e in target.elts] if isinstance(target, (ast.List, ast.Tuple))
+                             else [_str_const(target)])
+                prefix = litestar_prefixes.get(qualname, "")
+                for raw_path in raw_paths:
+                    # `@get()` with no path is the controller's (or router's) root.
+                    if raw_path is None:
+                        path = normalize_path(prefix or "/")
+                    else:
+                        path = normalize_path(join_route(prefix, litestar_path(raw_path)))
+                    eps.append(
+                        EntryPoint(
+                            kind="http_route", framework="litestar", handler=handler, file=rel, line=func.lineno,
+                            name=f"{attr.upper()} {path}", method=attr.upper(), path=path, params=params,
+                        )
+                    )
+                continue
 
             # Flask / FastAPI routes
             path_arg = None
