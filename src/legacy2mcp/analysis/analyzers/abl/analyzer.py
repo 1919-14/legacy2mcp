@@ -1014,6 +1014,7 @@ class _AblParser:
         )
         if assign_idx != -1:
             self._handle_assign_pairs(stmt[assign_idx + 1 :], func, is_explicit_assign=True)
+            self._scan_oo_and_http_calls(stmt[assign_idx + 1 :], func)
 
     def _classify_assign_target(self, target_tok: _Token, func: Function, prefix_call: str) -> None:
         raw = target_tok.raw
@@ -1083,8 +1084,9 @@ class _AblParser:
             self._record_effect(func, eff)
 
     def _handle_assign_pairs(self, tokens: list[_Token], func: Function, *, is_explicit_assign: bool) -> None:
-        """Scan `target = expr` pairs at paren depth 0, skipping OO `obj:prop =`."""
+        """Scan `target = expr` and indexed `target[i] = expr` pairs, skipping OO `obj:prop =`."""
         paren = 0
+        bracket = 0
         i = 0
         n = len(tokens)
         label = "ASSIGN" if is_explicit_assign else "SET"
@@ -1095,19 +1097,39 @@ class _AblParser:
                     paren += 1
                 elif tok.value == ")" and paren > 0:
                     paren -= 1
+                elif tok.value == "[":
+                    bracket += 1
+                elif tok.value == "]" and bracket > 0:
+                    bracket -= 1
                 i += 1
                 continue
-            if paren == 0 and tok.kind == "word" and i + 1 < n and tokens[i + 1].kind == "symbol" and tokens[i + 1].value in ("=", "+=", "-="):
-                prev_sym = tokens[i - 1].value if i > 0 and tokens[i - 1].kind == "symbol" else ""
-                if prev_sym == ":":
-                    i += 2
+            if paren == 0 and bracket == 0 and tok.kind == "word":
+                # Allow an optional ABL extent subscript `[expr]` between target and `=`.
+                op_idx = i + 1
+                if op_idx < n and tokens[op_idx].kind == "symbol" and tokens[op_idx].value == "[":
+                    sub_depth = 1
+                    op_idx += 1
+                    while op_idx < n and sub_depth > 0:
+                        if tokens[op_idx].kind == "symbol":
+                            if tokens[op_idx].value == "[":
+                                sub_depth += 1
+                            elif tokens[op_idx].value == "]":
+                                sub_depth -= 1
+                        op_idx += 1
+                    if sub_depth != 0:
+                        i += 1
+                        continue
+                if op_idx < n and tokens[op_idx].kind == "symbol" and tokens[op_idx].value in ("=", "+=", "-="):
+                    prev_sym = tokens[i - 1].value if i > 0 and tokens[i - 1].kind == "symbol" else ""
+                    if prev_sym == ":":
+                        i = op_idx + 1
+                        continue
+                    if i > 0 and tokens[i - 1].kind == "word" and tokens[i - 1].value in _NON_ASSIGN_STOP_WORDS:
+                        i += 1
+                        continue
+                    self._classify_assign_target(tok, func, label)
+                    i = op_idx + 1
                     continue
-                if i > 0 and tokens[i - 1].kind == "word" and tokens[i - 1].value in _NON_ASSIGN_STOP_WORDS:
-                    i += 1
-                    continue
-                self._classify_assign_target(tok, func, label)
-                i += 2
-                continue
             i += 1
 
     def _handle_output(self, stmt: list[_Token], func: Function) -> None:
@@ -1380,6 +1402,7 @@ class _AblParser:
             return
         if kw == "assign":
             self._handle_assign_pairs(stmt[1:], func, is_explicit_assign=True)
+            self._scan_oo_and_http_calls(stmt[1:], func)
             return
         if kw == "output":
             self._handle_output(stmt, func)
@@ -1449,6 +1472,9 @@ def _resolve_repo_path(caller_path: str, target: str, by_rel_lower: dict[str, st
     repo_norm = posixpath.normpath(cleaned).lstrip("./")
     if repo_norm.lower() in by_rel_lower:
         return by_rel_lower[repo_norm.lower()]
+    # Explicit directory-qualified paths must not fall back to an unrelated same-named file.
+    if "/" in cleaned:
+        return None
     base_matches = by_base_lower.get(posixpath.basename(cleaned).lower(), [])
     if len(base_matches) == 1:
         return base_matches[0]

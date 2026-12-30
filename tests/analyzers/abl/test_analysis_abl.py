@@ -327,3 +327,161 @@ def test_long_input_tokenizes_quickly():
     elapsed = time.monotonic() - start
     assert res.module.parse_error is None
     assert elapsed < 2.0
+
+
+def test_qualified_missing_run_and_include_do_not_fall_back_to_basename():
+    handler_code = """
+    USING OpenEdge.Web.IWebRequest.
+    USING OpenEdge.Web.WebHandler.
+    CLASS Api.PathHandler INHERITS WebHandler:
+        METHOD OVERRIDE PROTECTED INTEGER HandleGet(INPUT poRequest AS IWebRequest):
+            {missing/defs.i}
+            RUN missing/helper.p.
+            RETURN 200.
+        END METHOD.
+    END CLASS.
+    """
+    other_proc = "DEFINE VARIABLE vOk AS LOGICAL NO-UNDO.\n"
+    other_inc = "DEFINE TEMP-TABLE ttOther NO-UNDO FIELD Id AS INTEGER.\n"
+    res_handler = _analyze(handler_code, "api/PathHandler.cls")
+    res_other_p = _analyze(other_proc, "other/helper.p")
+    res_other_i = _analyze(other_inc, "other/defs.i")
+
+    flows = _flow_for([res_handler, res_other_p, res_other_i], "GET")
+    assert len(flows) == 1
+    assert flows[0].risk == rules.LOW
+    unresolved = [
+        e for f in res_handler.module.functions for e in f.side_effects if e.kind == "unresolved"
+    ]
+    assert {(e.verb, e.detail) for e in unresolved} == {
+        ("include", "missing/defs.i"),
+        ("call", "missing/helper.p"),
+    }
+
+
+def test_ambiguous_bare_run_and_include_stay_unresolved():
+    handler_code = """
+    USING OpenEdge.Web.IWebRequest.
+    USING OpenEdge.Web.WebHandler.
+    CLASS Api.AmbiguousHandler INHERITS WebHandler:
+        METHOD OVERRIDE PROTECTED INTEGER HandleGet(INPUT poRequest AS IWebRequest):
+            {defs.i}
+            RUN helper.p.
+            RETURN 200.
+        END METHOD.
+    END CLASS.
+    """
+    res_handler = _analyze(handler_code, "api/AmbiguousHandler.cls")
+    res_a_p = _analyze("DEFINE VARIABLE vA AS INTEGER NO-UNDO.\n", "a/helper.p")
+    res_b_p = _analyze("DEFINE VARIABLE vB AS INTEGER NO-UNDO.\n", "b/helper.p")
+    res_a_i = _analyze("DEFINE TEMP-TABLE ttA NO-UNDO.\n", "a/defs.i")
+    res_b_i = _analyze("DEFINE TEMP-TABLE ttB NO-UNDO.\n", "b/defs.i")
+
+    flows = _flow_for([res_handler, res_a_p, res_b_p, res_a_i, res_b_i], "GET")
+    assert len(flows) == 1
+    assert flows[0].risk == rules.LOW
+    verbs = {e.verb for f in res_handler.module.functions for e in f.side_effects if e.kind == "unresolved"}
+    assert verbs == {"include", "call"}
+
+
+def test_explicit_assign_preserves_rhs_oo_and_http_side_effects_without_duplication():
+    def _wrap(stmt: str) -> str:
+        return f"""
+        USING OpenEdge.Web.IWebRequest.
+        USING OpenEdge.Web.WebHandler.
+        CLASS Api.AssignHandler INHERITS WebHandler:
+            METHOD OVERRIDE PROTECTED INTEGER HandleGet(INPUT poRequest AS IWebRequest):
+                DEFINE VARIABLE lOk AS LOGICAL NO-UNDO.
+                DEFINE VARIABLE oResp AS Progress.Lang.Object NO-UNDO.
+                DEFINE VARIABLE hBuf AS HANDLE NO-UNDO.
+                DEFINE VARIABLE hQuery AS HANDLE NO-UNDO.
+                DEFINE VARIABLE oClient AS OpenEdge.Net.HTTP.IHttpClient NO-UNDO.
+                DEFINE VARIABLE oReq AS OpenEdge.Net.HTTP.IHttpRequest NO-UNDO.
+                {stmt}
+                RETURN 200.
+            END METHOD.
+        END CLASS.
+        """
+
+    cases = [
+        ("lOk = hBuf:BUFFER-DELETE().", "ASSIGN lOk = hBuf:BUFFER-DELETE().", rules.HIGH, ("db", "write", "delete")),
+        ("lOk = hQuery:QUERY-PREPARE(\"FOR EACH Order\").", "ASSIGN lOk = hQuery:QUERY-PREPARE(\"FOR EACH Order\").", rules.LOW, ("db", "unknown", "dynamic query")),
+        ("oResp = oClient:Execute(oReq).", "ASSIGN oResp = oClient:Execute(oReq).", rules.LOW, ("http_out", "unknown", "execute")),
+    ]
+    for implicit_stmt, explicit_stmt, expected_risk, expected_tuple in cases:
+        imp_res = _analyze(_wrap(implicit_stmt), "api/AssignHandler.cls")
+        exp_res = _analyze(_wrap(explicit_stmt), "api/AssignHandler.cls")
+        imp_flow = _flow_for([imp_res], "GET")[0]
+        exp_flow = _flow_for([exp_res], "GET")[0]
+        imp_effs = [(e.kind, e.op, e.verb) for f in imp_res.module.functions for e in f.side_effects]
+        exp_effs = [(e.kind, e.op, e.verb) for f in exp_res.module.functions for e in f.side_effects]
+        assert imp_flow.risk == expected_risk
+        assert exp_flow.risk == expected_risk
+        assert imp_effs == [expected_tuple]
+        assert exp_effs == [expected_tuple]
+
+
+def test_indexed_persistent_field_assignments_and_exclusions():
+    code = """
+    USING OpenEdge.Web.IWebRequest.
+    USING OpenEdge.Web.WebHandler.
+    CLASS Api.ExtentHandler INHERITS WebHandler:
+        METHOD OVERRIDE PROTECTED INTEGER HandleGet(INPUT poRequest AS IWebRequest):
+            DEFINE BUFFER bOrder FOR Order.
+            DEFINE VARIABLE i AS INTEGER NO-UNDO.
+            FIND FIRST bOrder NO-LOCK.
+            ASSIGN bOrder.Notes[1] = "first"
+                   Order.Tags[i + 1] = "urgent".
+            RETURN 200.
+        END METHOD.
+    END CLASS.
+    """
+    res = _analyze(code, "api/ExtentHandler.cls")
+    flow = _flow_for([res], "GET")[0]
+    assert flow.risk == rules.LOW
+    db_writes = [
+        (e.kind, e.op, e.detail, e.verb)
+        for f in res.module.functions
+        for e in f.side_effects
+        if e.op == "write"
+    ]
+    assert ("db", "write", "Order", "assign") in db_writes
+    assert len(db_writes) == 2
+
+    # Unresolved indexed target must not be treated as read_only.
+    unknown_code = """
+    USING OpenEdge.Web.IWebRequest.
+    USING OpenEdge.Web.WebHandler.
+    CLASS Api.UnknownExtentHandler INHERITS WebHandler:
+        METHOD OVERRIDE PROTECTED INTEGER HandleGet(INPUT poRequest AS IWebRequest):
+            ASSIGN unknownBuf.Arr[1] = "check".
+            RETURN 200.
+        END METHOD.
+    END CLASS.
+    """
+    unk_res = _analyze(unknown_code, "api/UnknownExtentHandler.cls")
+    unk_flow = _flow_for([unk_res], "GET")[0]
+    assert unk_flow.risk == rules.LOW
+    unk_effs = [(e.kind, e.op, e.detail, e.verb) for f in unk_res.module.functions for e in f.side_effects]
+    assert ("db", "unknown", "unknownBuf", "assign") in unk_effs
+
+    # Local arrays and temp-table arrays must remain excluded.
+    excluded_code = """
+    USING OpenEdge.Web.IWebRequest.
+    USING OpenEdge.Web.WebHandler.
+    CLASS Api.LocalExtentHandler INHERITS WebHandler:
+        METHOD OVERRIDE PROTECTED INTEGER HandleGet(INPUT poRequest AS IWebRequest):
+            DEFINE TEMP-TABLE ttOrder NO-UNDO FIELD Notes AS CHARACTER EXTENT 3.
+            DEFINE VARIABLE vArr AS INTEGER EXTENT 5 NO-UNDO.
+            DEFINE VARIABLE i AS INTEGER NO-UNDO.
+            ASSIGN vArr[1] = 42
+                   vArr[i + 1] = 99
+                   ttOrder.Notes[1] = "ok".
+            RETURN 200.
+        END METHOD.
+    END CLASS.
+    """
+    exc_res = _analyze(excluded_code, "api/LocalExtentHandler.cls")
+    exc_flow = _flow_for([exc_res], "GET")[0]
+    assert exc_flow.risk == rules.READ_ONLY
+    assert [e for f in exc_res.module.functions for e in f.side_effects] == []
