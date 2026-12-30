@@ -24,7 +24,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.14.0] - 2026-12-30
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 - **`legacy2mcp init <anything>` detects the technology for you** (#510).
   Give it a URL, a git repo URL, a source folder, a file, or the name of an
   environment variable holding a database connection string. It tries, in
@@ -194,7 +193,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   unselected with a note to check the route. Re-run `analyze`, then `generate`:
   an existing `config.yaml` or saved selections file keeps the old choice.
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 - **Microsoft Message Queuing (MSMQ) broker for the `queue` adapter.** Set
   `broker: msmq` in `QueueAdapterSettings` with per-queue `format_name` or
   `path_name` allowlist entries (`pip install "legacy2mcp[msmq]"` on Windows)
@@ -233,7 +231,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   as a name and as a PostgreSQL array, so a quote or semicolon in a name such as
   `[Bob's orders]` doesn't hide a write after it.
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 - **SOAP `operation_policy: allowlist`** (#241): a SOAP adapter can now name
   exactly the operations it may expose. `operation_policy: heuristic` (the
   default, and the previous behaviour) considers every WSDL operation,
@@ -257,7 +254,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   configs (a newline in a WSDL operation name cannot break out of a YAML
   comment and inject config keys), and never exposed as tools.
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 - **C++ analyzer** (#84): `.cpp`, `.cc`, `.cxx` and `.hpp` files are parsed with
   tree-sitter-cpp (lazily imported, added to the `analyze` extra; nothing is
   compiled or executed). It extracts namespaces, classes and bases, functions
@@ -274,7 +270,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   command is request-derived or known to be dangerous. The risk table in
   `docs/analyze.md` documents it.
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 - **Fortran analyzer** (#79): `.f`, `.f90` and `.for` files are parsed with
   tree-sitter-fortran (lazily imported, added to the `analyze` extra; nothing
   is compiled, preprocessed or run). It extracts `program` units, modules,
@@ -291,7 +286,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   command is dynamic or known to be dangerous (`xp_cmdshell`). The risk table
   in `docs/analyze.md` documents it.
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 - **T-SQL (SQL Server) analyzer** (#81): `legacy2mcp analyze` reads stored
   procedures, functions, triggers and SQL Server Agent job steps from `.sql`
   files, with no new dependency. It reports table reads and writes (including
@@ -307,7 +301,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `.sql` files that are neither Oracle PL/SQL nor T-SQL are still skipped, but
   are now counted in the report's appendix.
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 - **PHP analyzer** (#63): `legacy2mcp analyze` reads PHP codebases offline with
   `tree-sitter-php`; no PHP toolchain is needed and nothing is run. Entry points
   come from Laravel routes, resources, Artisan commands and the scheduler,
@@ -316,7 +309,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   files. A handler, call or include that can't be resolved is reported with its
   `file:line` and never comes out read-only.
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 - **VB.NET analyzer** (#69): `legacy2mcp analyze` now reads `.vb` source and
   reports ASP.NET MVC / Web API actions from `<HttpGet>`/`<HttpPost>`/`<Route>`
   and related attributes (including `<RoutePrefix>`, `[controller]`/`[action]`
@@ -331,7 +323,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   scanner, so no parser package is required.
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 - **Go static analysis:** syntax-only Tree-sitter parsing detects standard
   `net/http` routes, Gin routes and groups, and Cobra commands without
   executing scanned code or invoking the Go toolchain.
@@ -367,7 +358,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Plain `http://` and local paths are refused; use `--local-path` for a checkout.
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 - **Starlette routes in the Python analyzer** (#348): `Route(path, endpoint,
   methods=[...])` in a route list, `Router` or `Starlette(routes=...)`, and
   `app.add_route(...)`, are entry points. A function's default method is `GET`,
@@ -558,7 +548,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.11.0] - 2026-12-22
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 - **Read-only HL7 v2 (MLLP) adapter**: `type: hl7` gives each allowlisted QBP or QRY
   query under `queries:` a `query_<name>` tool that sends one query message to the
   configured endpoint and returns the reply as parsed segments, plus a
@@ -686,7 +675,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.10.0] - 2026-12-21
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 - **Fastify routes in `legacy2mcp analyze`** (#293): `fastify.get(...)` and the
   other verbs on an instance made by `fastify()` / `Fastify()` (including
   `require("fastify")()`), `fastify.route({ method, url, handler })`, and
@@ -809,7 +797,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.9.0] - 2026-12-20
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 - **`legacy2mcp start` and `legacy2mcp doctor`**: `start` asks what you have
   (a codebase, a WSDL, a REST API or a website) and runs the matching
   `analyze` or `init` command, printing it so the real command is learnt
@@ -1287,7 +1274,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.8.0] - 2026-11-30
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 
 - **Tool authorization patterns** (#17): an adapter's new `authorization`
   block takes `allowed_tool_patterns` and `denied_tool_patterns`, globs over
@@ -1341,7 +1327,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.7.0] - 2026-11-29
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 
 - **`legacy2mcp analyze` reads Java** via `tree-sitter-java`. It detects
   Spring Boot (`@RestController`, `@RequestMapping`, `@GetMapping`/...,
@@ -1363,7 +1348,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.6.1] - 2026-11-28
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 
 - **`--html-file` on `discover` and `init`** (#7): the `--webpage-url`
   form and content extraction, run on one saved HTML page (for example, a
@@ -1389,7 +1373,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.6.0] - 2026-11-28
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 
 - **`legacy2mcp analyze <path>` (preview, milestone 1 of the v2 plan)**: a
   local, static, whole-codebase scan written to `analysis.json`. It records
@@ -1542,7 +1525,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.5.1] - 2026-10-23
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 
 - **`legacy2mcp init --webpage-url`**: a website now goes straight to a
   runnable config, same as `--wsdl-url`/`--rest-url` already did --
@@ -1560,7 +1542,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.5.0] - 2026-10-23
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 
 - **`legacy2mcp discover` now auto-launches the demo too**, not just
   `init`. In an interactive terminal, once the contract is written, if it
@@ -1606,7 +1587,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.4.0] - 2026-10-22
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 
 - **`legacy2mcp demo`**: starts the same no-API-key test-chat server
   `init` can auto-launch, directly from a `--from-contract` contract or
@@ -1664,7 +1644,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.3.0] - 2026-10-21
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 
 - **`legacy2mcp discover`**: an explicit "figure out what's there before
   generating a server" step, for sources `init` can't read directly --
@@ -1701,7 +1680,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.2.6] - 2026-10-14
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 
 - `skill/legacy2mcp/` -- a [SKILL.md](https://www.agensi.io/learn/what-is-skill-md)
   for AI coding agents (Claude Code, Cursor, Copilot, etc.): teaches an
@@ -1740,7 +1718,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.2.5] - 2026-10-13
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 
 - The test chat page now shows a clickable "Try: ..." example question
   under each discovered tool, generated from that tool's own name/schema
@@ -1750,7 +1727,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.2.4] - 2026-10-13
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 
 - `legacy2mcp init`, run from a real terminal against a config that's
   already usable, now opens a local "try it" chat page in your browser --
@@ -1763,7 +1739,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.2.3] - 2026-10-13
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 
 - `legacy2mcp init` now also writes a plain-English HTML report next to the
   generated config (e.g. `config.yaml` -> `config.html`) summarizing, in
@@ -1810,7 +1785,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.2.0] - 2026-10-10
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 
 - **Database adapter** (`type: db`): introspects a live Postgres / SQL Server
   / Oracle schema and exposes `select_<table>` / `insert_<table>` tools for
@@ -1831,7 +1805,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.1.0] - 2026-09-06
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 
 - Initial release: SOAP/WSDL adapter. Introspects any WSDL via `zeep`,
   generates one typed MCP tool per operation with a JSON Schema built from
