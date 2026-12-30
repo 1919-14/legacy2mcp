@@ -35,3 +35,5 @@ Cut results say they are cut. Files are re-read when size or mtime changes.
 
 ## Limits
 No OCR. Encrypted files are refused. Image-only PDFs return no text layer note. Timed-out parse threads keep running until exit, but do not block shutdown and unchanged timed-out files are not retried. Text spacing from PDF extraction can affect search.
+
+Parse threads capped at 2. Cache bounded 20 entries / 5 MB. Compressed PDFs can use more memory than file size.
