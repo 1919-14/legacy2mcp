@@ -274,11 +274,13 @@ def test_a_misbehaving_host_gives_a_clean_error_within_the_deadline(mode, proble
     with FakeHost(mode) as host:
         port = closed_port() if mode == "refused" else host.port
         started = time.monotonic()
+        # Windows takes about 2 s to report a refused connection.
+        limit = 5 if mode == "refused" else 1
         # A settle period far longer than the drip's gaps, so no jitter can satisfy it.
-        message = failure(adapter(port, timeout_seconds=1, settle_ms=300))
+        message = failure(adapter(port, timeout_seconds=limit, settle_ms=300))
         elapsed = time.monotonic() - started
     assert message.startswith(f"Tool '{TOOL}': 127.0.0.1:{port}: step ")
-    assert problem in message and elapsed < 2.5
+    assert problem in message and elapsed < limit + 1.5
     assert "TOPSECRET" not in capfd.readouterr().err
 
 
@@ -483,6 +485,15 @@ def test_guard_the_tnz_internals_the_adapter_overrides_are_unchanged():
 def test_a_tls_connection_without_the_adapters_context_does_not_start(monkeypatch):
     monkeypatch.setattr(tnz.Tnz, "connect", lambda *args, **kwargs: None)
     assert "doesn't use the adapter's TLS settings" in failure(adapter(1, tls=True))
+
+
+def test_a_plain_connection_does_not_look_up_the_host_name(monkeypatch):
+    # tnz's lookup is outside the deadline and can stall for a minute on macOS.
+    looked_up = []
+    monkeypatch.setattr(socket, "getfqdn", lambda name="": looked_up.append(name) or name)
+    with FakeHost() as host:
+        assert call(adapter(host.port), {"account": "12"})
+    assert looked_up == []
 
 
 def test_tnz_logging_stays_off_even_with_tnz_logging_set(tmp_path):

@@ -35,6 +35,7 @@ class Session(tnz.Tnz):
 
     def __init__(self, code_page: str, tls: bool, ca_file: str | None = None):
         self._tls, self._ca_file, self._context_used = tls, ca_file, False
+        self._starting = False
         self._problem: str | None = None
         self._received = 0
         self._last_data = 0.0
@@ -54,12 +55,17 @@ class Session(tnz.Tnz):
 
     def start(self, host: str, port: int) -> None:
         """Begin connecting; the first wait_ready completes it."""
+        self._starting = True
         try:
-            self.connect(host, port, secure=self._tls)
+            # secure=False makes tnz look up the host's name, outside any deadline and
+            # only for STARTTLS. So always "secure": the context below decides.
+            self.connect(host, port, secure=True)
         except (OSError, ValueError):  # with tls, building the context is what fails here
             problem = "could not load the CA file" if self._tls else "the connection failed"
             raise HostError(problem) from None
-        if self._tls and not self._context_used:
+        finally:
+            self._starting = False
+        if not self._context_used:
             raise HostError("this tnz version doesn't use the adapter's TLS settings")
 
     def shutdown(self) -> None:
@@ -74,9 +80,12 @@ class Session(tnz.Tnz):
 
     # --- tnz internals ----------------------------------------------------
 
-    def _Tnz__create_context(self, verifycert=None) -> ssl.SSLContext:
+    def _Tnz__create_context(self, verifycert=None) -> ssl.SSLContext | None:
         """tnz's own context doesn't check the host name and has no CA file option."""
-        if not self._tls:  # only STARTTLS asks on a plain connection
+        if not self._tls and self._starting:
+            self._context_used = True
+            return None  # a plain connection
+        if not self._tls:  # asked again: the host wants STARTTLS
             self._problem = "the host asked for STARTTLS, which isn't supported; use its TLS port with tls: true"
             raise HostError(self._problem)
         self._context_used = True
