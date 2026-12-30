@@ -161,8 +161,6 @@ def _db_adapters(tools: list[ToolProposal], analysis: Analysis, base_id: str, al
         if schema:
             entry["schema"] = schema
         entry["read_only"] = t.safe
-        if flow.risk == rules.HIGH:
-            entry["description"] = t.description + " HIGH-RISK: require a human to approve every call."
         procedures[name.lower()] = entry
         kept.append(t)
         for param, spec in t.input_schema.get("properties", {}).items():
