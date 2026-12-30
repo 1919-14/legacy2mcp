@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Read-only IMAP email adapter** (#521): search and read messages from allowlisted mailboxes using UID-based, read-only operations.
+
 ## [0.15.0] - 2026-12-30
 
 ### Added

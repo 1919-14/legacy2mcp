@@ -32,6 +32,10 @@ See the [example configuration](../../examples/email/config.template.yaml).
 
 Search uses fixed IMAP keywords, safely handles caller-provided values, uses UIDs and returns newest messages first.
 
+Mailbox names are safely quoted and encoded using IMAP modified UTF-7, including folder names containing spaces or non-ASCII characters.
+
+In v1, search filter values must contain ASCII characters only. Non-ASCII search values are rejected with a clear `AdapterError`.
+
 ### Read arguments
 
 - `folder`: Allowlisted folder; defaults to INBOX.
@@ -59,7 +63,8 @@ Reading does not download attachments or mark messages as read.
 - Plain `imap://` requires explicit `allow_insecure: true` and logs a warning.
 - Credentials are resolved from environment variables, not embedded in URLs.
 - Only configured folders can be accessed.
-- Search input is validated and safely quoted or passed as IMAP literals.
+- Search input is validated and safely quoted or passed as IMAP literals; non-ASCII search values are rejected in v1.
+- Mailbox names are safely quoted and encoded using IMAP modified UTF-7.
 - Message operations use UIDs rather than sequence numbers.
 - Search results and message body sizes are bounded; oversized bodies are marked truncated.
 - No send, delete, move or flag operations are exposed.

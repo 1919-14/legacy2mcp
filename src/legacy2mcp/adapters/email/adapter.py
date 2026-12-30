@@ -30,6 +30,44 @@ _DEFAULT_IMAPS_PORT = 993
 _DEFAULT_IMAP_PORT = 143
 
 
+def _encode_mailbox_name(name: str) -> bytes:
+    """Encode a mailbox name using IMAP modified UTF-7."""
+    result = bytearray()
+    pending = []
+
+    def flush_pending() -> None:
+        if not pending:
+            return
+
+        encoded = "".join(pending).encode("utf-16-be")
+        base64_value = base64.b64encode(encoded)
+        modified = base64_value.rstrip(b"=").replace(b"/", b",")
+        result.extend(b"&" + modified + b"-")
+        pending.clear()
+
+    for character in name:
+        codepoint = ord(character)
+
+        if 0x20 <= codepoint <= 0x7E:
+            flush_pending()
+
+            if character == "&":
+                result.extend(b"&-")
+            else:
+                result.extend(character.encode("ascii"))
+        else:
+            pending.append(character)
+
+    flush_pending()
+    return bytes(result)
+
+
+def _quote_mailbox_name(client: Any, name: str) -> bytes:
+    """Encode and safely quote an IMAP mailbox name."""
+    encoded = _encode_mailbox_name(name)
+    return imaplib.IMAP4._quote(client, encoded)
+
+
 class EmailAdapter(BaseAdapter):
     """Read-only adapter for searching and reading IMAP email."""
 
@@ -146,6 +184,11 @@ class EmailAdapter(BaseAdapter):
                 f"Search field '{field}' contains forbidden control characters."
             )
 
+        if not value.isascii():
+            raise AdapterError(
+                f"Search field '{field}' must contain ASCII characters only."
+            )
+
         return value
 
     def _build_search_criteria(
@@ -230,7 +273,9 @@ class EmailAdapter(BaseAdapter):
         client = self._connect()
 
         try:
-            status, _ = client.select(folder, readonly=True)
+            status, _ = client.select(
+                _quote_mailbox_name(client, folder), readonly=True
+            )
             if status != "OK":
                 raise AdapterError("Could not select the requested mailbox folder.")
 
@@ -601,7 +646,9 @@ class EmailAdapter(BaseAdapter):
             return text
 
         try:
-            status, _ = client.select(folder, readonly=True)
+            status, _ = client.select(
+                _quote_mailbox_name(client, folder), readonly=True
+            )
             if status != "OK":
                 raise AdapterError("Could not open the requested mailbox folder.")
 

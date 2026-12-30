@@ -3,7 +3,10 @@
 import pytest
 
 from legacy2mcp.adapters.base import AdapterError
-from legacy2mcp.adapters.email.adapter import EmailAdapter
+from legacy2mcp.adapters.email.adapter import (
+    EmailAdapter,
+    _encode_mailbox_name,
+)
 from legacy2mcp.adapters.email.settings import EmailAdapterSettings
 
 
@@ -183,7 +186,7 @@ async def test_search_uses_uid_and_returns_newest_first(monkeypatch):
         },
     )
 
-    assert fake.selected_folder == "INBOX"
+    assert fake.selected_folder == b'"INBOX"'
     assert fake.fetched_uids == ["10", "7", "2"]
     assert fake.search_arguments is not None
 
@@ -234,6 +237,40 @@ async def test_crlf_subject_is_rejected_before_search(monkeypatch):
         )
 
     assert fake.search_arguments is None
+@pytest.mark.asyncio
+async def test_non_ascii_subject_is_rejected_before_search(monkeypatch):
+    """Non-ASCII search values must be rejected clearly."""
+
+    adapter, fake = make_adapter(monkeypatch)
+
+    with pytest.raises(AdapterError, match="ASCII"):
+        await adapter.invoke(
+            "mail_support_search",
+            {
+                "folder": "INBOX",
+                "subject": "Müller",
+            },
+        )
+
+    assert fake.search_arguments is None
+@pytest.mark.asyncio
+async def test_search_quotes_folder_name_with_spaces(monkeypatch):
+    """Mailbox names containing spaces must be quoted correctly."""
+
+    adapter, fake = make_adapter(
+        monkeypatch,
+        folders=["INBOX", "Support", "Sent Items"],
+    )
+
+    await adapter.invoke(
+        "mail_support_search",
+        {
+            "folder": "Sent Items",
+            "subject": "Help",
+        },
+    )
+
+    assert fake.selected_folder == b'"Sent Items"'
 
 
 @pytest.mark.asyncio
@@ -310,6 +347,19 @@ def test_valid_uid_is_accepted(monkeypatch):
     adapter, _ = make_adapter(monkeypatch)
 
     assert adapter._validate_uid("12345") == "12345"
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("INBOX", b"INBOX"),
+        ("Sent Items", b"Sent Items"),
+        ("A&B", b"A&-B"),
+        ("Café", b"Caf&AOk-"),
+    ],
+)
+def test_encode_mailbox_name(name, expected):
+    """Mailbox names must use IMAP modified UTF-7 encoding."""
+
+    assert _encode_mailbox_name(name) == expected
 
 def test_body_size_limit_cannot_exceed_100_kb():
     """The configured email body limit must not exceed 100 KB."""
