@@ -315,7 +315,7 @@ def test_oauth2_bearer_auth_non_finite_expires_in_falls_back_to_default(monkeypa
     resp.json.return_value = {"access_token": "tok-1", "expires_in": raw_expires}
     now = 1_000_000.0
 
-    with patch("requests.post", return_value=resp), patch("legacy2mcp.adapters.soap.adapter.time.time", return_value=now):
+    with patch("requests.post", return_value=resp), patch("legacy2mcp.oauth2.time.time", return_value=now):
         auth = OAuth2BearerAuth(auth_config)
         token = auth.get_token()
 
@@ -365,7 +365,7 @@ def test_oauth2_bearer_auth_refreshes_after_nan_expires_in(monkeypatch):
 
     clock = 1_000_000.0
     with patch("requests.post", side_effect=[resp1, resp2]) as mock_post, patch(
-        "legacy2mcp.adapters.soap.adapter.time.time", side_effect=lambda: clock
+        "legacy2mcp.oauth2.time.time", side_effect=lambda: clock
     ):
         auth = OAuth2BearerAuth(auth_config)
         assert auth.get_token() == "tok-1"
