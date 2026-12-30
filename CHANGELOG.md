@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
 - **VB6 and VBA analyzer** (#70): `legacy2mcp analyze` reads exported `.bas`,
   `.cls` and `.frm` files. Form, control, workbook and sheet events, macros and
   `Application.OnTime` procedures become entry points. Effects cover ADO, DAO,
