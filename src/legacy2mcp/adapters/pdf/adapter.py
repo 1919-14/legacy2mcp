@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -102,6 +104,9 @@ class PdfAdapter(BaseAdapter):
     def list_documents(self):
         entries = []
         parses = 0
+        # One shared deadline for waiting on a parse slot, so stuck slots
+        # cannot make the call wait once per document.
+        slot_deadline = time.monotonic() + self.settings.timeout_seconds
         for name, path in self._documents().items():
             entry: dict[str, Any] = {
                 "document": name,
@@ -121,7 +126,7 @@ class PdfAdapter(BaseAdapter):
                         )
                     else:
                         parses += 1
-                        metadata = self._document(name, path).metadata
+                        metadata = self._document(name, path, slot_deadline=slot_deadline).metadata
                 if metadata is not None:
                     entry["page_count"] = metadata.page_count
                     entry["title"] = metadata.title
@@ -187,7 +192,7 @@ class PdfAdapter(BaseAdapter):
                 raise AdapterError("PDF parse timed out previously; file unchanged.")
         return None
 
-    def _document(self, document: str, path: Path | None = None):
+    def _document(self, document: str, path: Path | None = None, slot_deadline=None):
         path = path if path is not None else self._resolve(document)
         key = self._cache_key(path)
         with self._lock:
@@ -203,7 +208,16 @@ class PdfAdapter(BaseAdapter):
                 # The unchanged file already failed to parse; say so again
                 # without parsing it again.
                 raise AdapterError(failed.note)
-        if not self._slots.acquire(blocking=False):
+        # Wait for a free parse slot instead of failing at once. Callers
+        # that scan a folder pass one shared slot_deadline, so stuck slots
+        # cost one wait per call, not one per file. invoke() runs this in
+        # a worker thread (asyncio.to_thread), so waiting here never
+        # blocks an event loop. A slot-wait failure is not a parse
+        # timeout: the file is not marked timed out and can be retried.
+        wait = self.settings.timeout_seconds
+        if slot_deadline is not None:
+            wait = max(0.0, slot_deadline - time.monotonic())
+        if not self._slots.acquire(timeout=wait):
             raise AdapterError("Too many PDF parses in progress.")
         result = {}
 
@@ -280,12 +294,17 @@ class PdfAdapter(BaseAdapter):
     def search(self, query: str, document: str | None = None):
         if not query or not query.strip():
             raise AdapterError("Search query must not be blank.")
-        needle = query.strip().casefold()
+        # Any whitespace in the query matches any whitespace on the page,
+        # so a phrase that wraps to a new line still matches. The match
+        # position is in the page text itself; a casefold() position can
+        # shift (ß casefolds to ss) and put the snippet in the wrong place.
+        pattern = re.compile(r"\s+".join(map(re.escape, query.split())), re.IGNORECASE)
         if document is not None:
             items = [(document, self._resolve(document))]
         else:
             items = list(self._documents().items())
         scanned = items[: self.settings.max_documents_per_call]
+        slot_deadline = time.monotonic() + self.settings.timeout_seconds
 
         results = []
         skipped = []
@@ -294,7 +313,7 @@ class PdfAdapter(BaseAdapter):
         result_cut = False
         for name, path in scanned:
             try:
-                pages = self._document(name, path).pages
+                pages = self._document(name, path, slot_deadline=slot_deadline).pages
             except AdapterError as exc:
                 if document is not None:
                     raise
@@ -305,9 +324,10 @@ class PdfAdapter(BaseAdapter):
             else:
                 image_only.append(name)
             for i, page in enumerate(pages, 1):
-                idx = page.casefold().find(needle)
-                if idx < 0:
+                match = pattern.search(page)
+                if match is None:
                     continue
+                idx = match.start()
                 if len(results) >= self.settings.max_search_results:
                     result_cut = True
                     break
@@ -396,7 +416,9 @@ class PdfAdapter(BaseAdapter):
             ToolDefinition(
                 name=f"{self.adapter_id}_search",
                 description=(
-                    "Search extracted PDF text for a case-insensitive substring, returning "
+                    "Search extracted PDF text for a case-insensitive phrase (any whitespace "
+                    "in the query matches any whitespace on the page, including line breaks), "
+                    "returning "
                     "document, page and snippet per match. Only documents with a text layer "
                     "are searchable: image-only PDFs are named in the note, and encrypted or "
                     "corrupt files are listed in skipped with the reason. Omit document to "

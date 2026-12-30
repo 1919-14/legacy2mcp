@@ -1,7 +1,7 @@
 # PDF adapter (`type: pdf`)
 
 Reads a folder of PDF files: a list tool (page count, title, text layer), a
-read-pages tool and a substring search tool over the extracted text.
+read-pages tool and a phrase search tool (whitespace-flexible) over the extracted text.
 
 Read-only: there is no write tool and no OCR. Only document names returned by
 the list tool are readable. Every call is audit-logged.
