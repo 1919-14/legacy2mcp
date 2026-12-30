@@ -23,6 +23,5 @@ In [`tests/adapters/opcua/`](../../../../tests/adapters/opcua/):
 
 ## Docs
 
-- Setup: [Point it at OPC UA variables](../../../../docs/configuration.md#point-it-at-opc-ua-variables)
-- Security: [OPC UA adapter](../../../../docs/security.md#opc-ua-adapter)
+- Full docs (setup, every config key, security notes): [docs/adapters/opcua.md](../../../../docs/adapters/opcua.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

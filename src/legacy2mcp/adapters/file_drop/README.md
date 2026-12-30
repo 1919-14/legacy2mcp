@@ -23,6 +23,5 @@ In [`tests/adapters/file_drop/`](../../../../tests/adapters/file_drop/):
 
 ## Docs
 
-- Setup: [Point it at SFTP or FTP file drops](../../../../docs/configuration.md#point-it-at-sftp-or-ftp-file-drops)
-- Security: [File drop adapter (SFTP and FTP)](../../../../docs/security.md#file-drop-adapter-sftp-and-ftp)
+- Full docs (setup, every config key, security notes): [docs/adapters/file_drop.md](../../../../docs/adapters/file_drop.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

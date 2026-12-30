@@ -23,6 +23,5 @@ In [`tests/adapters/jms/`](../../../../tests/adapters/jms/):
 
 ## Docs
 
-- Setup: [Point it at a JMS queue or topic](../../../../docs/configuration.md#point-it-at-a-jms-queue-or-topic)
-- Security: [JMS adapter](../../../../docs/security.md#jms-adapter)
+- Full docs (setup, every config key, security notes): [docs/adapters/jms.md](../../../../docs/adapters/jms.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

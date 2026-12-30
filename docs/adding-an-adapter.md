@@ -18,7 +18,7 @@ another message broker), an adapter is how it becomes a safe set of MCP tools.
 | Registration | one line in [`adapters/registry.py`](../src/legacy2mcp/adapters/registry.py) |
 | Tests | `tests/adapters/<type>/test_*.py` |
 | Example config | `examples/<type>/config.template.yaml` |
-| User docs | a section in [`docs/configuration.md`](configuration.md) and [`docs/security.md`](security.md) |
+| User docs | a page [`docs/adapters/<type>.md`](adapters/README.md): setup, config keys, security notes |
 
 `tests/test_adapter_layout.py` checks every adapter type has this shape.
 
@@ -178,11 +178,13 @@ pytest tests/ -q
 
 - A `README.md` in the adapter's folder: what it connects to, and links to its
   files, tests, example and docs (copy one from another adapter).
-- A section in [`docs/configuration.md`](configuration.md): a `config.yaml`
-  example and a table of every key.
+- A page `docs/adapters/<type>.md` (copy one from another adapter) with three
+  sections: `## Setup` (a `config.yaml` example), `## Config keys` (a table of
+  every key) and `## Security` (what's a write, what isn't covered). Add a row
+  for it to [`docs/adapters/README.md`](adapters/README.md), and link it from
+  the adapter's `README.md`. `tests/test_docs_layout.py` checks the page exists
+  and that every link and anchor in the docs resolves.
 - A commented template under `examples/<name>/config.template.yaml`.
-- Anything security-relevant (what's a write, what isn't covered) in
-  [`docs/security.md`](security.md).
 - A line in [`CHANGELOG.md`](../CHANGELOG.md) under the unreleased version.
 
 ## Safety checklist

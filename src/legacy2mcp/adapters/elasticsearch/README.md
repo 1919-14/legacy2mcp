@@ -19,5 +19,5 @@ In [`tests/adapters/elasticsearch/`](../../../../tests/adapters/elasticsearch/):
 
 ## Docs
 
-- Setup: [Search an Elasticsearch or OpenSearch index](../../../../docs/configuration.md#search-an-elasticsearch-or-opensearch-index)
+- Full docs (setup, every config key, security notes): [docs/adapters/elasticsearch.md](../../../../docs/adapters/elasticsearch.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

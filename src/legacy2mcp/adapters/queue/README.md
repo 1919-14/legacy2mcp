@@ -35,14 +35,5 @@ In [`tests/adapters/queue/`](../../../../tests/adapters/queue/):
 
 ## Docs
 
-- Setup: [Point it at a RabbitMQ queue](../../../../docs/configuration.md#point-it-at-a-rabbitmq-queue)
-- Setup: [Point it at an IBM MQ queue](../../../../docs/configuration.md#point-it-at-an-ibm-mq-queue)
-- Setup: [Point it at a Kafka topic](../../../../docs/configuration.md#point-it-at-a-kafka-topic)
-- Setup: [Point it at an Amazon SQS queue](../../../../docs/configuration.md#point-it-at-an-amazon-sqs-queue)
-- Setup: [Point it at a Microsoft Message Queuing (MSMQ) queue](../../../../docs/configuration.md#point-it-at-a-microsoft-message-queuing-msmq-queue)
-- Security: [Queue adapter (RabbitMQ)](../../../../docs/security.md#queue-adapter-rabbitmq)
-- Security: [Queue adapter (IBM MQ)](../../../../docs/security.md#queue-adapter-ibm-mq)
-- Security: [Queue adapter (Kafka)](../../../../docs/security.md#queue-adapter-kafka)
-- Security: [Queue adapter (Amazon SQS)](../../../../docs/security.md#queue-adapter-amazon-sqs)
-- Security: [Queue adapter (MSMQ)](../../../../docs/security.md#queue-adapter-msmq)
+- Full docs (setup, every config key, security notes): [docs/adapters/queue.md](../../../../docs/adapters/queue.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

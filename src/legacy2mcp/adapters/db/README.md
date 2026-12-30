@@ -42,6 +42,5 @@ In [`tests/adapters/db/`](../../../../tests/adapters/db/):
 
 ## Docs
 
-- Setup: [Point it at your own database](../../../../docs/configuration.md#point-it-at-your-own-database)
-- Security: [DB adapter (v0.2)](../../../../docs/security.md#db-adapter-v02)
+- Full docs (setup, every config key, security notes): [docs/adapters/db.md](../../../../docs/adapters/db.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

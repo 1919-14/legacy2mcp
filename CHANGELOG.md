@@ -39,6 +39,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `jvm.py`) stays at the top level. `analyze` output is unchanged, and the old
   module paths still expose the same analyzer classes.
   `tests/test_analyzer_layout.py` keeps new analyzers in this shape.
+- **Docs are split per technology too.** Each adapter has one page,
+  `docs/adapters/<type>.md`, with its setup guide, every config key and its
+  security notes, gathered from what used to be scattered through
+  `docs/configuration.md` (2,361 lines) and `docs/security.md`. Those two pages
+  now hold only what applies to every adapter. The old headings stay as short
+  "Moved to" pointers so existing links still resolve, and every link in the
+  repo that pointed at a moved section now goes to the new page.
+  `tests/test_docs_layout.py` checks there's a page per adapter and that every
+  relative link and anchor in the docs resolves.
 
 ### Added
 - **A contributor skill for adding an analyzer.** Claude Code users working in

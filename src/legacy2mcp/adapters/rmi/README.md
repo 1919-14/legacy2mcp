@@ -25,6 +25,5 @@ In [`tests/adapters/rmi/`](../../../../tests/adapters/rmi/):
 
 ## Docs
 
-- Setup: [Java RMI](../../../../docs/configuration.md#java-rmi)
-- Security: [Java RMI](../../../../docs/security.md#java-rmi)
+- Full docs (setup, every config key, security notes): [docs/adapters/rmi.md](../../../../docs/adapters/rmi.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)
