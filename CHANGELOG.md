@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **OAuth 2.0 client credentials for the REST adapter** (#417): `auth` accepts
+  the same `type: oauth2` block as SOAP. The token is cached and refreshed, and
+  a 401 fetches a new token and retries the call once.
+
 ### Fixed
 - **`analyze` reads the methods of a Flask route from a set** (`methods={"POST"}`),
   as it does from a list. Such a route was listed as a read-only `GET` with its tool
