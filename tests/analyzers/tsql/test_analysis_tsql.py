@@ -387,8 +387,9 @@ def test_payroll_fixture_flows():
         "job Nightly payroll / Run payroll": rules.HIGH,
     }
     assert "functions/fn_NetPay.sql::dbo.fn_NetPay" in flows["dbo.usp_GetPayslip"].functions
-    # Stored procedures are reported, not proposed as tools.
-    assert analysis.tools == []
+    # Stored procedures are proposed as tools; only read-only ones are ticked.
+    assert len(analysis.tools) == 8
+    assert {t.name for t in analysis.tools if t.include} == {"dbo_fn_net_pay", "dbo_usp_get_payslip"}
 
 
 def test_every_payroll_reason_points_at_the_line_that_causes_it():

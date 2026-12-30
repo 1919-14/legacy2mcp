@@ -336,7 +336,8 @@ def _cmd_generate(args: argparse.Namespace) -> None:
     print(f"Wrote {out}: {len(result.selected)} tool(s) ({len(result.selected) - writes} read-only, {writes} write"
           f"{'' if args.allow_writes else ', hidden until allow_write_operations: true'}).")
     for t in result.selected:
-        print(f"  - {t.name}  [{t.risk}]  {t.method} {t.path}")
+        target = f"{t.method} {t.path}" if t.method else "stored procedure"
+        print(f"  - {t.name}  [{t.risk}]  {target}")
     for reason in result.skipped:
         print(f"note: skipped {reason}", file=sys.stderr)
     if result.todos:

@@ -1811,7 +1811,225 @@
       "truncated": false
     }
   ],
-  "tools": [],
+  "tools": [
+    {
+      "name": "dbo_fn_net_pay",
+      "flow_id": "dbo-fn-netpay",
+      "description": "Stored procedure dbo.fn_NetPay.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "PayslipId": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "PayslipId"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "dbo_usp_add_timesheet",
+      "flow_id": "dbo-usp-addtimesheet",
+      "description": "Stored procedure dbo.usp_AddTimesheet.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "EmployeeId": {
+            "type": "integer"
+          },
+          "WorkDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "Hours": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "EmployeeId",
+          "WorkDate",
+          "Hours"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "dbo_usp_export_to_bank",
+      "flow_id": "dbo-usp-exporttobank",
+      "description": "Stored procedure dbo.usp_ExportToBank.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "PeriodEnd": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "PeriodEnd"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "dbo_usp_get_payslip",
+      "flow_id": "dbo-usp-getpayslip",
+      "description": "Stored procedure dbo.usp_GetPayslip.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "EmployeeId": {
+            "type": "integer"
+          },
+          "PeriodEnd": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "EmployeeId"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "dbo_usp_notify_payroll_team",
+      "flow_id": "dbo-usp-notifypayrollteam",
+      "description": "Stored procedure dbo.usp_NotifyPayrollTeam.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "PeriodEnd": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "PeriodEnd"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "dbo_usp_purge_draft_payslips",
+      "flow_id": "dbo-usp-purgedraftpayslips",
+      "description": "Stored procedure dbo.usp_PurgeDraftPayslips.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "PeriodEnd": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "PeriodEnd"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "dbo_usp_run_payroll",
+      "flow_id": "dbo-usp-runpayroll",
+      "description": "Stored procedure dbo.usp_RunPayroll.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "PeriodEnd": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "PeriodEnd"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "dbo_usp_search_employees",
+      "flow_id": "dbo-usp-searchemployees",
+      "description": "Stored procedure dbo.usp_SearchEmployees.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "Filter": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "Filter"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    }
+  ],
   "orchestration": {
     "coordinator": {
       "id": "coordinator",
@@ -1856,11 +2074,14 @@
       {
         "id": "phase-1",
         "name": "Phase 1: Read-only tools",
-        "summary": "No read-only HTTP flows were found; start by adding a lookup endpoint or review the excluded paths.",
+        "summary": "Expose 2 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
         "effort": "S",
-        "effort_days": 2,
+        "effort_days": 3,
         "risk": "read_only",
-        "tool_flows": [],
+        "tool_flows": [
+          "dbo-fn-netpay",
+          "dbo-usp-getpayslip"
+        ],
         "prerequisites": [
           "Review each tool's description and input schema in the report",
           "Point the generated config at a staging base URL"
@@ -1873,11 +2094,14 @@
       {
         "id": "phase-2",
         "name": "Phase 2: Low-risk writes with approval",
-        "summary": "No low-risk write tools were proposed; use this phase to put approvals and auth in place for phase 3.",
+        "summary": "Add 2 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
         "effort": "S",
-        "effort_days": 2,
-        "risk": "read_only",
-        "tool_flows": [],
+        "effort_days": 4,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "dbo-usp-addtimesheet",
+          "dbo-usp-searchemployees"
+        ],
         "prerequisites": [
           "Decide the approval policy (who approves, which writes are auto-approved)"
         ],
@@ -1889,11 +2113,16 @@
       {
         "id": "phase-3",
         "name": "Phase 3: Agent orchestration",
-        "summary": "Run a coordinator with 0 specialist agent(s) over the phase 1-2 tools.",
-        "effort": "S",
-        "effort_days": 4,
-        "risk": "read_only",
-        "tool_flows": [],
+        "summary": "Run a coordinator with 0 specialist agent(s); add 4 high-risk tool(s) (deletes dbo.Payslips records; runs a program outside the analyzed code; verify its effects; sends data to an external service) behind human approval on every call.",
+        "effort": "M",
+        "effort_days": 12,
+        "risk": "high_risk",
+        "tool_flows": [
+          "dbo-usp-exporttobank",
+          "dbo-usp-notifypayrollteam",
+          "dbo-usp-purgedraftpayslips",
+          "dbo-usp-runpayroll"
+        ],
         "prerequisites": [
           "Human-approval UI or chat step wired to the coordinator",
           "Spending/deletion limits agreed with the business owner",
