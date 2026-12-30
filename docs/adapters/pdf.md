@@ -15,7 +15,7 @@ legacy2mcp init manual.pdf --out config.yaml
 A single file writes `root` as its folder and `include` as its (escaped) file
 name. A folder is detected as PDFs only when its top level holds a PDF and it
 contains no source files; a code repo that merely carries `docs/manual.pdf`
-stays a source folder. Folder init uses `include: ["**/*.pdf"]`.
+stays a source folder. Folder init uses `include: ["**/*.[pP][dD][fF]"]`.
 
 By hand:
 
@@ -25,7 +25,7 @@ adapters:
     type: pdf
     config:
       root: ./manuals
-      include: ["**/*.pdf"]
+      include: ["**/*.[pP][dD][fF]"]
 ```
 
 ## Tools
@@ -34,7 +34,7 @@ adapters:
 | --- | --- |
 | `<id>_list_documents` | Lists the documents matching `include`, each with `page_count`, `title`, `has_text_layer` and a `note`. Call this first. |
 | `<id>_read_pages` | Reads pages of one document as extracted text, 1-based (`from_page`, `to_page`). |
-| `<id>_search` | Case-insensitive substring search over extracted text, returning `document`, `page` and `snippet` per match. |
+| `<id>_search` | Case-insensitive phrase search over extracted text (any whitespace in the query matches any whitespace on the page, including line breaks), returning `document`, `page` and `snippet` per match. |
 
 The `document` argument of read and search must be a name returned by
 `<id>_list_documents` — nothing else under `root` is readable, and a symlink
@@ -58,7 +58,7 @@ reading and searching, so the same file is not parsed twice.
 | Key | Default | |
 | --- | --- | --- |
 | `root` | required | Folder the PDFs live under. |
-| `include` | `["**/*.pdf"]` | Globs under `root` naming the exposed documents. They must stay under `root`. |
+| `include` | `["**/*.[pP][dD][fF]"]` | Globs under `root` naming the exposed documents. They must stay under `root`. |
 | `timeout_seconds` | `10` | Per-file parse limit (at most 120). |
 | `max_pages_per_call` | `20` | Pages returned by one read (at most 200). |
 | `max_file_bytes` | 50 MB | Bigger files are refused (at most 200 MB). |
@@ -82,8 +82,10 @@ There is no `allow_write_operations`: the adapter has no write tool.
   entry instead of breaking the list.
 - **Search is bounded** by `max_documents_per_call` and
   `max_search_results`, and says when either cap was hit. Extracted-text
-  spacing can affect substring matches.
-- **Parsing is bounded.** At most 2 parses run at once, the cache holds at
+  whitespace in the query matches any whitespace on the page, so a phrase
+  that wraps to a new line still matches.
+- **Parsing is bounded.** At most 2 parses run at once; further calls wait
+  up to `timeout_seconds` for a free slot (one shared wait per folder scan), the cache holds at
   most 20 documents / 5 MB of extracted text, and a parse that times out
   returns an error; its thread may keep using CPU until it exits, but it does
   not block shutdown, and an unchanged timed-out file is not retried.
