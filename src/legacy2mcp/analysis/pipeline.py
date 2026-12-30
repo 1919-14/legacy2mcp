@@ -17,6 +17,7 @@ from pathlib import Path
 from legacy2mcp._url_userinfo import strip_url_userinfo
 from legacy2mcp.analysis import frameworks as fw_detect
 from legacy2mcp.analysis.analyzers import Analyzer, FileResult, Mount, default_analyzers
+from legacy2mcp.analysis.analyzers.abl.analyzer import link_abl
 from legacy2mcp.analysis.analyzers.base import NestJSGlobalPrefix
 from legacy2mcp.analysis.analyzers.php.analyzer import link_php
 from legacy2mcp.analysis.analyzers.python.analyzer import join_route, normalize_path
@@ -70,6 +71,7 @@ def run_analysis(
         for lang, count in sorted(unparsed.items())
     ]
     link_php(results)
+    link_abl(results)
     link_vb6(results)
     modules = [r.module for r in results]
     # Analyzers record each outbound URL with whatever userinfo the source
