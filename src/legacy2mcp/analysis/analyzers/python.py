@@ -1408,7 +1408,10 @@ class PythonAnalyzer:
             class_prefix = join_route(outer, own) if own else outer
             for method in node.body:
                 if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    prefixes.setdefault(method.name, class_prefix)
+                    # Keyed by the qualified name: two controllers in one module can
+                    # both define `remove`, and one bare-name key would give them
+                    # whichever prefix was recorded first.
+                    prefixes.setdefault(f"{node.name}.{method.name}", class_prefix)
         return prefixes
 
     @staticmethod
@@ -1862,11 +1865,13 @@ class PythonAnalyzer:
                 target = call.args[0] if call.args else next((k.value for k in call.keywords if k.arg == "path"), None)
                 raw_paths = ([_str_const(e) for e in target.elts] if isinstance(target, (ast.List, ast.Tuple))
                              else [_str_const(target)])
-                prefix = litestar_prefixes.get(func.name, "")
+                prefix = litestar_prefixes.get(qualname, "")
                 for raw_path in raw_paths:
+                    # `@get()` with no path is the controller's (or router's) root.
                     if raw_path is None:
-                        continue
-                    path = normalize_path(join_route(prefix, litestar_path(raw_path)))
+                        path = normalize_path(prefix or "/")
+                    else:
+                        path = normalize_path(join_route(prefix, litestar_path(raw_path)))
                     eps.append(
                         EntryPoint(
                             kind="http_route", framework="litestar", handler=handler, file=rel, line=func.lineno,
