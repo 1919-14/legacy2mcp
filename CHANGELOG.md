@@ -98,6 +98,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   fields without defaults) without requiring introspection. Non-`enum`/`input`
   definitions, duplicates, scalar collisions, missing types, recursive input
   cycles, and oversized/over-deep expansions are rejected at config load.
+- **`analyze` sees raw SQL in more JavaScript and TypeScript libraries.** A
+  `DELETE` run through `db.exec()` (better-sqlite3, sqlite3), `sequelize.query()`,
+  TypeORM's `dataSource.query()`, `knex.raw()`, pg-promise's `db.none()`, a
+  ``sql`...` `` template or ``prisma.$queryRaw`...` `` was not recorded, or was
+  recorded as a read, so the tool of such a route was selected by default. The SQL
+  is now read in all of them. SQL that isn't a literal in `db.run()`, `db.exec()`,
+  `db.prepare()` or `knex.raw()` is `db`/`unknown`, a low-risk write to review.
+  Re-run `analyze`, then `generate`.
 
 ## [0.15.0] - 2026-12-30
 
