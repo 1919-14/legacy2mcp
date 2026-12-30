@@ -57,6 +57,7 @@ from legacy2mcp.adapters.elasticsearch.settings import (
     ElasticsearchAdapterSettings,
     SearchIndexSettings,
 )
+from legacy2mcp.adapters.email.settings import EmailAdapterSettings
 from legacy2mcp.adapters.file_drop.settings import (
     ISO8583_DEFAULT_SENSITIVE_FIELDS,
     FileDropAdapterSettings,
@@ -256,9 +257,8 @@ class AdapterConfig(BaseModel):
         "redis",
         "cassandra",
         "jms",
-
-
         "edi",
+        "email",
         "mongodb",
         "ldap",
         "mqtt",
@@ -349,6 +349,11 @@ class AdapterConfig(BaseModel):
         if self.type != "edi":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'edi'.")
         return EdiAdapterSettings.model_validate(self.config)
+
+    def email_settings(self) -> EmailAdapterSettings:
+        if self.type != "email":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'email'.")
+        return EmailAdapterSettings.model_validate(self.config)
 
     def spreadsheet_settings(self) -> SpreadsheetAdapterSettings:
         if self.type != "spreadsheet":

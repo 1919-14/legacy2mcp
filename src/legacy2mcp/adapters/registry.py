@@ -12,6 +12,7 @@ from legacy2mcp.adapters.cassandra.adapter import CassandraAdapter
 from legacy2mcp.adapters.db.adapter import DbAdapter
 from legacy2mcp.adapters.edi.adapter import EdiAdapter
 from legacy2mcp.adapters.elasticsearch.adapter import ElasticsearchAdapter
+from legacy2mcp.adapters.email.adapter import EmailAdapter
 from legacy2mcp.adapters.file_drop.adapter import FileDropAdapter
 from legacy2mcp.adapters.graphql.adapter import GraphQLAdapter
 from legacy2mcp.adapters.grpc.adapter import GrpcAdapter
@@ -36,6 +37,7 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "cassandra": CassandraAdapter,
     "db": DbAdapter,
     "edi": EdiAdapter,
+    "email": EmailAdapter,
     "elasticsearch": ElasticsearchAdapter,
     "file_drop": FileDropAdapter,
     "graphql": GraphQLAdapter,
