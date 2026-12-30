@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from legacy2mcp import client_snippet, webui
-from legacy2mcp.adapters.soap_adapter import HIDDEN_REASON_LABELS, SoapAdapter
+from legacy2mcp.adapters.soap.adapter import HIDDEN_REASON_LABELS, SoapAdapter
 from legacy2mcp.config import ConfigError, Legacy2McpConfig, SoapAdapterSettings, load_config
 from legacy2mcp.discovery import (
     classify,

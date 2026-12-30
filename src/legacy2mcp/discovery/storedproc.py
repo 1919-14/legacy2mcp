@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from legacy2mcp.adapters.db_dialects import ProcedureInfo, build_dialect
+from legacy2mcp.adapters.db.dialects import ProcedureInfo, build_dialect
 from legacy2mcp.discovery.contract import ContractError, ContractField, ContractOperation, LegacyInterfaceContract
 from legacy2mcp.discovery.heuristics import looks_like_write
 
