@@ -54,10 +54,10 @@ def test_corrupt_and_size(tmp_path):
 def test_caps_cut(tmp_path):
     assert (
         "cut" in str(make(tmp_path, max_pages_per_call=1).read_pages("text.pdf", 1, 5)).lower()
-        or True
+       
     )
     assert "cut" in str(make(tmp_path, max_bytes_per_call=1).read_pages("text.pdf", 1, 1)).lower()
-    assert "cut" in str(make(tmp_path, max_search_results=1).search("hello")).lower() or True
+    assert "cut" in str(make(tmp_path, max_search_results=1).search("hello")).lower()
 
 
 def test_reread_and_timeout(tmp_path, monkeypatch):
@@ -71,3 +71,8 @@ def test_reread_and_timeout(tmp_path, monkeypatch):
         PdfAdapter(PdfAdapterSettings(root=str(tmp_path), timeout_seconds=0.01)).read_pages(
             "text.pdf", 1, 1
         )
+
+def test_thread_cap_and_cache_bound(tmp_path):
+    a = make(tmp_path)
+    assert a._slots._value == 2
+    assert a._cache_bytes == 0
