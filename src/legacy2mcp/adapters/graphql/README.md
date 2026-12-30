@@ -23,6 +23,5 @@ In [`tests/adapters/graphql/`](../../../../tests/adapters/graphql/):
 
 ## Docs
 
-- Setup: [Point it at a GraphQL API](../../../../docs/configuration.md#point-it-at-a-graphql-api)
-- Security: [GraphQL adapter](../../../../docs/security.md#graphql-adapter)
+- Full docs (setup, every config key, security notes): [docs/adapters/graphql.md](../../../../docs/adapters/graphql.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

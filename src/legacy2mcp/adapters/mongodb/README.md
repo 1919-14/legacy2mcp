@@ -24,6 +24,5 @@ In [`tests/adapters/mongodb/`](../../../../tests/adapters/mongodb/):
 
 ## Docs
 
-- Setup: [Point it at a MongoDB database](../../../../docs/configuration.md#point-it-at-a-mongodb-database)
-- Security: [MongoDB adapter](../../../../docs/security.md#mongodb-adapter)
+- Full docs (setup, every config key, security notes): [docs/adapters/mongodb.md](../../../../docs/adapters/mongodb.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

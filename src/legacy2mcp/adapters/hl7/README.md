@@ -24,6 +24,5 @@ In [`tests/adapters/hl7/`](../../../../tests/adapters/hl7/):
 
 ## Docs
 
-- Setup: [Query an HL7 v2 (MLLP) endpoint](../../../../docs/configuration.md#query-an-hl7-v2-mllp-endpoint)
-- Security: [HL7 v2 (MLLP) adapter](../../../../docs/security.md#hl7-v2-mllp-adapter)
+- Full docs (setup, every config key, security notes): [docs/adapters/hl7.md](../../../../docs/adapters/hl7.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

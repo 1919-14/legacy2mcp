@@ -24,5 +24,5 @@ In [`tests/adapters/edi/`](../../../../tests/adapters/edi/):
 
 ## Docs
 
-- Setup: [Configuration reference](../../../../docs/configuration.md#configuration-reference)
+- Full docs (setup, every config key, security notes): [docs/adapters/edi.md](../../../../docs/adapters/edi.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

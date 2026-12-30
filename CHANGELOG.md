@@ -7,25 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Changed
-- **Each adapter now has its own folder** (`src/legacy2mcp/adapters/<type>/`)
-  holding its code (`adapter.py`), its config model (`settings.py`, moved out
-  of the 3,300-line `config.py`) and a README linking its tests, example
-  configs and docs. Tests moved to `tests/adapters/<type>/`, and `server.py`
-  looks adapters up in `adapters/registry.py` instead of a 22-branch `if`
-  chain. Nothing changes for users: config files, tool names and logger names
-  are the same. Old import paths (`legacy2mcp.adapters.soap_adapter`,
-  `from legacy2mcp.config import SoapAdapterSettings`, ...) still work and
-  give the same objects. `tests/test_adapter_layout.py` keeps new adapters in
-  this shape.
-- **Each language analyzer has its own folder too**
-  (`src/legacy2mcp/analysis/analyzers/<language>/analyzer.py`, with a README
-  linking its tests, sample apps and golden files). Tests moved to
-  `tests/analyzers/<language>/`; shared code (`base.py`, `common.py`,
-  `jvm.py`) stays at the top level. `analyze` output is unchanged, and the old
-  module paths still expose the same analyzer classes.
-  `tests/test_analyzer_layout.py` keeps new analyzers in this shape.
-
 ### Added
 - **Progress 4GL / OpenEdge ABL analyzer** (#85): dependency-free static
   analyzer in `analyzers/abl/` for `.p`, `.w`, `.cls` and `.i` files with
@@ -36,6 +17,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `CREATE`/`ASSIGN`/`DELETE`/`BUFFER-COPY` writes, `OUTPUT TO`/`OUTPUT THROUGH`,
   `OpenEdge.Net.HTTP`, and `smtpmail.p`. Includes the `abl_distribution` fixture
   app, golden file, and tests under `tests/analyzers/abl/`.
+- **Spreadsheet adapter: Excel and CSV files (`type: spreadsheet`)** (#525).
+  `legacy2mcp init sales.xlsx` (or a `.csv`/`.tsv`) detects the file and writes
+  a read-only config. Each sheet becomes a `<id>_<sheet>_rows` tool with column
+  filters (`eq`, `ne`, `contains`, `gt`, `gte`, `lt`, `lte`), a column
+  selection and paging, and `<id>_describe` lists the sheets, columns,
+  inferred types and row counts. Formulas are never evaluated, macros never
+  run, and file size and rows are capped. The file is re-read when it changes.
+  Excel needs `pip install "legacy2mcp[spreadsheet]"`; CSV needs nothing extra.
+  The first adapter of the [Anything → MCP roadmap](https://github.com/OWASP/legacy2mcp/issues/526).
+
+## [0.14.0] - 2026-12-30
+
+### Added
+- **`legacy2mcp init <anything>` detects the technology for you** (#510).
+  Give it a URL, a git repo URL, a source folder, a file, or the name of an
+  environment variable holding a database connection string. It tries, in
+  order: `?wsdl` in the URL, the page itself being a WSDL or OpenAPI spec,
+  `<url>?wsdl`, the usual OpenAPI paths, and finally a website crawl. Files are
+  recognised by content (WSDL, OpenAPI/Swagger, Postman, HAR, contract.yaml,
+  saved HTML), and env vars by connection-string scheme (Postgres, MySQL, SQL
+  Server, Oracle, SQLite, Db2, MongoDB, ...). It prints `Detected: <technology>
+  -- <why>` and then runs the same code the explicit flags do, so safety
+  defaults and review TODOs are unchanged. A raw connection string on the
+  command line is refused, and an env var's value is never printed. The
+  existing flags still force a choice.
+- **`analyze` finds Litestar routes.** The Python analyzer now reads Litestar's
+  bare route decorators (`@get("/users/{user_id:int}")`, imported from
+  `litestar`, with no app or router receiver), the `path=` keyword form, the
+  list form `@get(["/a", "/b"])`, and `{param:type}` path converters. Router
+  and Controller prefixes are joined, including nested routers and controllers
+  listed in a router's `route_handlers`, so `Router(path="/v1", ...)` around a
+  `Controller(path="/users")` reports `/v1/users/...`. Detected entry points
+  carry `framework="litestar"`, and `litestar` is treated as a Python web
+  framework when the report groups them.
 - **A contributor skill for adding an analyzer.** Claude Code users working in
   a clone get `/legacy2mcp-add-analyzer`
   (`.claude/skills/legacy2mcp-add-analyzer/SKILL.md`), which walks through
@@ -93,7 +108,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   config or the host's portmapper. Read-only by default; standard library only.
   Traffic is not encrypted, and recursive types aren't supported. (#121)
 
+### Changed
+- **Each adapter now has its own folder** (`src/legacy2mcp/adapters/<type>/`)
+  holding its code (`adapter.py`), its config model (`settings.py`, moved out
+  of the 3,300-line `config.py`) and a README linking its tests, example
+  configs and docs. Tests moved to `tests/adapters/<type>/`, and `server.py`
+  looks adapters up in `adapters/registry.py` instead of a 22-branch `if`
+  chain. Nothing changes for users: config files, tool names and logger names
+  are the same. Old import paths (`legacy2mcp.adapters.soap_adapter`,
+  `from legacy2mcp.config import SoapAdapterSettings`, ...) still work and
+  give the same objects. `tests/test_adapter_layout.py` keeps new adapters in
+  this shape.
+- **Each language analyzer has its own folder too**
+  (`src/legacy2mcp/analysis/analyzers/<language>/analyzer.py`, with a README
+  linking its tests, sample apps and golden files). Tests moved to
+  `tests/analyzers/<language>/`; shared code (`base.py`, `common.py`,
+  `jvm.py`) stays at the top level. `analyze` output is unchanged, and the old
+  module paths still expose the same analyzer classes.
+  `tests/test_analyzer_layout.py` keeps new analyzers in this shape.
+- **Docs are split per technology too.** Each adapter has one page,
+  `docs/adapters/<type>.md`, with its setup guide, every config key and its
+  security notes, gathered from what used to be scattered through
+  `docs/configuration.md` (2,361 lines) and `docs/security.md`. Those two pages
+  now hold only what applies to every adapter. The old headings stay as short
+  "Moved to" pointers so existing links still resolve, and every link in the
+  repo that pointed at a moved section now goes to the new page.
+  `tests/test_docs_layout.py` checks there's a page per adapter and that every
+  relative link and anchor in the docs resolves.
+
 ### Fixed
+- **Stored-procedure `NUMBER`/`NUMERIC`/`DECIMAL` parameters are numbers**
+  (#506, #509). They were typed as integers, so `19.99` was rejected. A failed
+  connection during stored-procedure discovery also no longer quotes the
+  driver's message, which can contain the DSN; only the exception type is
+  reported, as `dbtables` already did.
+- **EDIFACT: a joined interchange that changes the segment terminator is
+  refused** (#505). The second interchange used to be dropped with no error.
+- **A clear error for a private CA without `keyUsage`** (#468, #504). Python
+  3.13's strict X.509 verification rejects such CAs; the HL7 and FTPS adapters
+  now say what's wrong and how to reissue the certificate, and strict
+  verification stays on.
 - **REST tools send booleans as `true`/`false` in the URL** (#494). Query and
   path arguments were written as Python's `True`/`False`, which some backends
   don't read as booleans (Rails reads `"False"` as true).

@@ -24,6 +24,5 @@ In [`tests/adapters/rest/`](../../../../tests/adapters/rest/):
 
 ## Docs
 
-- Setup: [Point it at your own REST API](../../../../docs/configuration.md#point-it-at-your-own-rest-api)
-- Security: [REST adapter + `legacy2mcp init`](../../../../docs/security.md#rest-adapter--legacy2mcp-init)
+- Full docs (setup, every config key, security notes): [docs/adapters/rest.md](../../../../docs/adapters/rest.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

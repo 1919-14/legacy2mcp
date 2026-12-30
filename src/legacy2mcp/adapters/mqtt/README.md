@@ -23,6 +23,5 @@ In [`tests/adapters/mqtt/`](../../../../tests/adapters/mqtt/):
 
 ## Docs
 
-- Setup: [Point it at MQTT telemetry](../../../../docs/configuration.md#point-it-at-mqtt-telemetry)
-- Security: [MQTT adapter](../../../../docs/security.md#mqtt-adapter)
+- Full docs (setup, every config key, security notes): [docs/adapters/mqtt.md](../../../../docs/adapters/mqtt.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

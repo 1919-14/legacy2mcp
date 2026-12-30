@@ -29,6 +29,5 @@ In [`tests/adapters/soap/`](../../../../tests/adapters/soap/):
 
 ## Docs
 
-- Setup: [Point it at your own WSDL](../../../../docs/configuration.md#point-it-at-your-own-wsdl)
-- Security: [What v0.1 actually does](../../../../docs/security.md#what-v01-actually-does)
+- Full docs (setup, every config key, security notes): [docs/adapters/soap.md](../../../../docs/adapters/soap.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

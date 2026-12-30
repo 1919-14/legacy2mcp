@@ -26,9 +26,9 @@ _NOT_CONVERTED_NOTE = (
     "routines aren't supported yet -- see docs/configuration.md."
 )
 _SQL_TYPE_FALLBACK = "string"
-_INT_TYPES = {"int", "integer", "smallint", "bigint", "number", "numeric", "decimal"}
+_INT_TYPES = {"int", "integer", "smallint", "bigint"}
 _BOOL_TYPES = {"boolean", "bit"}
-_NUMBER_TYPES = {"float", "real", "double", "double precision"}
+_NUMBER_TYPES = {"float", "real", "double", "double precision", "number", "numeric", "decimal"}
 
 
 def _field_type(sql_type: str) -> str:
@@ -78,7 +78,8 @@ def contract_from_stored_procedures(dialect_name: str, dsn: str, db_schema: str 
     try:
         conn = dialect.connect(dsn, timeout_seconds)
     except Exception as exc:
-        raise ContractError(f"Could not connect to the {dialect_name} database: {exc}") from exc
+        # The driver's message can quote the DSN/credentials; report the exception type only.
+        raise ContractError(f"Could not connect to the {dialect_name} database: {type(exc).__name__}") from exc
 
     try:
         procedures = dialect.introspect_stored_procedures(conn, db_schema)

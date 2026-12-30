@@ -282,7 +282,7 @@ file. ONC RPC traffic is neither encrypted nor authenticated.
 
 The SAP adapter needs SAP's NW RFC SDK and a user-provided module exposing the
 `pyrfc.Connection` API. It has not yet been tested against a live SAP system.
-See [the configuration guide](../docs/configuration.md#sap-rfc--bapi) before
+See [the configuration guide](../docs/adapters/sap_rfc.md#sap-rfc--bapi) before
 using the template.
 
 ## ISO 8583
@@ -301,5 +301,5 @@ pip install "legacy2mcp[iso8583]"
 legacy2mcp inspect --config examples/iso8583/config.template.yaml
 ```
 
-See [the configuration guide](../docs/configuration.md#decode-captured-iso-8583-messages)
+See [the configuration guide](../docs/adapters/iso8583.md#decode-captured-iso-8583-messages)
 for the spec format and masking rules.

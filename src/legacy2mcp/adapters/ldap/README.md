@@ -23,6 +23,5 @@ In [`tests/adapters/ldap/`](../../../../tests/adapters/ldap/):
 
 ## Docs
 
-- Setup: [Look people and groups up in LDAP or Active Directory](../../../../docs/configuration.md#look-people-and-groups-up-in-ldap-or-active-directory)
-- Security: [LDAP adapter](../../../../docs/security.md#ldap-adapter)
+- Full docs (setup, every config key, security notes): [docs/adapters/ldap.md](../../../../docs/adapters/ldap.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

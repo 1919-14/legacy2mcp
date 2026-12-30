@@ -7,10 +7,12 @@ import importlib.metadata
 import json
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 
-from legacy2mcp import client_snippet, webui
+from legacy2mcp import client_snippet, detect, webui
+from legacy2mcp._url_userinfo import strip_url_userinfo
 from legacy2mcp.adapters.soap.adapter import HIDDEN_REASON_LABELS, SoapAdapter
 from legacy2mcp.config import ConfigError, Legacy2McpConfig, SoapAdapterSettings, load_config
 from legacy2mcp.discovery import (
@@ -587,9 +589,39 @@ def _split_names(value: str | None) -> list[str] | None:
     return names or None
 
 
+_SOURCE_FLAGS = (
+    "wsdl_url", "rest_url", "webpage_url", "html_file", "db_dialect", "mongo_dsn_env",
+    "github_url", "local_path", "from_contract",
+)
+
+
+def _detect_source(args: argparse.Namespace) -> tuple[str, str]:
+    """`legacy2mcp init <target>`: work out what the target is (see detect.py),
+    say so, and hand back the same (kind, value) an explicit flag would give."""
+    if any(getattr(args, flag, None) for flag in _SOURCE_FLAGS):
+        print(
+            "error: pass either a target (`legacy2mcp init <url-or-path>`) or a source flag such as --wsdl-url, not both.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    print(f"Detecting what {strip_url_userinfo(args.target)} is ...", file=sys.stderr)
+    try:
+        found = detect.detect(args.target)
+    except detect.DetectError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    print(f"Detected: {found.label} -- {found.reason}.", file=sys.stderr)
+    if found.db_dsn_env:
+        args.db_dsn_env = found.db_dsn_env
+    args.detected_spec = found.spec
+    return found.kind, found.value
+
+
 def _resolve_source(args: argparse.Namespace, interactive: bool) -> tuple[str, str]:
     """Return (kind, value): kind is "wsdl" / "rest" / "webpage" / "html_file" / "db" / "github_url" / "local_path" /
-    "from_contract"."""
+    "from_contract", or, from a detected target, also "openapi_url" / "openapi_file" / "postman" / "har"."""
+    if getattr(args, "target", None):
+        return _detect_source(args)
     if args.wsdl_url:
         return "wsdl", args.wsdl_url
     if args.rest_url:
@@ -611,7 +643,8 @@ def _resolve_source(args: argparse.Namespace, interactive: bool) -> tuple[str, s
 
     if not interactive:
         print(
-            "Pass one of --wsdl-url, --rest-url, --webpage-url, --html-file, --db-dialect, --mongo-dsn-env, "
+            "Pass what to point at -- `legacy2mcp init <url, path, or env var name>` works out which kind it is -- "
+            "or one of --wsdl-url, --rest-url, --webpage-url, --html-file, --db-dialect, --mongo-dsn-env, "
             "--github-url, --local-path, or --from-contract.",
             file=sys.stderr,
         )
@@ -736,6 +769,39 @@ def _introspect_soap_operations(
         adapter.close()
 
 
+def _spreadsheet_config(path: str) -> tuple[dict, list[str]]:
+    """A read-only `type: spreadsheet` config for an Excel or CSV file, after
+    checking the file actually opens (so a damaged file fails here, not at `run`)."""
+    from legacy2mcp.adapters.base import AdapterError
+    from legacy2mcp.adapters.spreadsheet.adapter import SpreadsheetAdapter
+    from legacy2mcp.config import SpreadsheetAdapterSettings
+
+    adapter_id = re.sub(r"[^a-z0-9]+", "_", Path(path).stem.lower()).strip("_") or "sheet"
+    if adapter_id[0].isdigit():
+        adapter_id = f"s_{adapter_id}"
+    try:
+        adapter = SpreadsheetAdapter(adapter_id, SpreadsheetAdapterSettings(path=path))
+        described = adapter._describe()
+    except (AdapterError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    sheets = [s for s in described["sheets"] if s["tool"]]
+    todos = [
+        "The tools read this file on every call (re-reading it when it changes); keep the path valid "
+        "where `legacy2mcp run` runs, or make it absolute.",
+    ]
+    if Path(path).suffix.lower() in (".xlsx", ".xlsm") and len(described["sheets"]) > 1:
+        todos.append(
+            "Every sheet is exposed. To expose only some, add `sheets: [Name, ...]` to this adapter's config."
+        )
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [{"id": adapter_id, "type": "spreadsheet", "config": {"path": path}}],
+        "_spreadsheet_sheets": [s["name"] for s in sheets],
+    }
+    return config, todos
+
+
 def _cmd_init(args: argparse.Namespace) -> None:
     """Point legacy2mcp at a WSDL URL, a REST API URL, a website, or a
     GitHub repo / local path, and write a starter config.yaml. The
@@ -819,6 +885,7 @@ def _cmd_init(args: argparse.Namespace) -> None:
         auth_file_path = str(abs_auth)
 
     cloned_path = None
+    spreadsheet_sheets: list[str] = []
     try:
         if kind == "wsdl":
             operations = _introspect_soap_operations(value, auth_file_path)
@@ -890,6 +957,27 @@ def _cmd_init(args: argparse.Namespace) -> None:
             contract = load_contract(value)
             config, todos = classify.build_config_from_contract(contract)
 
+        elif kind == "openapi_url":
+            source_label = value
+            spec = getattr(args, "detected_spec", None) or {}
+            routes = openapi._routes_from_spec(spec)
+            config, todos = classify.build_config(ScanResult(routes=routes), base_url=detect.spec_base_url(spec, value))
+
+        elif kind == "spreadsheet":
+            source_label = value
+            config, todos = _spreadsheet_config(value)
+            spreadsheet_sheets = config.pop("_spreadsheet_sheets")
+
+        elif kind in ("openapi_file", "postman", "har"):
+            source_label = value
+            if kind == "openapi_file":
+                contract = openapi.contract_from_spec(openapi.load_spec_from_file(value), value)
+            elif kind == "postman":
+                contract = postman.contract_from_postman(value)
+            else:
+                contract = har.contract_from_har(value)
+            config, todos = classify.build_config_from_contract(contract)
+
         else:  # github_url / local_path
             llm = _resolve_llm(args, interactive)
             if kind == "local_path":
@@ -956,6 +1044,8 @@ def _cmd_init(args: argparse.Namespace) -> None:
         tool_count = len(adapter_settings["queues"])
     elif adapter_type == "mongodb":
         tool_count = len(adapter_settings["collections"])
+    elif adapter_type == "spreadsheet":
+        tool_count = len(spreadsheet_sheets) + 1  # one rows tool per sheet, plus describe
     else:
         tool_count = 1
 
@@ -1301,6 +1391,17 @@ def main(argv: list[str] | None = None) -> None:
             "Point legacy2mcp at a WSDL URL, a REST API URL, a website, or a GitHub repo / "
             "local source path, and generate a starter config.yaml. Prompts interactively for "
             "whichever of those you don't pass as a flag."
+        ),
+    )
+    init_parser.add_argument(
+        "target",
+        nargs="?",
+        help=(
+            "What to point at; legacy2mcp works out which kind it is. A URL (SOAP/WSDL, REST with an "
+            "OpenAPI spec, or a plain website), a git repo URL, a folder of source code, a file (WSDL, "
+            "OpenAPI, Postman, HAR, contract.yaml, saved HTML page), or the NAME of an environment variable "
+            "holding a database connection string. Prints what it detected and why. Use the flags below "
+            "instead to force a choice."
         ),
     )
     source_group = init_parser.add_mutually_exclusive_group()

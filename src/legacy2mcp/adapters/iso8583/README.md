@@ -23,6 +23,5 @@ In [`tests/adapters/iso8583/`](../../../../tests/adapters/iso8583/):
 
 ## Docs
 
-- Setup: [Decode captured ISO 8583 messages](../../../../docs/configuration.md#decode-captured-iso-8583-messages)
-- Security: [ISO 8583 adapter](../../../../docs/security.md#iso-8583-adapter)
+- Full docs (setup, every config key, security notes): [docs/adapters/iso8583.md](../../../../docs/adapters/iso8583.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)
