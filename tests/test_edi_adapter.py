@@ -245,6 +245,21 @@ def test_edifact_space_in_una_means_no_release_character():
     assert segments[0]["elements"][3:] == ["Smith Ltd ", "1 High St?"]
 
 
+def test_edifact_second_interchange_with_same_delimiters_is_kept():
+    orders = (FIXTURES_DIR / "orders.edifact").read_text(encoding="utf-8")
+    invoic = (FIXTURES_DIR / "invoic.edifact").read_text(encoding="utf-8")
+    doc = parse_edi_document(orders + invoic)
+    assert [tx["transaction_set"] for tx in doc["transaction_sets"]] == ["ORDERS", "INVOIC"]
+
+
+def test_edifact_second_interchange_with_other_segment_terminator_is_rejected():
+    orders = (FIXTURES_DIR / "orders.edifact").read_text(encoding="utf-8")
+    invoic = (FIXTURES_DIR / "invoic.edifact").read_text(encoding="utf-8")
+    second = "UNA:+.? ~\n" + invoic.replace("'", "~")
+    with pytest.raises(AdapterError, match="different delimiters"):
+        parse_edi_document(orders + second)
+
+
 def test_transaction_set_and_format_allowlists_enforced(tmp_path):
     inbound = _copy_fixtures(tmp_path / "inbound")
     adapter = EdiAdapter(
