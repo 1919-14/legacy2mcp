@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **Each adapter now has its own folder** (`src/legacy2mcp/adapters/<type>/`)
+  holding its code (`adapter.py`), its config model (`settings.py`, moved out
+  of the 3,300-line `config.py`) and a README linking its tests, example
+  configs and docs. Tests moved to `tests/adapters/<type>/`, and `server.py`
+  looks adapters up in `adapters/registry.py` instead of a 22-branch `if`
+  chain. Nothing changes for users: config files, tool names and logger names
+  are the same. Old import paths (`legacy2mcp.adapters.soap_adapter`,
+  `from legacy2mcp.config import SoapAdapterSettings`, ...) still work and
+  give the same objects. `tests/test_adapter_layout.py` keeps new adapters in
+  this shape.
+- **Each language analyzer has its own folder too**
+  (`src/legacy2mcp/analysis/analyzers/<language>/analyzer.py`, with a README
+  linking its tests, sample apps and golden files). Tests moved to
+  `tests/analyzers/<language>/`; shared code (`base.py`, `common.py`,
+  `jvm.py`) stays at the top level. `analyze` output is unchanged, and the old
+  module paths still expose the same analyzer classes.
+  `tests/test_analyzer_layout.py` keeps new analyzers in this shape.
+
 ### Added
 - **`analyze` finds Litestar routes.** The Python analyzer now reads Litestar's
   bare route decorators (`@get("/users/{user_id:int}")`, imported from

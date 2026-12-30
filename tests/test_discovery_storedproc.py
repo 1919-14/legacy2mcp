@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from legacy2mcp.adapters.db_dialects import OracleDialect, ProcedureInfo, ProcedureParamInfo
+from legacy2mcp.adapters.db.dialects import OracleDialect, ProcedureInfo, ProcedureParamInfo
 from legacy2mcp.discovery.contract import ContractError
 from legacy2mcp.discovery.storedproc import _operation_from_procedure, contract_from_stored_procedures
 

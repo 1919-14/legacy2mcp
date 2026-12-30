@@ -31,7 +31,7 @@ operation lands at confidence="low" / needs_review=True, the same posture
 discovery/har.py uses for sampled traffic. One caveat is specific to form
 operations and called out per-operation: HTML forms normally submit
 non-GET requests as `application/x-www-form-urlencoded`, but
-adapters/rest_adapter.py always sends a JSON body -- that mismatch is
+adapters/rest/adapter.py always sends a JSON body -- that mismatch is
 flagged as a note for a human to check, not silently papered over.
 
 contract_from_html_file() runs the same extraction over one saved page (a
