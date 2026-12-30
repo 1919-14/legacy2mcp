@@ -341,6 +341,8 @@ def _rest_config(
 
     endpoints = []
     for i, route in enumerate(routes):
+        if route.prefix_todo:
+            todos.append(f"Check the path of endpoint '{names[i]}' ({route.file}) -- {route.prefix_todo}")
         params = []
         for p in route.params:
             final_type = param_type_overrides.get(i, {}).get(p.name, p.type)

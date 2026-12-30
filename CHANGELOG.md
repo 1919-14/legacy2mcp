@@ -44,6 +44,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `OUTPUT TO`/`OUTPUT THROUGH`, `OpenEdge.Net.HTTP` and `smtpmail.p`. Built in,
   so no parser package is required.
 
+### Fixed
+- **`init` puts FastAPI router and Flask blueprint prefixes in the endpoint
+  paths** (#569). A repo scan wrote only the path in the route's decorator, so
+  the tools called the wrong URL. It now takes the prefixes from `analyze`,
+  including ones set in another file. Without the `analyze` extra, or when a
+  prefix isn't a plain string, a TODO names each route that may lack one.
+
 ## [0.16.0] - 2026-12-30
 
 ### Added

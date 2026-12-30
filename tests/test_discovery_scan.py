@@ -121,6 +121,133 @@ def test_scan_fastapi_routes(tmp_path):
     assert "price" in create_params
 
 
+def _routes(tmp_path, **files):
+    for name, source in files.items():
+        (tmp_path / f"{name}.py").write_text(source)
+    return sorted(f"{r.method} {r.path}" for r in scan_repo(tmp_path).routes)
+
+
+def test_scan_adds_fastapi_router_prefixes_from_other_files(tmp_path):
+    routes = _routes(
+        tmp_path,
+        users="""
+from fastapi import APIRouter
+router = APIRouter(prefix="/users")
+
+@router.get("")
+def list_users(): ...
+
+@router.get("/{user_id}")
+def get_user(user_id: int): ...
+
+@router.get("/{user_id}/files/{name:path}")
+def get_file(user_id: int, name: str): ...
+""",
+        main="""
+from fastapi import FastAPI
+from users import router
+app = FastAPI()
+app.include_router(router, prefix="/api")
+
+@app.get("/health")
+def health(): ...
+""",
+    )
+    assert routes == [
+        "GET /api/users",
+        "GET /api/users/{user_id}",
+        "GET /api/users/{user_id}/files/{name:path}",
+        "GET /health",
+    ]
+
+
+def test_scan_adds_flask_blueprint_prefixes(tmp_path):
+    routes = _routes(
+        tmp_path,
+        app="""
+from flask import Blueprint, Flask
+orders = Blueprint("orders", __name__, url_prefix="/orders")
+items = Blueprint("items", __name__)
+
+@orders.route("/")
+@orders.route("/<int:page>")
+def list_orders(page=1): ...
+
+@items.get("/items")
+def list_items(): ...
+
+app = Flask(__name__)
+app.register_blueprint(orders)
+app.register_blueprint(items, url_prefix="/v1")
+app.register_blueprint(items, url_prefix="/v2", name="items_v2")
+""",
+    )
+    assert routes == ["GET /orders/", "GET /orders/{page}", "GET /v1/items", "GET /v2/items"]
+
+
+_BILLING = Path(__file__).parent / "fixtures" / "analyze" / "fastapi_billing"
+
+
+def _path_todos(root):
+    config, todos = build_config(scan_repo(root))
+    paths = [e["path"] for e in config["adapters"][0]["config"]["endpoints"]]
+    return paths, [t for t in todos if t.startswith("Check the path of endpoint")]
+
+
+def test_init_config_of_the_billing_fixture_has_the_router_prefix():
+    paths, todos = _path_todos(_BILLING)
+    assert sorted(paths) == [
+        "/health",
+        "/invoices/",
+        "/invoices/",
+        "/invoices/{invoice_id}",
+        "/invoices/{invoice_id}/refund",
+    ]
+    assert todos == []
+
+
+def test_init_without_the_analyze_extra_names_each_route_that_may_lack_a_prefix(monkeypatch):
+    monkeypatch.setattr("legacy2mcp.analysis.walk.pathspec", None)
+    paths, todos = _path_todos(_BILLING)
+    assert "/{invoice_id}" in paths
+    # Not `health`: it's declared on the app itself.
+    assert sorted(t.split("'")[1] for t in todos) == [
+        "create_invoice",
+        "read_invoice",
+        "refund_invoice",
+        "search_invoices",
+    ]
+    assert all("install legacy2mcp[analyze] and re-run `init`" in t for t in todos)
+
+
+def test_init_without_the_analyze_extra_has_no_todo_when_the_repo_has_no_prefixes(tmp_path, monkeypatch):
+    monkeypatch.setattr("legacy2mcp.analysis.walk.pathspec", None)
+    (tmp_path / "app.py").write_text(FLASK_APP)
+    assert _path_todos(tmp_path)[1] == []
+
+
+def test_init_names_a_route_whose_prefix_is_not_a_plain_string(tmp_path):
+    (tmp_path / "users.py").write_text("""
+from fastapi import APIRouter
+router = APIRouter()
+
+@router.get("/users")
+def list_users(): ...
+""")
+    (tmp_path / "main.py").write_text("""
+from fastapi import FastAPI
+from settings import settings
+from users import router
+app = FastAPI()
+app.include_router(router, prefix=settings.API)
+
+@app.get("/health")
+def health(): ...
+""")
+    _, [todo] = _path_todos(tmp_path)
+    assert "'list_users'" in todo and "couldn't be read" in todo
+
+
 def test_scan_sqlalchemy_model(tmp_path):
     (tmp_path / "models.py").write_text(SQLALCHEMY_MODEL)
     result = scan_repo(tmp_path)
