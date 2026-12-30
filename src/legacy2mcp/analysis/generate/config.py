@@ -20,6 +20,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
 from legacy2mcp.adapters.db.settings import PROCEDURE_NAME_PATTERN, DbAdapterSettings
 from legacy2mcp.analysis.model import Analysis, ToolProposal
 from legacy2mcp.analysis.risk import rules
