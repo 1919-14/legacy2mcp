@@ -51,6 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   a field are rejected rather than truncated. Tested offline with IBM-documented
   wire vectors and an in-process fake server (not verified against a live IMS
   Connect).
+- **z/OS Connect guide** (#128): `docs/connecting/zos-connect.md` covers reaching
+  CICS and IMS programs through their OpenAPI 2 or 3 documents, authentication, and
+  reviewing `POST` inquiries. Tested with synthetic documents, not a live server.
 
 ### Fixed
 - **Named parameters in `db` queries respect each dialect's quoting** (#555,
