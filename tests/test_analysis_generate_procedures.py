@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import importlib.util
 from pathlib import Path
 
 import pytest
+import yaml
 
+from legacy2mcp.adapters.db.adapter import DbAdapter
+from legacy2mcp.adapters.db.dialects import OracleDialect, SqlServerDialect
 from legacy2mcp.analysis.generate import GenerateError, build_config
 from legacy2mcp.analysis.pipeline import run_analysis
+from legacy2mcp.config import DbAdapterSettings, load_config
 
 FIXTURES = Path(__file__).parent / "fixtures" / "analyze"
 
@@ -73,3 +78,58 @@ def test_packaged_oracle_procedures_are_skipped():
 
     with pytest.raises(GenerateError, match="billing.get_balance"):
         build_config(analysis, flows=["billing_get_balance"])
+def _load_fakes(name):
+    """Reuse the fake database from the db adapter tests."""
+    path = Path(__file__).parent / "adapters" / "db" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _tools(fixture, dialect, connection):
+    [generated] = build_config(run_analysis(FIXTURES / fixture)).config["adapters"]
+    settings = DbAdapterSettings.model_validate(generated["config"])
+    adapter = DbAdapter(generated["id"], settings, dialect=dialect)
+    adapter._conn = connection  # the fake stands in for a real database
+    return {t.metadata["db_procedure"]: t for t in adapter.discover_tools()}
+
+
+def test_generated_sql_server_config_gives_the_procedure_tools():
+    fakes = _load_fakes("test_db_procedures_mssql")
+    connection = fakes.FakeConnection({
+        ("dbo", "fn_NetPay"): [fakes._param(1, "@gross", "int", kind="FN")],
+        ("dbo", "usp_GetPayslip"): [fakes._param(1, "@employee_id", "int")],
+    })
+
+    tools = _tools("tsql_payroll", SqlServerDialect(), connection)
+
+    assert set(tools) == {"dbo.fn_NetPay", "dbo.usp_GetPayslip"}
+    assert set(tools["dbo.usp_GetPayslip"].input_schema["properties"]) == {"employee_id"}
+
+
+def test_generated_oracle_config_gives_the_procedure_tools():
+    fakes = _load_fakes("test_db_procedures_oracle")
+    connection = fakes.FakeConnection({
+        (None, "GET_INVOICE_TOTAL"): [
+            fakes._arg(1, "P_CUSTOMER_ID", "NUMBER"),
+            fakes._arg(2, "P_TOTAL", "NUMBER", "OUT"),
+        ],
+    })
+
+    tools = _tools("plsql_standalone", OracleDialect(), connection)
+
+    assert set(tools) == {"get_invoice_total"}
+    assert set(tools["get_invoice_total"].input_schema["properties"]) == {"p_customer_id"}
+
+@pytest.mark.parametrize("fixture", ["tsql_payroll", "plsql_standalone"])
+def test_generated_config_loads_with_a_dummy_dsn(fixture, tmp_path, monkeypatch):
+    monkeypatch.setenv("LEGACY2MCP_DB_DSN", "dummy")
+    result = build_config(run_analysis(FIXTURES / fixture))
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(result.config), encoding="utf-8")
+
+    [adapter] = load_config(str(path)).adapters
+
+    assert adapter.type == "db"
+    assert DbAdapterSettings.model_validate(adapter.config).dsn_env == "LEGACY2MCP_DB_DSN"
