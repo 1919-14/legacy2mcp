@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import threading
 from types import SimpleNamespace
+from urllib.parse import quote_plus
 
 import pytest
 import requests
@@ -15,7 +16,7 @@ from legacy2mcp.adapters.rest.adapter import RestAdapter
 from legacy2mcp.config import GraphQLAdapterSettings, NoAuthConfig, RestAdapterSettings, load_config
 
 SECRET_ENV = "LEGACY2MCP_TEST_CLIENT_SECRET"
-SECRET = "test-only-client-secret"
+SECRET = 'test-only/client+"secret"'
 
 
 @pytest.fixture
@@ -23,14 +24,14 @@ def backend(monkeypatch):
     """A token endpoint and a REST API that only accepts tokens not in `revoked`."""
     monkeypatch.setenv(SECRET_ENV, SECRET)
     app = Flask(__name__)
-    state = SimpleNamespace(token_requests=[], api_calls=[], imports=0, revoked=set(), token_status=200)
+    state = SimpleNamespace(token_requests=[], api_calls=[], imports=0, revoked=set(), token_status=200, token_suffix="")
 
     @app.post("/token")
     def token():
         state.token_requests.append(request.form.to_dict())
         if state.token_status != 200:
-            return jsonify({"error": "invalid_client"}), state.token_status
-        return jsonify({"access_token": f"token-{len(state.token_requests)}", "expires_in": 3600})
+            return f"rejected {SECRET} or {quote_plus(SECRET)} or {json.dumps(SECRET)}", state.token_status
+        return jsonify({"access_token": f"token-{len(state.token_requests)}{state.token_suffix}", "expires_in": 3600})
 
     @app.route("/orders", methods=["GET", "POST"])
     def orders():
@@ -180,7 +181,18 @@ async def test_failed_token_request_stops_before_the_api_call(backend):
     with pytest.raises(AdapterError, match="OAuth2 token request failed with status 401") as exc:
         await adapter.invoke("rest_list_orders", {})
 
-    assert SECRET not in str(exc.value)
+    assert 'rejected [redacted] or [redacted] or "[redacted]"' in str(exc.value)
+    assert backend.api_calls == []
+
+
+async def test_a_token_that_is_no_valid_header_value_is_not_shown(backend):
+    backend.token_suffix = "\n"
+    adapter = _adapter(backend.url)
+
+    with pytest.raises(AdapterError, match="cannot be sent in a header") as exc:
+        await adapter.invoke("rest_list_orders", {})
+
+    assert "token-1" not in str(exc.value)
     assert backend.api_calls == []
 
 

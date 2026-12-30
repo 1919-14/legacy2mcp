@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   as it does from a list. Such a route was listed as a read-only `GET` with its tool
   selected. A method named twice, such as `["post", "POST"]`, now gives one tool,
   not two. Re-run `analyze`, then `generate`.
+- **OAuth 2.0 token errors no longer show secrets** (#417). A token server that
+  repeats the client secret in its error put it in the tool result and the audit
+  log. This applies to SOAP too.
 
 ## [0.15.0] - 2026-12-30
 

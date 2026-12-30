@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import math
 import threading
 import time
 from typing import Any
+from urllib.parse import quote_plus
 
 from legacy2mcp.adapters.base import AdapterError
 from legacy2mcp.config import OAuth2AuthConfig
+from legacy2mcp.security.audit import REDACTED
 
 
 class OAuth2BearerAuth:
@@ -52,7 +55,11 @@ class OAuth2BearerAuth:
                 f"(status {response.status_code})."
             )
         if response.status_code != 200:
-            body_preview = response.text[:200].strip() if response.text else ""
+            body = response.text or ""
+            # Some servers repeat the rejected request in the error.
+            for secret in (client_secret, quote_plus(client_secret), json.dumps(client_secret)[1:-1]):
+                body = body.replace(secret, REDACTED)
+            body_preview = body[:200].strip()
             msg = f"OAuth2 token request failed with status {response.status_code}"
             if body_preview:
                 msg += f": {body_preview}"
@@ -65,6 +72,9 @@ class OAuth2BearerAuth:
         token = data.get("access_token")
         if not token:
             raise AdapterError("OAuth2 token response missing 'access_token'.")
+        if not (str(token).isascii() and str(token).isprintable()):
+            # http.client would refuse it with an error that quotes the token.
+            raise AdapterError("OAuth2 token response has an 'access_token' that cannot be sent in a header.")
 
         raw_expires = data.get("expires_in")
         try:
