@@ -89,6 +89,7 @@ OData CSDL rather than OpenAPI. See
 [Connect Microsoft Dynamics 365](connecting/dynamics.md) for converting it, the
 access token, and a tested read-only allowlist.
 For the ERP products, see [Connect Business Central / NAV and Finance & Operations / AX](connecting/dynamics-erp.md) for local-fixture-tested configurations and a live-tenant checklist.
+For HCL Domino, see [Connect HCL Notes / Domino](connecting/domino.md) for a fixture-tested Domino REST API allowlist, the parameters that make a read write, and a live-server checklist.
 
 A live database has a flag of its own (no menu entry): `--db-dialect`
 (`postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql`, `db2`, `teradata`, `firebird`, `sqlanywhere`, `openedge`, `sybase`, or `informix`) with `--db-dsn-env`, the environment
