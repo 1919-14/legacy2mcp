@@ -211,10 +211,48 @@ def _from_env(name: str, value: str) -> Detection:
     )
 
 
+def _is_pdf_folder(path: Path) -> bool:
+    """A folder of PDFs, not a source tree that happens to contain one.
+
+    The top level must hold a PDF and the folder must hold no source files
+    (by `analysis.walk`'s rules, which also name the trees never walked:
+    `.git`, `node_modules`, virtualenvs, build output, ...). Anything else
+    stays a source folder, so `init ./my-repo` keeps scanning code even when
+    the repo carries `docs/manual.pdf`.
+    """
+    try:
+        top_level = list(path.iterdir())
+    except OSError:
+        return False
+    if not any(p.is_file() and p.suffix.lower() == ".pdf" for p in top_level):
+        return False
+
+    from legacy2mcp.analysis.walk import (
+        DEFAULT_EXCLUDED_DIRS,
+        LANGUAGE_BY_EXT,
+        route_table_language,
+    )
+
+    for dirpath, dirnames, filenames in os.walk(path):
+        current = Path(dirpath)
+        dirnames[:] = [
+            d for d in dirnames
+            if d not in DEFAULT_EXCLUDED_DIRS and not (current / d).is_symlink()
+        ]
+        for name in filenames:
+            full = current / name
+            if full.is_symlink():
+                continue
+            rel = full.relative_to(path).as_posix()
+            if Path(name).suffix.lower() in LANGUAGE_BY_EXT or route_table_language(rel):
+                return False
+    return True
+
+
 def _from_path(path: Path) -> Detection:
     shown = str(path)
     if path.is_dir():
-        if any(path.glob("**/*.pdf")):
+        if _is_pdf_folder(path):
             return Detection("pdf", str(path.resolve()), "folder of PDFs becomes read-only tools", "PDF folder")
         return Detection("local_path", shown, "it's a folder; its source code will be scanned", "Source code folder")
     suffix = path.suffix.lower()
