@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **`init` puts FastAPI router and Flask blueprint prefixes in the endpoint
+  paths** (#569). A repo scan wrote only the path in the route's decorator, so
+  the tools called the wrong URL. It now takes the prefixes from `analyze`,
+  including ones set in another file. Without the `analyze` extra, or when a
+  prefix isn't a plain string, a TODO names each route that may lack one.
+
 ## [0.16.0] - 2026-12-30
 
 ### Added
