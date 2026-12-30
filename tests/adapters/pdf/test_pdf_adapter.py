@@ -8,7 +8,7 @@ import pytest
 from pypdf import PdfWriter
 
 from legacy2mcp.adapters.base import AdapterError
-from legacy2mcp.adapters.pdf.adapter import PdfAdapter
+from legacy2mcp.adapters.pdf.adapter import PdfAdapter, _ParsedPdf
 from legacy2mcp.adapters.pdf.settings import PdfAdapterSettings
 
 FIX = Path(__file__).parents[2] / "fixtures" / "pdf"
@@ -274,7 +274,8 @@ def test_tool_descriptions_say_what_is_searchable_and_the_limits(tmp_path):
     assert "1234 bytes" in tools["manuals_read_pages"]
     assert "no text layer" in tools["manuals_read_pages"]
     search = tools["manuals_search"]
-    assert "case-insensitive substring" in search
+    assert "case-insensitive phrase" in search
+    assert "any whitespace" in search
     assert "Only documents with a text layer are searchable" in search
     assert "skipped" in search
     assert "manuals_list_documents" in search
@@ -331,3 +332,97 @@ def test_list_more_than_text_cache_eventually_reports_all(tmp_path, monkeypatch)
     # list neither loses entries nor re-parses evicted documents.
     assert checked(a.list_documents()) == 45
     assert len(calls) == 45
+
+
+def test_search_matches_wrapped_phrase_and_snippet_position(tmp_path, monkeypatch):
+    shutil.copy(FIX / "text.pdf", tmp_path / "text.pdf")
+    pages = ["This is not\nmedical advice today. " + "ß" * 100 + " Hello target"]
+    monkeypatch.setattr(
+        PdfAdapter, "_parse", lambda self, path: _ParsedPdf(pages=pages, title=None)
+    )
+    a = adapter(tmp_path)
+
+    wrapped = a.search("not   medical\tadvice")
+    assert len(wrapped["results"]) == 1
+    assert "not\nmedical advice" in wrapped["results"][0]["snippet"]
+
+    # casefold() expands each ß to ss, so a casefold position would point
+    # far past the real match and the snippet would miss it.
+    after_sharp_s = a.search("hello target")
+    assert len(after_sharp_s["results"]) == 1
+    assert "Hello target" in after_sharp_s["results"][0]["snippet"]
+
+
+def test_four_folder_searches_at_once_all_finish(tmp_path, monkeypatch):
+    for i in range(6):
+        shutil.copy(FIX / "text.pdf", tmp_path / f"doc{i}.pdf")
+    original = PdfAdapter._parse
+
+    def slow(self, path):
+        time.sleep(0.2)
+        return original(self, path)
+
+    monkeypatch.setattr(PdfAdapter, "_parse", slow)
+    a = adapter(tmp_path, timeout_seconds=10)
+
+    async def run_all():
+        return await asyncio.gather(
+            *(a.invoke("manuals_search", {"query": "hello"}) for _ in range(4))
+        )
+
+    for result in asyncio.run(run_all()):
+        assert result["skipped"] == []
+        assert len(result["results"]) == 6
+
+
+def test_slot_wait_failure_does_not_mark_file_timed_out(tmp_path):
+    a = make(tmp_path, timeout_seconds=0.05)
+    assert a._slots.acquire(blocking=False)
+    assert a._slots.acquire(blocking=False)
+    try:
+        with pytest.raises(AdapterError, match="Too many PDF parses"):
+            a.read_pages("text.pdf", 1, 1)
+    finally:
+        a._slots.release()
+        a._slots.release()
+    # The file itself never timed out, so it must still be readable.
+    assert a.read_pages("text.pdf", 1, 1)["text"] == "Hello PDF Search"
+
+
+def test_stuck_slots_do_not_make_folder_search_wait_per_file(tmp_path):
+    for i in range(6):
+        shutil.copy(FIX / "text.pdf", tmp_path / f"doc{i}.pdf")
+    a = adapter(tmp_path, timeout_seconds=0.3)
+    assert a._slots.acquire(blocking=False)
+    assert a._slots.acquire(blocking=False)
+    try:
+        started = time.monotonic()
+        result = a.search("hello")
+        elapsed = time.monotonic() - started
+    finally:
+        a._slots.release()
+        a._slots.release()
+    assert len(result["skipped"]) == 6
+    assert elapsed < 1.0  # one shared wait, not 6 x timeout_seconds
+
+
+def test_shared_deadline_limits_slot_wait_not_total_parse_time(tmp_path, monkeypatch):
+    # Each file parses in 0.15s (under the 0.5s timeout) but six of them
+    # take ~0.9s in total. The shared deadline only limits time spent
+    # waiting for a parse slot, so all six must still be searched/listed.
+    for i in range(6):
+        shutil.copy(FIX / "text.pdf", tmp_path / f"doc{i}.pdf")
+    original = PdfAdapter._parse
+
+    def slow(self, path):
+        time.sleep(0.15)
+        return original(self, path)
+
+    monkeypatch.setattr(PdfAdapter, "_parse", slow)
+
+    result = adapter(tmp_path, timeout_seconds=0.5).search("hello")
+    assert result["skipped"] == []
+    assert len(result["results"]) == 6
+
+    listed = adapter(tmp_path, timeout_seconds=0.5).list_documents()
+    assert all(d["page_count"] == 1 and d["note"] == "" for d in listed)

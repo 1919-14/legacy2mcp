@@ -6,7 +6,7 @@ from legacy2mcp.adapters.pdf.settings import PdfAdapterSettings
 
 def test_defaults():
     s = PdfAdapterSettings(root="/tmp/docs")
-    assert s.include == ["**/*.pdf"] and s.timeout_seconds > 0
+    assert s.include == ["**/*.[pP][dD][fF]"] and s.timeout_seconds > 0
 
 
 def test_no_write_flag():

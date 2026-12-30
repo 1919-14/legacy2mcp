@@ -20,7 +20,7 @@ def test_detect_folder(tmp_path):
     shutil.copy(FIX, tmp_path / "x.pdf")
     assert detect(str(tmp_path)).kind == "pdf"
     cfg, _ = _pdf_config(str(tmp_path))
-    assert cfg["adapters"][0]["config"]["include"] == ["**/*.pdf"]
+    assert cfg["adapters"][0]["config"]["include"] == ["**/*.[pP][dD][fF]"]
 
 
 def test_detect_pdf_folder_with_nested_pdfs_and_no_source(tmp_path):
@@ -57,3 +57,18 @@ def test_detect_pdf_folder_ignores_excluded_trees(tmp_path):
         path.mkdir(parents=True)
         (path / name).write_text("x\n")
     assert detect(str(tmp_path)).kind == "pdf"
+
+
+def test_detect_uppercase_pdf_folder(tmp_path):
+    shutil.copy(FIX, tmp_path / "MANUAL.PDF")
+    assert detect(str(tmp_path)).kind == "pdf"
+    cfg, _ = _pdf_config(str(tmp_path))
+    assert cfg["adapters"][0]["config"]["include"] == ["**/*.[pP][dD][fF]"]
+
+    from legacy2mcp.adapters.pdf.adapter import PdfAdapter
+    from legacy2mcp.adapters.pdf.settings import PdfAdapterSettings
+
+    a = PdfAdapter("manuals", PdfAdapterSettings(root=str(tmp_path)))
+    assert [d["document"] for d in a.list_documents()] == ["MANUAL.PDF"]
+    assert a.read_pages("MANUAL.PDF", 1, 1)["text"] == "Hello PDF Search"
+
