@@ -16,6 +16,7 @@ surfaces them as `# TODO` comments either way.
 from __future__ import annotations
 
 import ast
+import builtins
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -57,6 +58,11 @@ _DB_URL_DIALECT = {
     "mariadb": "mysql",
 }
 _ENGINE_FACTORIES = {"create_engine", "create_async_engine"}
+
+_COLUMN_FACTORIES = {"Column", "mapped_column"}
+# The rule in Flask-SQLAlchemy's camel_to_snake_case(), which names the table of a
+# model without a __tablename__: OrderItem is order_item, HTTPRequest is http_request.
+_CAMEL_WORD_RE = re.compile(r"((?<=[a-z0-9])[A-Z]|(?!^)[A-Z](?=[a-z]))")
 
 
 @dataclass
@@ -352,6 +358,34 @@ def _engine_url_dialect(call: ast.Call) -> str | None:
     return _DB_URL_DIALECT.get(url.split("://", 1)[0].split("+", 1)[0].lower())
 
 
+def _last_name(node: ast.AST) -> str:
+    """The last part of a dotted name: "Column" for `db.Column`."""
+    return (_call_name(node) or "").rsplit(".", 1)[-1]
+
+
+def _is_model(node: ast.AST) -> bool:
+    return isinstance(node, ast.ClassDef) and any(_last_name(base) in {"Base", "Model"} for base in node.bases)
+
+
+def _is_column(stmt: ast.Assign | ast.AnnAssign, models: set[str], known: set[str]) -> bool:
+    """Whether a statement in a model's body declares a column: `id = Column(...)`,
+    `id = db.Column(...)`, `id: Mapped[int] = mapped_column(...)` or `id: Mapped[int]`.
+
+    A bare `Mapped[...]` of another model isn't one. `models` are the model classes
+    in the file, and `known` the names it defines or imports: a quoted name that is
+    in neither is a model from another file."""
+    if stmt.value is not None:
+        return isinstance(stmt.value, ast.Call) and _last_name(stmt.value.func) in _COLUMN_FACTORIES
+    annotation = stmt.annotation
+    if not isinstance(annotation, ast.Subscript) or _last_name(annotation.value) != "Mapped":
+        return False
+    names = {n.id for n in ast.walk(annotation.slice) if isinstance(n, ast.Name)}
+    for quoted in filter(None, map(_str_const, ast.walk(annotation.slice))):
+        names.update(re.findall(r"\w+", quoted))
+    target = _str_const(annotation.slice) or ""
+    return not names & models and not (target.isidentifier() and target not in known)
+
+
 def _scan_db(tree: ast.Module, file_label: str) -> tuple[str | None, str | None, list[DbTableFinding]]:
     dialect: str | None = None
     url_dialect: str | None = None
@@ -369,28 +403,35 @@ def _scan_db(tree: ast.Module, file_label: str) -> tuple[str | None, str | None,
                 dialect = _prefer_dialect(dialect, _DB_DRIVER_DIALECT[root])
 
     tables: list[DbTableFinding] = []
+    models = {node.name for node in ast.walk(tree) if _is_model(node)}
+    known = set(dir(builtins))
+    for stmt in tree.body:
+        if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+            known.update(alias.asname or alias.name for alias in stmt.names)
+        elif isinstance(stmt, ast.ClassDef):
+            known.add(stmt.name)
+
     for node in ast.walk(tree):
-        if not isinstance(node, ast.ClassDef):
-            continue
-        looks_like_model = any(
-            (isinstance(base, ast.Name) and base.id in {"Base", "Model"})
-            or (isinstance(base, ast.Attribute) and base.attr == "Model")
-            for base in node.bases
-        )
-        if not looks_like_model:
+        if not _is_model(node):
             continue
 
         table_name = node.name.lower()
+        if any(_last_name(base) == "Model" for base in node.bases):
+            table_name = _CAMEL_WORD_RE.sub(r"_\1", node.name).lower().lstrip("_")
         columns: list[str] = []
         for stmt in node.body:
-            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
-                target_name = stmt.targets[0].id
-                if target_name == "__tablename__":
-                    value = _str_const(stmt.value)
-                    if value:
-                        table_name = value
-                elif isinstance(stmt.value, ast.Call) and _call_name(stmt.value.func) in {"Column", "sqlalchemy.Column"}:
-                    columns.append(target_name)
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+                target = stmt.targets[0]
+            elif isinstance(stmt, ast.AnnAssign):
+                target = stmt.target
+            else:
+                continue
+            if not isinstance(target, ast.Name):
+                continue
+            if target.id == "__tablename__":
+                table_name = _str_const(stmt.value) or table_name
+            elif _is_column(stmt, models, known):
+                columns.append(target.id)
 
         if columns:
             tables.append(DbTableFinding(table=table_name, columns=columns, file=file_label))

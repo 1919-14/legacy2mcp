@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **PDF adapter (`type: pdf`)** (#518, #536). A folder of PDFs, or one file,
+  becomes read-only tools to list the documents, read a range of pages and
+  search the text. Documents are named from the list, never by path; encrypted
+  files are refused and image-only PDFs report `has_text_layer: false`.
+  `legacy2mcp init ./manuals` detects a folder of PDFs. Install with
+  `pip install "legacy2mcp[pdf]"`.
 - **VB6 and VBA analyzer** (#70): `legacy2mcp analyze` reads exported `.bas`,
   `.cls` and `.frm` files. Form, control, workbook and sheet events, macros and
   `Application.OnTime` procedures become entry points. Effects cover ADO, DAO,
@@ -41,8 +47,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **OAuth 2.0 client credentials for the REST adapter** (#417): `auth` accepts
   the same `type: oauth2` block as SOAP. The token is cached and refreshed, and
   a 401 fetches a new token and retries the call once.
+- **IBM IMS Connect adapter (`type: ims`)** (#106): expose allowlisted IBM IMS
+  transactions over IMS Connect TCP/IP (`HWSSMPL0`/`HWSSMPL1` `HWSIMSCB` IRM,
+  `LLZZ`, `CSM`, and `RSM` framing with configurable code page defaulting to
+  `cp037`, optional TLS, and RACF env-var credentials). Every transaction is
+  treated as a write unless `read_only: true`; replies cap both response bytes
+  and `LLZZ` segment count under one exchange deadline; and values that overflow
+  a field are rejected rather than truncated. Tested offline with IBM-documented
+  wire vectors and an in-process fake server (not verified against a live IMS
+  Connect).
+- **z/OS Connect guide** (#128): `docs/connecting/zos-connect.md` covers reaching
+  CICS and IMS programs through their OpenAPI 2 or 3 documents, authentication, and
+  reviewing `POST` inquiries. Tested with synthetic documents, not a live server.
 
 ### Fixed
+- **Named parameters in `db` queries respect each dialect's quoting** (#555,
+  #556). A `:name` inside a Postgres dollar-quoted or `E''` string, a MySQL
+  backtick identifier, backslash-escaped string or `#` comment, or a SQL Server,
+  Access or Sybase `[bracket]` identifier is no longer treated as a parameter.
 - **The Docker image starts on its own.** Its default config pointed at the SOAP
   demo's WSDL, which only exists under `examples/soap/docker-compose.yml`, so
   `docker run -i` exited before answering MCP `initialize` (and registry builds
@@ -68,6 +90,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **OAuth 2.0 token errors no longer show secrets** (#417). A token server that
   repeats the client secret in its error put it in the tool result and the audit
   log. This applies to SOAP too.
+- **`analyze` follows a Java call into another class of the same file or package.**
+  With `class Cleaner` below `class Owners` in `Owners.java`, a route that called
+  `cleaner.clean()` came out read-only although `clean()` deletes, and so did one
+  that called `Cleaner.sweep()` on a class of its own package, which needs no import.
+  Re-run `analyze`, then `generate`.
+- **`init` finds Flask-SQLAlchemy and SQLAlchemy 2.0 models in a repo** (#547):
+  columns written as `db.Column(...)`, `sa.Column(...)`, `mapped_column(...)` or a
+  bare `Mapped[...]` are read, not only plain `Column(...)`. A `db.Model` without a
+  `__tablename__` gets Flask-SQLAlchemy's default table name (`OrderItem` is
+  `order_item`). A Flask app with these models now gets a `db` config, as the same
+  app written with plain `Column` already did.
+- **GraphQL adapter: `schema_sdl` for enum and input object variables** (#553).
+  Declare inline GraphQL `enum` and `input` definitions under
+  `adapters[].config.schema_sdl` to compile them into strict JSON Schema
+  (`enum` values, `additionalProperties: false`, and `required` for non-null
+  fields without defaults) without requiring introspection. Non-`enum`/`input`
+  definitions, duplicates, scalar collisions, missing types, recursive input
+  cycles, and oversized/over-deep expansions are rejected at config load.
+- **`analyze` sees raw SQL in more JavaScript and TypeScript libraries.** A
+  `DELETE` run through `db.exec()` (better-sqlite3, sqlite3), `sequelize.query()`,
+  TypeORM's `dataSource.query()`, `knex.raw()`, pg-promise's `db.none()`, a
+  ``sql`...` `` template or ``prisma.$queryRaw`...` `` was not recorded, or was
+  recorded as a read, so the tool of such a route was selected by default. The SQL
+  is now read in all of them. SQL that isn't a literal in `db.run()`, `db.exec()`,
+  `db.prepare()` or `knex.raw()` is `db`/`unknown`, a low-risk write to review.
+  Re-run `analyze`, then `generate`.
 
 ## [0.15.0] - 2026-12-30
 

@@ -133,6 +133,66 @@ def test_scan_sqlalchemy_model(tmp_path):
     assert set(table.columns) == {"id", "status", "customer_email"}
 
 
+@pytest.mark.parametrize("base, column_id, column_status", [
+    ("db.Model", "id = db.Column(db.Integer, primary_key=True)", "status = db.Column(db.String(20))"),
+    ("Base", "id = sa.Column(sa.Integer, primary_key=True)", "status = sa.Column(sa.String)"),
+    ("Base", "id: Mapped[int] = mapped_column(primary_key=True)", "status: Mapped[str] = mapped_column(String(20))"),
+    ("Base", "id: Mapped[int] = orm.mapped_column(primary_key=True)", "status: orm.Mapped[str]"),
+])
+def test_scan_finds_every_way_to_declare_a_column(tmp_path, base, column_id, column_status):
+    (tmp_path / "models.py").write_text(
+        f"""
+class Order({base}):
+    __tablename__ = "orders"
+    note: str
+    {column_id}
+    {column_status}
+    items: Mapped[list["Item"]] = relationship(back_populates="order")
+    lines = db.relationship("Line")
+"""
+    )
+    [table] = scan_repo(tmp_path).db.tables
+    assert (table.table, table.columns) == ("orders", ["id", "status"])
+
+
+def test_scan_tells_bare_mapped_columns_from_other_models(tmp_path):
+    (tmp_path / "models.py").write_text(
+        """
+import enum
+from decimal import Decimal
+from typing import Literal, Optional
+
+class Status(enum.Enum):
+    PAID = 1
+
+class Customer(Base):
+    id: Mapped[int]
+
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[int]
+    note: Mapped[Optional[str]]
+    total: Mapped["Decimal"]
+    count: Mapped["int"]
+    status: Mapped["Status"]
+    size: Mapped[Literal["S", "M"]]
+    customer: Mapped[Customer]
+    buyer: Mapped["Customer"]
+    seller: Mapped[Optional["Customer"]]
+    invoice: Mapped["Invoice"]
+"""
+    )
+    tables = {t.table: t.columns for t in scan_repo(tmp_path).db.tables}
+    assert tables["orders"] == ["id", "note", "total", "count", "status", "size"]
+
+
+@pytest.mark.parametrize("class_name, table_name", [("Order", "order"), ("OrderItem", "order_item"), ("HTTPRequest", "http_request")])
+def test_scan_uses_the_default_flask_sqlalchemy_table_name(tmp_path, class_name, table_name):
+    (tmp_path / "models.py").write_text(f"class {class_name}(db.Model):\n    id = db.Column(db.Integer)\n")
+    [table] = scan_repo(tmp_path).db.tables
+    assert table.table == table_name
+
+
 @pytest.mark.parametrize("driver_import", ["import pymysql", "import MySQLdb", "import mysql.connector", "from pymysql import connect"])
 def test_scan_takes_the_mysql_dialect_from_a_driver_import(tmp_path, driver_import):
     (tmp_path / "models.py").write_text(SQLALCHEMY_MODEL.replace("import psycopg2", driver_import))
