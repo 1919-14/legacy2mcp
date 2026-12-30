@@ -95,6 +95,14 @@ from legacy2mcp.adapters.hl7.settings import (
     hl7_unsafe_character,
     is_hl7_segment_name,
 )
+from legacy2mcp.adapters.ims.settings import (
+    _IMS_FIELD_NAME,
+    _IMS_ID,
+    _IMS_NAME,
+    ImsAdapterSettings,
+    ImsFieldSettings,
+    ImsTransactionSettings,
+)
 from legacy2mcp.adapters.iso8583.settings import (
     _ISO8583_FIELD_ID_RE,
     _ISO8583_SPEC_NAME_RE,
@@ -279,6 +287,7 @@ class AdapterConfig(BaseModel):
         "file_drop",
         "spreadsheet",
         "google_sheets",
+        "ims",
     ]
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict)
@@ -422,6 +431,11 @@ class AdapterConfig(BaseModel):
         if self.type != "file_drop":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'file_drop'.")
         return FileDropAdapterSettings.model_validate(self.config)
+
+    def ims_settings(self) -> ImsAdapterSettings:
+        if self.type != "ims":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'ims'.")
+        return ImsAdapterSettings.model_validate(self.config)
 
 
 class AuditConfig(BaseModel):

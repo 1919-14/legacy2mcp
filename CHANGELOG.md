@@ -41,6 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **OAuth 2.0 client credentials for the REST adapter** (#417): `auth` accepts
   the same `type: oauth2` block as SOAP. The token is cached and refreshed, and
   a 401 fetches a new token and retries the call once.
+- **IBM IMS Connect adapter (`type: ims`)** (#106): expose allowlisted IBM IMS
+  transactions over IMS Connect TCP/IP (`HWSSMPL0`/`HWSSMPL1` `HWSIMSCB` IRM,
+  `LLZZ`, `CSM`, and `RSM` framing with configurable code page defaulting to
+  `cp037`, optional TLS, and RACF env-var credentials). Every transaction is
+  treated as a write unless `read_only: true`; replies cap both response bytes
+  and `LLZZ` segment count under one exchange deadline; and values that overflow
+  a field are rejected rather than truncated. Tested offline with IBM-documented
+  wire vectors and an in-process fake server (not verified against a live IMS
+  Connect).
 
 ### Fixed
 - **OpenAPI `$ref`s are followed fully** (#535, #539). Chained refs, RFC 6901
