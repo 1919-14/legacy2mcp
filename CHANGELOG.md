@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **File drop timeouts**: a call now stops waiting for the server at
+  `timeout_seconds`, not before it when the system clock is set forward or an SFTP
+  handshake takes over 15 s, and not long after it when a server goes silent on
+  Windows.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
