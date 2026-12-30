@@ -366,7 +366,7 @@ class AdapterConfig(BaseModel):
         if self.type != "pdf":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'pdf'.")
         return PdfAdapterSettings.model_validate(self.config)
-    
+
     def google_sheets_settings(self) -> GoogleSheetsAdapterSettings:
         if self.type != "google_sheets":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'google_sheets'.")

@@ -822,8 +822,8 @@ def _pdf_config(path: str) -> tuple[dict, list[str]]:
     }
     return config, ["PDF tools are read-only."]
 
-  
-  def _google_sheets_config(spreadsheet_id: str) -> tuple[dict, list[str]]:
+
+def _google_sheets_config(spreadsheet_id: str) -> tuple[dict, list[str]]:
     """A read-only `type: google_sheets` config for one spreadsheet. Nothing is
     fetched: reading it needs a service-account key, which only the user can set up."""
     credentials_env = "GOOGLE_APPLICATION_CREDENTIALS"
