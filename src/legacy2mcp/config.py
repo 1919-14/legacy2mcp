@@ -181,6 +181,9 @@ from legacy2mcp.adapters.swift_mt.settings import (
     SwiftMtAdapterSettings,
     SwiftMtFolderSettings,
 )
+from legacy2mcp.adapters.tn3270.settings import (
+    Tn3270AdapterSettings,
+)
 
 # Each adapter's config model lives next to its code, in
 # `legacy2mcp/adapters/<type>/settings.py`, and shared building blocks in
@@ -271,6 +274,7 @@ class AdapterConfig(BaseModel):
         "grpc",
         "oncrpc",
         "opcua",
+        "tn3270",
         "swift_mt",
         "iso8583",
         "file_drop",
@@ -410,6 +414,11 @@ class AdapterConfig(BaseModel):
         if self.type != "oncrpc":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'oncrpc'.")
         return OncRpcAdapterSettings.model_validate(self.config)
+
+    def tn3270_settings(self) -> Tn3270AdapterSettings:
+        if self.type != "tn3270":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'tn3270'.")
+        return Tn3270AdapterSettings.model_validate(self.config)
 
     def opcua_settings(self) -> OpcUaAdapterSettings:
         if self.type != "opcua":
@@ -600,11 +609,11 @@ def load_config(path: str) -> Legacy2McpConfig:
         cfg = Legacy2McpConfig.model_validate(raw)
         config_dir = Path(path).resolve().parent
         for adapter in cfg.adapters:
-            if adapter.type == "soap" and isinstance(adapter.config, dict):
+            if adapter.type in ("soap", "rest") and isinstance(adapter.config, dict):
                 auth_cfg = adapter.config.get("auth")
                 if isinstance(auth_cfg, dict) and auth_cfg.get("type") == "oauth2":
                     f_val = auth_cfg.get("file")
-                    if f_val and not Path(f_val).is_absolute():
+                    if isinstance(f_val, str) and f_val and not Path(f_val).is_absolute():
                         auth_cfg["file"] = str((config_dir / f_val).resolve())
             # Files that are named relative to the config file.
             file_key = {"grpc": "descriptor_set", "oncrpc": "definition"}.get(adapter.type)
