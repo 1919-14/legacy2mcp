@@ -312,6 +312,10 @@ The wrapper has **no authentication**, so keep it on localhost.
   methods on a new instance, but only when the class can be created with no
   arguments and has no base class. `async def` functions are awaited. Skipped
   functions are listed with the reason.
+- **Module state.** A function that only assigns to module-level state
+  (`CACHE[key] = value`, `global counter`) makes no call and has no side
+  effect, so it stays a GET. It only changes the wrapper process's memory, but
+  check such functions when you review the file.
 - **Errors.** An exception in a wrapped function becomes a plain 500
   (`"The wrapped function failed."`) and is logged on the server; no traceback
   is sent.

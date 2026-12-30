@@ -21,6 +21,7 @@ from __future__ import annotations
 import ast
 import keyword
 import re
+from collections import deque
 from dataclasses import dataclass, field
 
 from legacy2mcp.analysis.generate.config import GenerateError
@@ -253,40 +254,59 @@ def _name(node: ast.expr) -> str:
 
 
 class _Purity:
-    """Why a function may have a side effect, or None when it is provably pure."""
+    """Why a function may have a side effect, or None when it is provably pure.
+
+    Purity is "nothing reachable from here has a side effect of its own or a
+    call that can't be resolved". Each answer comes from one walk over
+    everything reachable from that function, with a single visited set, and
+    only that complete answer is cached. Results computed partway through a
+    cycle are never stored, so the answer doesn't depend on which function was
+    asked about first.
+    """
 
     def __init__(self, resolver: Resolver):
         self.resolver = resolver
         self.cache: dict[str, str | None] = {}
 
-    def impurity(self, key: str, visiting: frozenset[str] = frozenset()) -> str | None:
-        if key in self.cache:
-            return self.cache[key]
-        if key in visiting:
-            return None  # a cycle adds nothing new; the other calls decide
-        module, func = self.resolver.functions[key]
-        reason = self._own(module, func, key, visiting | {key})
-        self.cache[key] = reason
-        return reason
+    def impurity(self, root: str) -> str | None:
+        if root not in self.cache:
+            self.cache[root] = self._walk(root)
+        return self.cache[root]
 
-    def _own(self, module: Module, func: Function, key: str, visiting: frozenset[str]) -> str | None:
+    def _walk(self, root: str) -> str | None:
+        # Breadth-first, so the reason given is the nearest side effect.
+        visited = {root}
+        queue = deque([root])
+        while queue:
+            key = queue.popleft()
+            module, func = self.resolver.functions[key]
+            reason, callees = self._own(module, func, key)
+            if reason:
+                return reason
+            for callee in callees:
+                if callee not in visited:
+                    visited.add(callee)
+                    queue.append(callee)
+        return None
+
+    def _own(self, module: Module, func: Function, key: str) -> tuple[str | None, list[str]]:
+        """This function's own side effect or unknown call, else the repo functions it calls."""
         where = key.split("::", 1)[1]
         if func.side_effects:
             effect = func.side_effects[0]
-            return f"{where} has a {effect.kind} side effect ({effect.call})"
+            return f"{where} has a {effect.kind} side effect ({effect.call})", []
+        callees = []
         for call in func.calls:
             if self.resolver.async_target(call, module) is not None:
-                return f"{where} enqueues work ({call})"
+                return f"{where} enqueues work ({call})", []
             target = self.resolver.function(call, module, func.qualname)
             if target is not None and target in self.resolver.functions:
-                reason = self.impurity(target, visiting)
-                if reason:
-                    return reason
+                callees.append(target)
                 continue
             if call in PURE_BUILTINS or call.startswith(PURE_MODULE_PREFIXES):
                 continue
-            return f"{where} calls {call}, which could not be resolved, so it may have side effects"
-        return None
+            return f"{where} calls {call}, which could not be resolved, so it may have side effects", []
+        return None, callees
 
 
 def _check_collisions(routes: list[ScaffoldRoute]) -> None:
