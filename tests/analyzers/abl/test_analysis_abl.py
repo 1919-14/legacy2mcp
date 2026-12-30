@@ -308,8 +308,8 @@ def test_http_and_smtp_side_effects():
     RUN utils/smtpmail.p ("hi").
     """
     effs = _effects(code)
-    assert any(e.kind == "http_out" and e.op == "read" and "api.example.com" in e.detail for e in effs)
-    assert any(e.kind == "http_out" and e.op == "write" and "hooks.example.com" in e.detail for e in effs)
+    assert any(e.kind == "http_out" and e.op == "read" and e.detail == "https://api.example.com/orders" for e in effs)
+    assert any(e.kind == "http_out" and e.op == "write" and e.detail == "https://hooks.example.com/event" for e in effs)
     assert any(e.kind == "email" and e.op == "write" for e in effs)
     assert not any(e.kind == "http_out" and e.op == "unknown" for e in effs)
 
