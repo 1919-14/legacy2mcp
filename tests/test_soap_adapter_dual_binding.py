@@ -11,14 +11,13 @@ server.py's duplicate-tool-name check then rejected outright.
 
 from __future__ import annotations
 
-import threading
-import time
 
 import pytest
 from flask import Flask, Response, request
 
 from legacy2mcp.config import AdapterConfig, AuditConfig, Legacy2McpConfig, SecurityConfig, ServerConfig
 from legacy2mcp.server import Legacy2McpApp
+from tests.live_server import serve_app
 
 PORT = 8197
 ENDPOINT = f"http://127.0.0.1:{PORT}/calculator"
@@ -126,13 +125,8 @@ def _create_app() -> Flask:
 @pytest.fixture(scope="module", autouse=True)
 def dual_port_soap_service():
     app = _create_app()
-    thread = threading.Thread(
-        target=lambda: app.run(host="127.0.0.1", port=PORT, use_reloader=False),
-        daemon=True,
-    )
-    thread.start()
-    time.sleep(1)
-    yield
+    with serve_app(app, PORT):
+        yield
 
 
 def test_duplicate_operation_across_ports_does_not_crash_startup():
