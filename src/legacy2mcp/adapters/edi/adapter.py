@@ -374,7 +374,13 @@ def _parse_edifact(raw: str) -> dict[str, Any]:
     for raw_seg in raw_segments:
         if not interchange_open and raw_seg.startswith("UNA"):
             # A later interchange may repeat the UNA, but not change the delimiters.
-            if raw_seg[3:5] + raw_seg[6:7] != component_sep + element_sep + (release_char or " "):
+            # The chunk ends at this document's segment terminator, so a UNA with a
+            # different terminator never ends at position 8 and runs on into the next
+            # segments.
+            if (
+                raw_seg[3:5] + raw_seg[6:7] != component_sep + element_sep + (release_char or " ")
+                or len(raw_seg) > 8
+            ):
                 raise AdapterError("Invalid EDIFACT document: interchanges use different delimiters.")
             continue
         parts = _split_edifact_tokens(raw_seg, element_sep, release_char)
