@@ -21,3 +21,39 @@ def test_detect_folder(tmp_path):
     assert detect(str(tmp_path)).kind == "pdf"
     cfg, _ = _pdf_config(str(tmp_path))
     assert cfg["adapters"][0]["config"]["include"] == ["**/*.pdf"]
+
+
+def test_detect_pdf_folder_with_nested_pdfs_and_no_source(tmp_path):
+    shutil.copy(FIX, tmp_path / "manual.pdf")
+    (tmp_path / "docs").mkdir()
+    shutil.copy(FIX, tmp_path / "docs" / "other.pdf")
+    assert detect(str(tmp_path)).kind == "pdf"
+
+
+def test_detect_code_repo_with_docs_manual_stays_source(tmp_path):
+    (tmp_path / "docs").mkdir()
+    shutil.copy(FIX, tmp_path / "docs" / "manual.pdf")
+    (tmp_path / "main.py").write_text("print('hi')\n")
+    assert detect(str(tmp_path)).kind == "local_path"
+
+
+def test_detect_top_level_pdf_with_source_stays_source(tmp_path):
+    shutil.copy(FIX, tmp_path / "manual.pdf")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.py").write_text("print('hi')\n")
+    assert detect(str(tmp_path)).kind == "local_path"
+
+
+def test_detect_nested_pdf_only_is_not_a_pdf_folder(tmp_path):
+    (tmp_path / "docs").mkdir()
+    shutil.copy(FIX, tmp_path / "docs" / "manual.pdf")
+    assert detect(str(tmp_path)).kind == "local_path"
+
+
+def test_detect_pdf_folder_ignores_excluded_trees(tmp_path):
+    shutil.copy(FIX, tmp_path / "manual.pdf")
+    for folder, name in (("node_modules/pkg", "index.js"), (".git/hooks", "hook.py")):
+        path = tmp_path / folder
+        path.mkdir(parents=True)
+        (path / name).write_text("x\n")
+    assert detect(str(tmp_path)).kind == "pdf"

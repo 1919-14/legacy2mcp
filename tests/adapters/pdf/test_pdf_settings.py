@@ -22,3 +22,20 @@ def test_include_escape():
 def test_limits_positive():
     with pytest.raises(ValidationError):
         PdfAdapterSettings(root="/tmp", timeout_seconds=0)
+
+
+def test_max_documents_per_call_bounds():
+    assert PdfAdapterSettings(root="/tmp").max_documents_per_call == 20
+    with pytest.raises(ValidationError):
+        PdfAdapterSettings(root="/tmp", max_documents_per_call=0)
+    with pytest.raises(ValidationError):
+        PdfAdapterSettings(root="/tmp", max_documents_per_call=201)
+
+
+def test_byte_limits_have_upper_bounds():
+    assert PdfAdapterSettings(root="/tmp", max_file_bytes=200 * 1024 * 1024)
+    assert PdfAdapterSettings(root="/tmp", max_bytes_per_call=2_000_000)
+    with pytest.raises(ValidationError):
+        PdfAdapterSettings(root="/tmp", max_file_bytes=200 * 1024 * 1024 + 1)
+    with pytest.raises(ValidationError):
+        PdfAdapterSettings(root="/tmp", max_bytes_per_call=2_000_001)
