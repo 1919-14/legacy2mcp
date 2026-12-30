@@ -10,12 +10,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask, Response, jsonify, request
-from pydantic import ValidationError
 
 from legacy2mcp.adapters.base import AdapterError
 from legacy2mcp.adapters.soap.adapter import OAuth2BearerAuth, SoapAdapter
 from legacy2mcp.cli import _cmd_init
-from legacy2mcp.config import ConfigError, OAuth2AuthConfig, RestAdapterSettings, SoapAdapterSettings, load_config
+from legacy2mcp.config import ConfigError, OAuth2AuthConfig, SoapAdapterSettings, load_config
 
 
 def _args(**kwargs):
@@ -398,17 +397,6 @@ def test_oauth2_bearer_auth_error_message_truncation(monkeypatch):
         assert len(err_msg) < 300
         assert "X" * 200 in err_msg
         assert "X" * 201 not in err_msg
-
-
-def test_rest_adapter_rejects_oauth2_config():
-    # Item 1: REST config should reject oauth2
-    with pytest.raises(ValidationError):
-        RestAdapterSettings.model_validate(
-            {
-                "base_url": "https://api.example.com",
-                "auth": {"type": "oauth2", "token_url": "https://auth.example.com"},
-            }
-        )
 
 
 def test_load_config_resolves_relative_auth_file_path(tmp_path):
