@@ -407,22 +407,24 @@ def test_stuck_slots_do_not_make_folder_search_wait_per_file(tmp_path):
 
 
 def test_shared_deadline_limits_slot_wait_not_total_parse_time(tmp_path, monkeypatch):
-    # Each file parses in 0.15s (under the 0.5s timeout) but six of them
-    # take ~0.9s in total. The shared deadline only limits time spent
-    # waiting for a parse slot, so all six must still be searched/listed.
+    # Each file parses in 0.3s (well under the 1s timeout) but six of
+    # them take ~1.8s in total. The shared deadline only limits time
+    # spent waiting for a parse slot, so all six must still be
+    # searched/listed. Margins are wide so a slow CI runner scheduling
+    # the parse thread late cannot trip the per-file timeout.
     for i in range(6):
         shutil.copy(FIX / "text.pdf", tmp_path / f"doc{i}.pdf")
     original = PdfAdapter._parse
 
     def slow(self, path):
-        time.sleep(0.15)
+        time.sleep(0.3)
         return original(self, path)
 
     monkeypatch.setattr(PdfAdapter, "_parse", slow)
 
-    result = adapter(tmp_path, timeout_seconds=0.5).search("hello")
+    result = adapter(tmp_path, timeout_seconds=1.0).search("hello")
     assert result["skipped"] == []
     assert len(result["results"]) == 6
 
-    listed = adapter(tmp_path, timeout_seconds=0.5).list_documents()
+    listed = adapter(tmp_path, timeout_seconds=1.0).list_documents()
     assert all(d["page_count"] == 1 and d["note"] == "" for d in listed)
