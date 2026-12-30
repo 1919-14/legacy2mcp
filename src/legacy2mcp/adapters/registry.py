@@ -31,6 +31,7 @@ from legacy2mcp.adapters.sap_rfc.adapter import SapRfcAdapter
 from legacy2mcp.adapters.soap.adapter import SoapAdapter
 from legacy2mcp.adapters.spreadsheet.adapter import SpreadsheetAdapter
 from legacy2mcp.adapters.swift_mt.adapter import SwiftMtAdapter
+from legacy2mcp.adapters.tn3270.adapter import Tn3270Adapter
 
 ADAPTERS: dict[str, type[BaseAdapter]] = {
     "cassandra": CassandraAdapter,
@@ -56,4 +57,5 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "soap": SoapAdapter,
     "spreadsheet": SpreadsheetAdapter,
     "swift_mt": SwiftMtAdapter,
+    "tn3270": Tn3270Adapter,
 }

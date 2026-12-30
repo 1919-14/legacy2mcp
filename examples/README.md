@@ -274,6 +274,23 @@ legacy2mcp inspect --config examples/oncrpc/config.template.yaml
 Before `run`, replace `rpc.example.internal` and use your service's own `.x`
 file. ONC RPC traffic is neither encrypted nor authenticated.
 
+## TN3270 (mainframe screens)
+
+| File | What it shows |
+|------|---------------|
+| [`tn3270/config.template.yaml`](tn3270/config.template.yaml) | A read flow with logon and logoff over TLS, passwords from the environment, and a write flow kept hidden |
+
+`inspect` connects to nothing, so the template works as it is:
+
+```bash
+legacy2mcp inspect --config examples/tn3270/config.template.yaml
+```
+
+Before `run`, `pip install "legacy2mcp[tn3270]"` and replace the host, screen
+texts and positions with your own. See
+[the adapter's page](../docs/adapters/tn3270.md) first: `logoff` also runs after
+a failed flow.
+
 ## SAP RFC / BAPI
 
 | File | What it shows |

@@ -27,3 +27,4 @@ Each page has the setup guide, every config key and the security notes for one t
 | SOAP / WSDL | `soap` | [soap.md](soap.md) |
 | Spreadsheets: Excel and CSV | `spreadsheet` | [spreadsheet.md](spreadsheet.md) |
 | SWIFT MT | `swift_mt` | [swift_mt.md](swift_mt.md) |
+| TN3270 (IBM mainframe terminal) | `tn3270` | [tn3270.md](tn3270.md) |

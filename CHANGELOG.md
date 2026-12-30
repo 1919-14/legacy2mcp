@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **TN3270 adapter (`type: tn3270`)** (#122). Fixed mainframe screen flows
+  written in the config, one typed tool per flow, over TLS with certificate and
+  host name checks. Flows are writes unless marked `read_only: true`, and writes
+  are hidden by default. Needs the `tn3270` extra.
+
 ## [0.15.0] - 2026-12-30
 
 ### Added
