@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **`legacy2mcp init <anything>` detects the technology for you** (#510).
+  Give it a URL, a git repo URL, a source folder, a file, or the name of an
+  environment variable holding a database connection string. It tries, in
+  order: `?wsdl` in the URL, the page itself being a WSDL or OpenAPI spec,
+  `<url>?wsdl`, the usual OpenAPI paths, and finally a website crawl. Files are
+  recognised by content (WSDL, OpenAPI/Swagger, Postman, HAR, contract.yaml,
+  saved HTML), and env vars by connection-string scheme (Postgres, MySQL, SQL
+  Server, Oracle, SQLite, Db2, MongoDB, ...). It prints `Detected: <technology>
+  -- <why>` and then runs the same code the explicit flags do, so safety
+  defaults and review TODOs are unchanged. A raw connection string on the
+  command line is refused, and an env var's value is never printed. The
+  existing flags still force a choice.
+
 ### Changed
 - **Each adapter now has its own folder** (`src/legacy2mcp/adapters/<type>/`)
   holding its code (`adapter.py`), its config model (`settings.py`, moved out
