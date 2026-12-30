@@ -133,8 +133,11 @@ legacy2mcp start
 
 `legacy2mcp start` asks what you have and runs the right command. No install? `uvx legacy2mcp start` runs it without installing anything. If something doesn't work, `legacy2mcp doctor` checks your install and prints the exact fix.
 
+Or skip the choosing: `legacy2mcp init <anything>` works out what it was given (a WSDL or SOAP endpoint, a REST API with an OpenAPI spec, a plain website, a git repo, a source folder, a WSDL/OpenAPI/Postman/HAR file, or the *name* of an env var holding a database connection string) and prints what it detected and why.
+
 | You have | Run |
 |---|---|
+| Anything below, and you'd rather not choose | `legacy2mcp init <url, path, or ENV_VAR name>` |
 | A codebase on your computer | `legacy2mcp analyze ./my-app --no-ai` |
 | A SOAP service (WSDL URL) | `legacy2mcp init --wsdl-url <url>` |
 | A REST API | `legacy2mcp init --rest-url <url>` |
