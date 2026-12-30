@@ -13,6 +13,7 @@ from legacy2mcp.adapters.corba.adapter import CorbaAdapter
 from legacy2mcp.adapters.db.adapter import DbAdapter
 from legacy2mcp.adapters.edi.adapter import EdiAdapter
 from legacy2mcp.adapters.elasticsearch.adapter import ElasticsearchAdapter
+from legacy2mcp.adapters.email.adapter import EmailAdapter
 from legacy2mcp.adapters.file_drop.adapter import FileDropAdapter
 from legacy2mcp.adapters.google_sheets.adapter import GoogleSheetsAdapter
 from legacy2mcp.adapters.graphql.adapter import GraphQLAdapter
@@ -42,6 +43,7 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "corba": CorbaAdapter,
     "db": DbAdapter,
     "edi": EdiAdapter,
+    "email": EmailAdapter,
     "elasticsearch": ElasticsearchAdapter,
     "file_drop": FileDropAdapter,
     "google_sheets": GoogleSheetsAdapter,
