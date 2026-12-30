@@ -602,11 +602,11 @@ def load_config(path: str) -> Legacy2McpConfig:
         cfg = Legacy2McpConfig.model_validate(raw)
         config_dir = Path(path).resolve().parent
         for adapter in cfg.adapters:
-            if adapter.type == "soap" and isinstance(adapter.config, dict):
+            if adapter.type in ("soap", "rest") and isinstance(adapter.config, dict):
                 auth_cfg = adapter.config.get("auth")
                 if isinstance(auth_cfg, dict) and auth_cfg.get("type") == "oauth2":
                     f_val = auth_cfg.get("file")
-                    if f_val and not Path(f_val).is_absolute():
+                    if isinstance(f_val, str) and f_val and not Path(f_val).is_absolute():
                         auth_cfg["file"] = str((config_dir / f_val).resolve())
             # Files that are named relative to the config file.
             file_key = {"grpc": "descriptor_set", "oncrpc": "definition"}.get(adapter.type)
