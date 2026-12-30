@@ -25,4 +25,5 @@ Each page has the setup guide, every config key and the security notes for one t
 | SAP RFC / BAPI | `sap_rfc` | [sap_rfc.md](sap_rfc.md) |
 | SFTP / FTP file drops | `file_drop` | [file_drop.md](file_drop.md) |
 | SOAP / WSDL | `soap` | [soap.md](soap.md) |
+| Spreadsheets: Excel and CSV | `spreadsheet` | [spreadsheet.md](spreadsheet.md) |
 | SWIFT MT | `swift_mt` | [swift_mt.md](swift_mt.md) |

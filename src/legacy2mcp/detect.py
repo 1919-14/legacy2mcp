@@ -13,7 +13,8 @@ What it looks at, in order:
    itself is never printed or stored.
 2. A path on disk: a folder is scanned as source code; a file is
    recognised by its extension and content (WSDL, OpenAPI/Swagger,
-   Postman collection, HAR capture, contract.yaml/.html, saved HTML).
+   Postman collection, HAR capture, contract.yaml/.html, saved HTML,
+   Excel/CSV spreadsheet).
 3. A git repo URL (github.com, gitlab.com, bitbucket.org, `.git`, `git@`).
 4. An http(s) URL, probed with plain GETs (10 s timeout, size-capped):
    `?wsdl` in the URL; the page itself being a WSDL or an OpenAPI spec;
@@ -231,6 +232,13 @@ def _from_path(path: Path) -> Detection:
             return Detection("from_contract", shown, "it's a contract.html written by `legacy2mcp discover`", "Reviewed contract")
         return Detection("html_file", shown, "it's a saved HTML page; its forms and content will be read", "Saved web page")
 
+    if suffix in (".xlsx", ".xlsm", ".csv", ".tsv"):
+        kind = "Excel workbook" if suffix in (".xlsx", ".xlsm") else "CSV file"
+        what = "each sheet becomes" if suffix in (".xlsx", ".xlsm") else "it becomes"
+        return Detection("spreadsheet", str(path.resolve()), f"{what} a read-only rows tool", f"Spreadsheet ({kind})")
+    if suffix == ".xls":
+        raise DetectError(f"'{shown}' is an old binary .xls workbook; save it as .xlsx or .csv first.")
+
     if suffix == ".har":
         return Detection("har", shown, "it's a HAR capture of browser traffic", "Recorded HTTP traffic (HAR)")
 
@@ -262,7 +270,7 @@ def _from_path(path: Path) -> Detection:
 
     raise DetectError(
         f"'{shown}' is a file, but not one this recognises (WSDL, OpenAPI/Swagger, Postman collection, "
-        f"HAR, contract.yaml or a saved HTML page). Point at the folder it lives in to scan the source instead."
+        f"HAR, contract.yaml, a saved HTML page, or an Excel/CSV spreadsheet). Point at the folder it lives in to scan the source instead."
     )
 
 

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Spreadsheet adapter: Excel and CSV files (`type: spreadsheet`)** (#525).
+  `legacy2mcp init sales.xlsx` (or a `.csv`/`.tsv`) detects the file and writes
+  a read-only config. Each sheet becomes a `<id>_<sheet>_rows` tool with column
+  filters (`eq`, `ne`, `contains`, `gt`, `gte`, `lt`, `lte`), a column
+  selection and paging, and `<id>_describe` lists the sheets, columns,
+  inferred types and row counts. Formulas are never evaluated, macros never
+  run, and file size and rows are capped. The file is re-read when it changes.
+  Excel needs `pip install "legacy2mcp[spreadsheet]"`; CSV needs nothing extra.
+  The first adapter of the [Anything → MCP roadmap](https://github.com/OWASP/legacy2mcp/issues/526).
+
 ## [0.14.0] - 2026-12-30
 
 ### Added
