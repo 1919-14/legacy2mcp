@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-30
+
 ### Added
 - **`legacy2mcp init <anything>` detects the technology for you** (#510).
   Give it a URL, a git repo URL, a source folder, a file, or the name of an
@@ -20,36 +22,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   defaults and review TODOs are unchanged. A raw connection string on the
   command line is refused, and an env var's value is never printed. The
   existing flags still force a choice.
-
-### Changed
-- **Each adapter now has its own folder** (`src/legacy2mcp/adapters/<type>/`)
-  holding its code (`adapter.py`), its config model (`settings.py`, moved out
-  of the 3,300-line `config.py`) and a README linking its tests, example
-  configs and docs. Tests moved to `tests/adapters/<type>/`, and `server.py`
-  looks adapters up in `adapters/registry.py` instead of a 22-branch `if`
-  chain. Nothing changes for users: config files, tool names and logger names
-  are the same. Old import paths (`legacy2mcp.adapters.soap_adapter`,
-  `from legacy2mcp.config import SoapAdapterSettings`, ...) still work and
-  give the same objects. `tests/test_adapter_layout.py` keeps new adapters in
-  this shape.
-- **Each language analyzer has its own folder too**
-  (`src/legacy2mcp/analysis/analyzers/<language>/analyzer.py`, with a README
-  linking its tests, sample apps and golden files). Tests moved to
-  `tests/analyzers/<language>/`; shared code (`base.py`, `common.py`,
-  `jvm.py`) stays at the top level. `analyze` output is unchanged, and the old
-  module paths still expose the same analyzer classes.
-  `tests/test_analyzer_layout.py` keeps new analyzers in this shape.
-- **Docs are split per technology too.** Each adapter has one page,
-  `docs/adapters/<type>.md`, with its setup guide, every config key and its
-  security notes, gathered from what used to be scattered through
-  `docs/configuration.md` (2,361 lines) and `docs/security.md`. Those two pages
-  now hold only what applies to every adapter. The old headings stay as short
-  "Moved to" pointers so existing links still resolve, and every link in the
-  repo that pointed at a moved section now goes to the new page.
-  `tests/test_docs_layout.py` checks there's a page per adapter and that every
-  relative link and anchor in the docs resolves.
-
-### Added
 - **`analyze` finds Litestar routes.** The Python analyzer now reads Litestar's
   bare route decorators (`@get("/users/{user_id:int}")`, imported from
   `litestar`, with no app or router receiver), the `path=` keyword form, the
@@ -116,7 +88,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   config or the host's portmapper. Read-only by default; standard library only.
   Traffic is not encrypted, and recursive types aren't supported. (#121)
 
+### Changed
+- **Each adapter now has its own folder** (`src/legacy2mcp/adapters/<type>/`)
+  holding its code (`adapter.py`), its config model (`settings.py`, moved out
+  of the 3,300-line `config.py`) and a README linking its tests, example
+  configs and docs. Tests moved to `tests/adapters/<type>/`, and `server.py`
+  looks adapters up in `adapters/registry.py` instead of a 22-branch `if`
+  chain. Nothing changes for users: config files, tool names and logger names
+  are the same. Old import paths (`legacy2mcp.adapters.soap_adapter`,
+  `from legacy2mcp.config import SoapAdapterSettings`, ...) still work and
+  give the same objects. `tests/test_adapter_layout.py` keeps new adapters in
+  this shape.
+- **Each language analyzer has its own folder too**
+  (`src/legacy2mcp/analysis/analyzers/<language>/analyzer.py`, with a README
+  linking its tests, sample apps and golden files). Tests moved to
+  `tests/analyzers/<language>/`; shared code (`base.py`, `common.py`,
+  `jvm.py`) stays at the top level. `analyze` output is unchanged, and the old
+  module paths still expose the same analyzer classes.
+  `tests/test_analyzer_layout.py` keeps new analyzers in this shape.
+- **Docs are split per technology too.** Each adapter has one page,
+  `docs/adapters/<type>.md`, with its setup guide, every config key and its
+  security notes, gathered from what used to be scattered through
+  `docs/configuration.md` (2,361 lines) and `docs/security.md`. Those two pages
+  now hold only what applies to every adapter. The old headings stay as short
+  "Moved to" pointers so existing links still resolve, and every link in the
+  repo that pointed at a moved section now goes to the new page.
+  `tests/test_docs_layout.py` checks there's a page per adapter and that every
+  relative link and anchor in the docs resolves.
+
 ### Fixed
+- **Stored-procedure `NUMBER`/`NUMERIC`/`DECIMAL` parameters are numbers**
+  (#506, #509). They were typed as integers, so `19.99` was rejected. A failed
+  connection during stored-procedure discovery also no longer quotes the
+  driver's message, which can contain the DSN; only the exception type is
+  reported, as `dbtables` already did.
+- **EDIFACT: a joined interchange that changes the segment terminator is
+  refused** (#505). The second interchange used to be dropped with no error.
+- **A clear error for a private CA without `keyUsage`** (#468, #504). Python
+  3.13's strict X.509 verification rejects such CAs; the HL7 and FTPS adapters
+  now say what's wrong and how to reissue the certificate, and strict
+  verification stays on.
 - **REST tools send booleans as `true`/`false` in the URL** (#494). Query and
   path arguments were written as Python's `True`/`False`, which some backends
   don't read as booleans (Rails reads `"False"` as true).
