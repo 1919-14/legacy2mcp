@@ -214,6 +214,8 @@ def _from_env(name: str, value: str) -> Detection:
 def _from_path(path: Path) -> Detection:
     shown = str(path)
     if path.is_dir():
+        if any(path.glob("**/*.pdf")):
+            return Detection("pdf", str(path.resolve()), "folder of PDFs becomes read-only tools", "PDF folder")
         return Detection("local_path", shown, "it's a folder; its source code will be scanned", "Source code folder")
     suffix = path.suffix.lower()
     try:
@@ -232,6 +234,8 @@ def _from_path(path: Path) -> Detection:
             return Detection("from_contract", shown, "it's a contract.html written by `legacy2mcp discover`", "Reviewed contract")
         return Detection("html_file", shown, "it's a saved HTML page; its forms and content will be read", "Saved web page")
 
+    if suffix == ".pdf":
+        return Detection("pdf", str(path.resolve()), "it becomes read-only PDF tools", "PDF file")
     if suffix in (".xlsx", ".xlsm", ".csv", ".tsv"):
         kind = "Excel workbook" if suffix in (".xlsx", ".xlsm") else "CSV file"
         what = "each sheet becomes" if suffix in (".xlsx", ".xlsm") else "it becomes"

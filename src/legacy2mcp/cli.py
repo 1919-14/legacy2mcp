@@ -802,6 +802,26 @@ def _spreadsheet_config(path: str) -> tuple[dict, list[str]]:
     return config, todos
 
 
+def _pdf_config(path: str) -> tuple[dict, list[str]]:
+    import glob as _glob
+
+    p = Path(path)
+    if p.is_dir():
+        root, include = str(p.resolve()), ["**/*.pdf"]
+        adapter_id = "manuals"
+    else:
+        root = str(p.resolve().parent)
+        include = [_glob.escape(p.name)]
+        adapter_id = re.sub(r"[^a-z0-9]+", "_", p.stem.lower()).strip("_") or "manuals"
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [
+            {"id": adapter_id, "type": "pdf", "config": {"root": root, "include": include}}
+        ],
+    }
+    return config, ["PDF tools are read-only."]
+
+
 def _cmd_init(args: argparse.Namespace) -> None:
     """Point legacy2mcp at a WSDL URL, a REST API URL, a website, or a
     GitHub repo / local path, and write a starter config.yaml. The
@@ -963,6 +983,9 @@ def _cmd_init(args: argparse.Namespace) -> None:
             routes = openapi._routes_from_spec(spec)
             config, todos = classify.build_config(ScanResult(routes=routes), base_url=detect.spec_base_url(spec, value))
 
+        elif kind == "pdf":
+            source_label = value
+            config, todos = _pdf_config(value)
         elif kind == "spreadsheet":
             source_label = value
             config, todos = _spreadsheet_config(value)

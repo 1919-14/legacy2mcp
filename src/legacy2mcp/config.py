@@ -132,6 +132,7 @@ from legacy2mcp.adapters.opcua.settings import (
     OpcUaAdapterSettings,
     OpcUaNodeSettings,
 )
+from legacy2mcp.adapters.pdf.settings import PdfAdapterSettings
 from legacy2mcp.adapters.queue.settings import (
     _CREDENTIAL_KEYS,
     _IBMMQ_KEYS,
@@ -270,6 +271,7 @@ class AdapterConfig(BaseModel):
         "iso8583",
         "file_drop",
         "spreadsheet",
+        "pdf",
     ]
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict)
@@ -354,6 +356,11 @@ class AdapterConfig(BaseModel):
         if self.type != "spreadsheet":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'spreadsheet'.")
         return SpreadsheetAdapterSettings.model_validate(self.config)
+
+    def pdf_settings(self) -> PdfAdapterSettings:
+        if self.type != "pdf":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'pdf'.")
+        return PdfAdapterSettings.model_validate(self.config)
 
     def swift_mt_settings(self) -> SwiftMtAdapterSettings:
         if self.type != "swift_mt":
