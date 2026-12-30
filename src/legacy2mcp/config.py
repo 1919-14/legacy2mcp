@@ -171,6 +171,7 @@ from legacy2mcp.adapters.soap.settings import (
     SoapUsernameTokenSettings,
     SoapWsseSettings,
 )
+from legacy2mcp.adapters.spreadsheet.settings import SpreadsheetAdapterSettings
 from legacy2mcp.adapters.swift_mt.settings import (
     SwiftMtAdapterSettings,
     SwiftMtFolderSettings,
@@ -268,6 +269,7 @@ class AdapterConfig(BaseModel):
         "swift_mt",
         "iso8583",
         "file_drop",
+        "spreadsheet",
     ]
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict)
@@ -347,6 +349,11 @@ class AdapterConfig(BaseModel):
         if self.type != "edi":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'edi'.")
         return EdiAdapterSettings.model_validate(self.config)
+
+    def spreadsheet_settings(self) -> SpreadsheetAdapterSettings:
+        if self.type != "spreadsheet":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'spreadsheet'.")
+        return SpreadsheetAdapterSettings.model_validate(self.config)
 
     def swift_mt_settings(self) -> SwiftMtAdapterSettings:
         if self.type != "swift_mt":

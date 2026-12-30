@@ -7,6 +7,7 @@ import importlib.metadata
 import json
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -768,6 +769,39 @@ def _introspect_soap_operations(
         adapter.close()
 
 
+def _spreadsheet_config(path: str) -> tuple[dict, list[str]]:
+    """A read-only `type: spreadsheet` config for an Excel or CSV file, after
+    checking the file actually opens (so a damaged file fails here, not at `run`)."""
+    from legacy2mcp.adapters.base import AdapterError
+    from legacy2mcp.adapters.spreadsheet.adapter import SpreadsheetAdapter
+    from legacy2mcp.config import SpreadsheetAdapterSettings
+
+    adapter_id = re.sub(r"[^a-z0-9]+", "_", Path(path).stem.lower()).strip("_") or "sheet"
+    if adapter_id[0].isdigit():
+        adapter_id = f"s_{adapter_id}"
+    try:
+        adapter = SpreadsheetAdapter(adapter_id, SpreadsheetAdapterSettings(path=path))
+        described = adapter._describe()
+    except (AdapterError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    sheets = [s for s in described["sheets"] if s["tool"]]
+    todos = [
+        "The tools read this file on every call (re-reading it when it changes); keep the path valid "
+        "where `legacy2mcp run` runs, or make it absolute.",
+    ]
+    if Path(path).suffix.lower() in (".xlsx", ".xlsm") and len(described["sheets"]) > 1:
+        todos.append(
+            "Every sheet is exposed. To expose only some, add `sheets: [Name, ...]` to this adapter's config."
+        )
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [{"id": adapter_id, "type": "spreadsheet", "config": {"path": path}}],
+        "_spreadsheet_sheets": [s["name"] for s in sheets],
+    }
+    return config, todos
+
+
 def _cmd_init(args: argparse.Namespace) -> None:
     """Point legacy2mcp at a WSDL URL, a REST API URL, a website, or a
     GitHub repo / local path, and write a starter config.yaml. The
@@ -851,6 +885,7 @@ def _cmd_init(args: argparse.Namespace) -> None:
         auth_file_path = str(abs_auth)
 
     cloned_path = None
+    spreadsheet_sheets: list[str] = []
     try:
         if kind == "wsdl":
             operations = _introspect_soap_operations(value, auth_file_path)
@@ -928,6 +963,11 @@ def _cmd_init(args: argparse.Namespace) -> None:
             routes = openapi._routes_from_spec(spec)
             config, todos = classify.build_config(ScanResult(routes=routes), base_url=detect.spec_base_url(spec, value))
 
+        elif kind == "spreadsheet":
+            source_label = value
+            config, todos = _spreadsheet_config(value)
+            spreadsheet_sheets = config.pop("_spreadsheet_sheets")
+
         elif kind in ("openapi_file", "postman", "har"):
             source_label = value
             if kind == "openapi_file":
@@ -1004,6 +1044,8 @@ def _cmd_init(args: argparse.Namespace) -> None:
         tool_count = len(adapter_settings["queues"])
     elif adapter_type == "mongodb":
         tool_count = len(adapter_settings["collections"])
+    elif adapter_type == "spreadsheet":
+        tool_count = len(spreadsheet_sheets) + 1  # one rows tool per sheet, plus describe
     else:
         tool_count = 1
 

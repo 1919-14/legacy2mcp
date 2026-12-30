@@ -29,6 +29,7 @@ from legacy2mcp.adapters.rest.adapter import RestAdapter
 from legacy2mcp.adapters.rmi.adapter import RmiAdapter
 from legacy2mcp.adapters.sap_rfc.adapter import SapRfcAdapter
 from legacy2mcp.adapters.soap.adapter import SoapAdapter
+from legacy2mcp.adapters.spreadsheet.adapter import SpreadsheetAdapter
 from legacy2mcp.adapters.swift_mt.adapter import SwiftMtAdapter
 
 ADAPTERS: dict[str, type[BaseAdapter]] = {
@@ -53,5 +54,6 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "rmi": RmiAdapter,
     "sap_rfc": SapRfcAdapter,
     "soap": SoapAdapter,
+    "spreadsheet": SpreadsheetAdapter,
     "swift_mt": SwiftMtAdapter,
 }
