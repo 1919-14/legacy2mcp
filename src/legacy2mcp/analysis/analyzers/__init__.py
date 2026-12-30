@@ -8,6 +8,7 @@ protocol), `common.py` (SQL and other helpers) and `jvm.py` (Java + Kotlin).
 
 from __future__ import annotations
 
+from legacy2mcp.analysis.analyzers.abl.analyzer import AblAnalyzer
 from legacy2mcp.analysis.analyzers.asp.analyzer import AspAnalyzer
 from legacy2mcp.analysis.analyzers.base import Analyzer, FileResult, Mount
 from legacy2mcp.analysis.analyzers.cfml.analyzer import CFMLAnalyzer
@@ -42,7 +43,7 @@ from legacy2mcp.analysis.analyzers.vbnet.analyzer import VBnetAnalyzer
 def default_analyzers() -> list[Analyzer]:
     analyzers: list[Analyzer] = [
         PythonAnalyzer(), PLSQLAnalyzer(), TSQLAnalyzer(), CFMLAnalyzer(), AspAnalyzer(), VBnetAnalyzer(),
-        Vb6Analyzer(),
+        Vb6Analyzer(), AblAnalyzer(),
     ]
     if javascript.available():
         analyzers.append(javascript.JavaScriptAnalyzer())
@@ -70,6 +71,7 @@ def default_analyzers() -> list[Analyzer]:
 
 
 __all__ = [
+    "AblAnalyzer",
     "Analyzer",
     "AspAnalyzer",
     "CFMLAnalyzer",
