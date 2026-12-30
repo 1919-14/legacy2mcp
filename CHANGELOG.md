@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **GraphQL adapter: `schema_sdl` for enum and input object variables** (#553).
+  Declare inline GraphQL `enum` and `input` definitions under
+  `adapters[].config.schema_sdl` to compile them into strict JSON Schema
+  (`enum` values, `additionalProperties: false`, and `required` for non-null
+  fields without defaults) without requiring introspection. Non-`enum`/`input`
+  definitions, duplicates, scalar collisions, missing types, recursive input
+  cycles, and oversized/over-deep expansions are rejected at config load.
+
 ## [0.15.0] - 2026-12-30
 
 ### Added

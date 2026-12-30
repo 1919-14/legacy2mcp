@@ -29,6 +29,10 @@ _BUILTIN_SCALARS: dict[str, dict[str, Any]] = {
 }
 
 _JSON_TYPES = {"string", "integer", "number", "boolean"}
+# Bound inline expansion of non-cyclic input graphs (e.g. a deep "diamond"
+# where each level references the next multiple times).
+_MAX_SCHEMA_DEPTH = 10
+_MAX_SCHEMA_NODES = 5000
 
 
 class GraphQLDocumentError(ValueError):
@@ -121,8 +125,11 @@ def _parse_sdl_types(
                 seen_fields.add(field_name)
             input_types[name] = node
     for name, node in input_types.items():
+        node_budget = [0]
         for field in node.fields or ():
-            _type_schema(field.type, scalars, graphql, enums, input_types, frozenset({name}))
+            _type_schema(
+                field.type, scalars, graphql, enums, input_types, frozenset({name}), node_budget
+            )
     return enums, input_types
 
 
@@ -133,17 +140,29 @@ def _type_schema(
     enums: dict[str, list[str]] | None = None,
     input_types: dict[str, Any] | None = None,
     visiting: frozenset[str] = frozenset(),
+    node_budget: list[int] | None = None,
 ) -> dict[str, Any]:
     """JSON Schema for one variable type, ignoring its outer non-null
     (that decides `required`, which the caller handles). An inner non-null
     (`[String!]`) changes nothing here: null is never accepted anyway, an
     omitted variable is how a caller leaves a nullable one unset."""
+    if node_budget is None:
+        node_budget = [0]
+    node_budget[0] += 1
+    if node_budget[0] > _MAX_SCHEMA_NODES:
+        raise GraphQLDocumentError(
+            f"expanded schema exceeds the maximum size ({_MAX_SCHEMA_NODES} nodes); trim schema_sdl."
+        )
     if isinstance(type_node, graphql.NonNullTypeNode):
-        return _type_schema(type_node.type, scalars, graphql, enums, input_types, visiting)
+        return _type_schema(
+            type_node.type, scalars, graphql, enums, input_types, visiting, node_budget
+        )
     if isinstance(type_node, graphql.ListTypeNode):
         return {
             "type": "array",
-            "items": _type_schema(type_node.type, scalars, graphql, enums, input_types, visiting),
+            "items": _type_schema(
+                type_node.type, scalars, graphql, enums, input_types, visiting, node_budget
+            ),
         }
 
     name = type_node.name.value
@@ -156,6 +175,10 @@ def _type_schema(
     if input_types and name in input_types:
         if name in visiting:
             raise GraphQLDocumentError(f"recursive input object type '{name}' is not supported.")
+        if len(visiting) >= _MAX_SCHEMA_DEPTH:
+            raise GraphQLDocumentError(
+                f"input object nesting exceeds the maximum depth ({_MAX_SCHEMA_DEPTH}); trim schema_sdl."
+            )
         node = input_types[name]
         next_visiting = visiting | {name}
         properties: dict[str, Any] = {}
@@ -163,7 +186,7 @@ def _type_schema(
         for field in node.fields or ():
             field_name = field.name.value
             properties[field_name] = _type_schema(
-                field.type, scalars, graphql, enums, input_types, next_visiting
+                field.type, scalars, graphql, enums, input_types, next_visiting, node_budget
             )
             if isinstance(field.type, graphql.NonNullTypeNode) and field.default_value is None:
                 required.append(field_name)

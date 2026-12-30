@@ -480,3 +480,29 @@ def test_schema_sdl_rejects_invalid_definitions(extra, operations, match):
     with pytest.raises(PydanticValidationError, match=match):
         GraphQLAdapterSettings.model_validate({"url": URL, "operations": operations, **extra})
 
+
+def test_schema_sdl_rejects_deep_diamond_and_excessive_nesting():
+    # Branching factor 3 across 8 levels stays within depth 10 but expands past 5,000 nodes.
+    diamond = "\n".join(
+        f"input L{i} {{ a: L{i + 1} b: L{i + 1} c: L{i + 1} }}" for i in range(8)
+    ) + "\ninput L8 { leaf: String }"
+    with pytest.raises(PydanticValidationError, match="maximum size .*trim schema_sdl"):
+        GraphQLAdapterSettings.model_validate(
+            {
+                "url": URL,
+                "schema_sdl": diamond,
+                "operations": [{"name": "q", "query": "query Q($f: L0) { invoices { id } }"}],
+            }
+        )
+
+    chain = "\n".join(f"input D{i} {{ next: D{i + 1} }}" for i in range(11)) + "\ninput D11 { leaf: String }"
+    with pytest.raises(PydanticValidationError, match="maximum depth .*trim schema_sdl"):
+        GraphQLAdapterSettings.model_validate(
+            {
+                "url": URL,
+                "schema_sdl": chain,
+                "operations": [{"name": "q", "query": "query Q($f: D0) { invoices { id } }"}],
+            }
+        )
+
+
