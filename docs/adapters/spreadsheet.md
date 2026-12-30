@@ -4,6 +4,8 @@ Everything about the `spreadsheet` adapter on one page. Its code, tests and a sh
 
 [Setup](#setup) · [Config keys](#config-keys) · [Security](#security)
 
+![legacy2mcp init sales-2026.xlsx, the tools it makes, an MCP tool call filtering paid orders over 1000, and the audit log line](../../demo/legacy2mcp-spreadsheet.gif)
+
 ## Setup
 
 ### One command

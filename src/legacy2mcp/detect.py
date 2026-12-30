@@ -233,9 +233,9 @@ def _from_path(path: Path) -> Detection:
         return Detection("html_file", shown, "it's a saved HTML page; its forms and content will be read", "Saved web page")
 
     if suffix in (".xlsx", ".xlsm", ".csv", ".tsv"):
-        kind = "Excel workbook" if suffix in (".xlsx", ".xlsm") else "CSV/TSV file"
-        return Detection("spreadsheet", str(path.resolve()), f"it's an {kind}; each sheet becomes a read-only rows tool"
-                         if kind.startswith("E") else f"it's a {kind}; it becomes a read-only rows tool", f"Spreadsheet ({kind})")
+        kind = "Excel workbook" if suffix in (".xlsx", ".xlsm") else "CSV file"
+        what = "each sheet becomes" if suffix in (".xlsx", ".xlsm") else "it becomes"
+        return Detection("spreadsheet", str(path.resolve()), f"{what} a read-only rows tool", f"Spreadsheet ({kind})")
     if suffix == ".xls":
         raise DetectError(f"'{shown}' is an old binary .xls workbook; save it as .xlsx or .csv first.")
 
