@@ -33,6 +33,7 @@ import jsonschema
 
 REDACTED = "[redacted]"
 UNDECLARED = "[undeclared]"
+MAX_DENIED_NAME = 200
 
 
 def redact_arguments(
@@ -89,6 +90,22 @@ class AuditLogger:
             }
         )
         return started_at
+
+    def log_call_denied(self, tool_name: str, reason: str, identity: str = "unknown") -> None:
+        """A call refused before it started. The arguments are left out: a tool
+        that isn't registered has no schema to say which values are sensitive.
+        A long name is cut, since the caller may have made it up."""
+        if len(tool_name) > MAX_DENIED_NAME:
+            tool_name = tool_name[:MAX_DENIED_NAME] + "..."
+        self._write(
+            {
+                "event": "tool_call_denied",
+                "tool": tool_name,
+                "identity": identity,
+                "reason": reason,
+                "timestamp": time.time(),
+            }
+        )
 
     def log_call_success(self, tool_name: str, started_at: float, identity: str = "unknown") -> None:
         now = time.time()
