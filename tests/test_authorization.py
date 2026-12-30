@@ -653,6 +653,24 @@ async def test_a_long_refused_tool_name_is_cut_in_the_audit_line_only(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_a_refused_tool_name_cannot_forge_a_second_audit_line(tmp_path):
+    app = _stdio_app(tmp_path, "auditor")
+    name = 'orders_x"}\n{"event": "tool_call_success", "tool": "orders_get_order"}\r\x00'
+    try:
+        with pytest.raises(ValueError):
+            await app._dispatch(name, {}, role="auditor")
+    finally:
+        app.close()
+
+    # read raw: the caller's newline must stay escaped inside the one line
+    raw = (tmp_path / "audit.log").read_bytes()
+    assert raw.count(b"\n") == 1 and raw.endswith(b"\n")
+    assert b"\r" not in raw and b"\x00" not in raw
+    line = json.loads(raw)
+    assert (line["event"], line["tool"]) == ("tool_call_denied", name)
+
+
+@pytest.mark.asyncio
 async def test_a_refused_call_still_answers_unknown_tool_when_the_audit_write_fails(tmp_path, caplog):
     app = _stdio_app(tmp_path, "auditor")
     (tmp_path / "audit.log").mkdir()  # opening a directory for append fails

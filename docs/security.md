@@ -198,8 +198,10 @@ load -- only what's in the page's static HTML.
    line per event to the path in `security.audit.path`. Good enough to
    answer "who called what, with what arguments, and did it succeed"
    during an incident review. A call the server refuses with
-   `Unknown tool` gets one `tool_call_denied` line instead, without its
-   arguments (see [Tool authorization](#tool-authorization)).
+   `Unknown tool` gets one `tool_call_denied` line instead, with `tool`
+   (the name, cut after 200 characters), `identity`, `reason` (see
+   [Tool authorization](#tool-authorization)) and `timestamp`. The
+   arguments of a refused call are never logged.
 4. **Credentials never live in the config file.** Basic auth passwords
    are read from an environment variable named in `password_env`, and OAuth2
    credentials are read from `auth.json` (or `client_secret_env`), never written into YAML.
@@ -297,11 +299,10 @@ allow/deny glob patterns, for every caller or per role (see
   `tools/list` and `describe_capabilities`, and calling it answers
   `Unknown tool`, word for word the error for a tool that doesn't exist,
   so a caller can't learn it is there. The audit log does record the
-  attempt, as a `tool_call_denied` line with the tool name (cut after 200
-  characters), the identity and a `reason`: `role` for a tool the caller's
-  role may not use, `not_served` for any other name. The server never
-  registers a tool hidden by the write gate or the allow/deny patterns, so
-  it can't tell a call to one from a mistyped name.
+  attempt, as a `tool_call_denied` line whose `reason` is `role` for a tool
+  the caller's role may not use, or `not_served` for any other name. The
+  server never registers a tool hidden by the write gate or the allow/deny
+  patterns, so it can't tell a call to one from a mistyped name.
 - **The caller's role picks its tools.** Over stdio the role is
   `authorization.stdio_role`, over HTTP the role whose token the request
   carried. It is resolved per request from that request, never from a
