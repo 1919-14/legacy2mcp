@@ -8,7 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- **PDF adapter (`type: pdf`)** (#518). Read-only list/read/search tools.
+- **PDF adapter (`type: pdf`)** (#518, #536). A folder of PDFs, or one file,
+  becomes read-only tools to list the documents, read a range of pages and
+  search the text. Documents are named from the list, never by path; encrypted
+  files are refused and image-only PDFs report `has_text_layer: false`.
+  `legacy2mcp init ./manuals` detects a folder of PDFs. Install with
+  `pip install "legacy2mcp[pdf]"`.
 - **VB6 and VBA analyzer** (#70): `legacy2mcp analyze` reads exported `.bas`,
   `.cls` and `.frm` files. Form, control, workbook and sheet events, macros and
   `Application.OnTime` procedures become entry points. Effects cover ADO, DAO,
