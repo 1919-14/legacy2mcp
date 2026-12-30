@@ -202,6 +202,7 @@ The full walkthrough is in the [analyze guide](docs/analyze.md) and the [CLI gui
 | **Oracle PL/SQL** | Packages, ORDS REST handlers, Oracle Scheduler, `DBMS_JOB` |
 | **T-SQL (SQL Server)** | Stored procedures, functions, triggers, SQL Server Agent jobs |
 | **Classic ASP** | `.asp` pages and `#include`d modules, ADO, CDO, `MSXML2` |
+| **Progress 4GL / OpenEdge ABL** | PASOE `WebHandler` routes (placeholder paths non-exposable), standalone `.p`/`.w` batch procedures, `.i` includes, buffer-resolved DB reads/writes, `OUTPUT TO`, `OpenEdge.Net.HTTP`, `smtpmail.p` |
 
 Every flag, the side effects detected per language, and optional AI enrichment (bring your own key) are in the [analyze guide](docs/analyze.md). Each adapter's settings are in [Configuration](docs/configuration.md).
 

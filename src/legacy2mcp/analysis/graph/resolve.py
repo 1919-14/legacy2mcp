@@ -33,6 +33,7 @@ class Resolver:
         # VB projects have no imports in the file header, so calls are resolved
         # through the type read off the receiver (field/parameter) instead.
         self.vbnet_by_type: dict[str, list[str]] = {}
+        self.abl_by_name: dict[str, list[str]] = {}
         self.go_by_type: dict[str, list[str]] = {}
         self.by_name: dict[str, Module] = {}
         self.functions: dict[str, tuple[Module, Function]] = {}
@@ -79,6 +80,10 @@ class Resolver:
                         self.scala_by_type.setdefault(f"{c.name}.{method}", []).append(
                             f"{m.path}::{c.name}.{method}"
                         )
+            if m.language == "abl":
+                for f in m.functions:
+                    key = f"{m.path}::{f.qualname}"
+                    self.abl_by_name.setdefault(f.qualname.lower(), []).append(key)
             if m.language == "vbnet":
                 for f in m.functions:
                     key = f"{m.path}::{f.qualname}"
@@ -199,6 +204,17 @@ class Resolver:
 
         if caller_module is not None and caller_module.language == "tsql":
             return self._tsql_function(name, caller_module, caller_qualname)
+
+        if caller_module is not None and caller_module.language == "abl":
+            wanted = name.lower()
+            local_exact = [
+                k for k in self.abl_by_name.get(wanted, [])
+                if k.startswith(f"{caller_module.path}::")
+            ]
+            if len(local_exact) == 1:
+                return local_exact[0]
+            matches = self.abl_by_name.get(wanted, [])
+            return matches[0] if len(matches) == 1 else None
 
         call_arity = None
         if caller_module is not None and caller_module.language == "elixir":

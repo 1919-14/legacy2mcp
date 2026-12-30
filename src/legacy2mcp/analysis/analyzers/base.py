@@ -9,6 +9,7 @@ from legacy2mcp.analysis.model import EntryPoint, Module
 from legacy2mcp.analysis.walk import SourceFile
 
 if TYPE_CHECKING:
+    from legacy2mcp.analysis.analyzers.abl.analyzer import AblUnit
     from legacy2mcp.analysis.analyzers.php.analyzer import PhpUnit
 
 
@@ -98,6 +99,8 @@ class FileResult:
     cfml_application_guard: list[str] = field(default_factory=list)
     # PHP: what the file declares, until `link_php` has read every file.
     php: PhpUnit | None = None
+    # ABL: declarations and deferred include/`RUN` references until `link_abl` runs.
+    abl: AblUnit | None = None
 
 
 class Analyzer(Protocol):

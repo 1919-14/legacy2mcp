@@ -27,6 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `tests/test_analyzer_layout.py` keeps new analyzers in this shape.
 
 ### Added
+- **Progress 4GL / OpenEdge ABL analyzer** (#85): dependency-free static
+  analyzer in `analyzers/abl/` for `.p`, `.w`, `.cls` and `.i` files with
+  conservative content checks for shared extensions (`abl_detection.py`), PASOE
+  `WebHandler` HTTP routes (placeholder paths kept non-exposable), standalone
+  `.p`/`.w` batch entry points, cross-file include declaration propagation,
+  buffer-resolved `FOR EACH`/`FIND` reads vs
+  `CREATE`/`ASSIGN`/`DELETE`/`BUFFER-COPY` writes, `OUTPUT TO`/`OUTPUT THROUGH`,
+  `OpenEdge.Net.HTTP`, and `smtpmail.p`. Includes the `abl_distribution` fixture
+  app, golden file, and tests under `tests/analyzers/abl/`.
 - **A contributor skill for adding an analyzer.** Claude Code users working in
   a clone get `/legacy2mcp-add-analyzer`
   (`.claude/skills/legacy2mcp-add-analyzer/SKILL.md`), which walks through
