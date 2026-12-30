@@ -340,6 +340,9 @@ def _cmd_generate(args: argparse.Namespace) -> None:
         print(f"  - {t.name}  [{t.risk}]  {target}")
     for reason in result.skipped:
         print(f"note: skipped {reason}", file=sys.stderr)
+    packaged = sum("is inside a package" in todo for todo in result.todos)
+    if packaged:
+        print(f"Skipped {packaged} packaged procedure(s); they are listed at the top of {out}.")
     if result.todos:
         print(f"Review the {len(result.todos)} TODO comment(s) at the top of {out} before running it.")
     print(f"Next: legacy2mcp inspect --config {out}")

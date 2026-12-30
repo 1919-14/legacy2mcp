@@ -150,7 +150,11 @@ def _db_adapters(tools: list[ToolProposal], analysis: Analysis, base_id: str, al
         dialect = _PROCEDURE_DIALECTS[flow.framework]
         schema, _, name = flow.entry_name.rpartition(".")
         # A dotted Oracle name is usually a package, which `procedures:` can't call.
-        if (dialect == "oracle" and schema) or "." in schema or not re.match(PROCEDURE_NAME_PATTERN, name):
+        if dialect == "oracle" and schema:
+            todos.append(f"TODO(legacy2mcp): {flow.entry_name} is inside a package; "
+                         "procedures: can only call standalone routines")
+            continue
+        if "." in schema or not re.match(PROCEDURE_NAME_PATTERN, name):
             todos.append(f"Skipped '{flow.entry_name}': `procedures:` can't call a routine with this name")
             continue
         procedures = by_dialect.setdefault(dialect, {})
