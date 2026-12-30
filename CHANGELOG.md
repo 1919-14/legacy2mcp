@@ -12,6 +12,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   written in the config, one typed tool per flow, over TLS with certificate and
   host name checks. Flows are writes unless marked `read_only: true`, and writes
   are hidden by default. Needs the `tn3270` extra.
+- **Google Sheets adapter (`type: google_sheets`)** (#519). The cloud twin of
+  the spreadsheet adapter: each sheet becomes a `<id>_<name>_<sheet>_rows` tool
+  with the same filters, column selection and paging, and `<id>_describe` lists
+  the spreadsheets, sheets, columns and row counts. It signs in with a service
+  account and the `spreadsheets.readonly` scope only, reads an explicit list of
+  spreadsheets, and reuses what it read for `cache_seconds` (default 60) to
+  save quota. `legacy2mcp init <Google Sheets URL>` detects the spreadsheet
+  without fetching it. Needs `pip install "legacy2mcp[google-sheets]"`.
+- **Kafka producer sends as side effects** (#487): `send`, `send_and_wait` and
+  `produce` on kafka-python's `KafkaProducer`, confluent-kafka's `Producer` or
+  aiokafka's `AIOKafkaProducer` are `queue` writes with the topic as the detail
+  when it is a literal, so a route that only publishes to Kafka is no longer
+  read-only. Calls are tagged when the producer's type is visible in the same
+  file, or when the receiver is named like a producer, so one passed in as a
+  parameter is still a write. Consumer loops are entry-point work and stay
+  unclassified for now.
+
+### Fixed
+- **`analyze` reads the methods of a Flask route from a set** (`methods={"POST"}`),
+  as it does from a list. Such a route was listed as a read-only `GET` with its tool
+  selected. A method named twice, such as `["post", "POST"]`, now gives one tool,
+  not two. Re-run `analyze`, then `generate`.
 
 ## [0.15.0] - 2026-12-30
 

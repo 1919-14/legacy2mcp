@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from legacy2mcp.analysis.analyzers.python.analyzer import PythonAnalyzer, module_name_for
+from legacy2mcp.analysis.pipeline import run_analysis
 from legacy2mcp.analysis.walk import SourceFile
 from legacy2mcp.cli import main
 
@@ -211,6 +212,87 @@ def test_fastapi_annotated_params():
         ("tag", "str | None", False, None),
         ("limit", "int", False, "query"),
     ]
+
+
+_GET, _POST = ("GET", "read_only", True), ("POST", "low_risk_write", False)
+_DELETE = ("DELETE", "high_risk", False)
+_FLASK = """
+from flask import Blueprint, Flask
+from flask.views import MethodView
+app = Flask(__name__)
+bp = Blueprint("shop", __name__, url_prefix="/shop")
+
+def view():
+    return "x"
+
+class Items(MethodView):
+    def get(self):
+        return "x"
+
+    def post(self):
+        return "x"
+
+    def delete(self):
+        return "x"
+"""
+_ROUTE_FORMS = {
+    "route": _FLASK + '@app.route("/d", methods=METHODS)\ndef d():\n    return "x"\n',
+    "add_url_rule": _FLASK + 'app.add_url_rule("/d", view_func=view, methods=METHODS)\n',
+    "blueprint": _FLASK + '@bp.route("/d", methods=METHODS)\ndef d():\n    return "x"\napp.register_blueprint(bp)\n',
+    "class view": _FLASK + 'app.add_url_rule("/d", view_func=Items.as_view("items"), methods=METHODS)\n',
+    "fastapi": 'from fastapi import FastAPI\napp = FastAPI()\n@app.route("/d", methods=METHODS)\ndef d(request):\n    return "x"\n',
+    "starlette": 'from starlette.routing import Route\ndef d(request):\n    return "x"\nroutes = [Route("/d", d, methods=METHODS)]\n',
+}
+
+
+def _routes(tmp_path: Path, source: str) -> list[tuple[str, str, bool]]:
+    """The method and risk of each route in `source`, and whether its tool starts selected."""
+    (tmp_path / "app.py").write_text(source, encoding="utf-8")
+    analysis = run_analysis(tmp_path)
+    include = {tool.flow_id: tool.include for tool in analysis.tools}
+    return [(flow.method, flow.risk, include[flow.id]) for flow in analysis.flows]
+
+
+@pytest.mark.parametrize("form", _ROUTE_FORMS)
+@pytest.mark.parametrize("methods, routes", [
+    ('{"POST"}', [_POST]),
+    ('{"post"}', [_POST]),
+    ('{"GET"}', [_GET]),
+    ('{"POST", "GET", "DELETE"}', [_DELETE, _GET, _POST]),
+])
+def test_a_set_of_methods_is_read_like_a_list(tmp_path, form, methods, routes):
+    source = _ROUTE_FORMS[form]
+    found = _routes(tmp_path, source.replace("METHODS", methods))
+    assert sorted(found) == routes
+    assert found == _routes(tmp_path, source.replace("METHODS", f"[{methods[1:-1]}]"))
+
+
+def test_a_set_of_methods_keeps_the_order_of_the_source():
+    result = _analyze("app.py", _ROUTE_FORMS["route"].replace("METHODS", '{"PUT", "DELETE", "GET", "POST"}'))
+    assert [e.method for e in result.entry_points] == ["PUT", "DELETE", "GET", "POST"]
+
+
+@pytest.mark.parametrize("form", _ROUTE_FORMS)
+@pytest.mark.parametrize("methods, expected", [
+    ('{"post", "POST"}', ["POST"]),
+    ('{"POST", "POST"}', ["POST"]),
+    ('["post", "POST"]', ["POST"]),
+    ('("Get", "GET", "get")', ["GET"]),
+    ('["PUT", "get", "put", "GET", "PUT"]', ["GET", "PUT"]),
+])
+def test_a_method_named_twice_gives_one_route(tmp_path, form, methods, expected):
+    (tmp_path / "app.py").write_text(_ROUTE_FORMS[form].replace("METHODS", methods), encoding="utf-8")
+    analysis = run_analysis(tmp_path)
+    assert sorted(flow.method for flow in analysis.flows) == expected
+    assert len(analysis.tools) == len(expected)
+
+
+@pytest.mark.parametrize("methods", ['{"POST", EXTRA}', '{"POST", *EXTRA}', '{"POST", 1}', '{"POST"} | EXTRA', 'set(["POST"])', "METHODS"])
+@pytest.mark.parametrize("form, routes", [
+    ("route", [_GET]), ("add_url_rule", [_GET]), ("class view", [_DELETE, _GET, _POST]),
+])
+def test_a_set_that_is_not_all_literals_changes_nothing(tmp_path, form, routes, methods):
+    assert sorted(_routes(tmp_path, _ROUTE_FORMS[form].replace("METHODS", methods))) == routes
 
 
 def test_cli_task_and_job_entry_points():
@@ -2283,6 +2365,83 @@ def test_untracked_index_call_is_not_an_es_write():
         def f(search_client):
             search_client.index(index="orders", body={})
             search_client.search(index="orders")
+    """)
+    func = next(f for f in result.module.functions if f.qualname == "f")
+    assert func.side_effects == []
+
+
+def test_kafka_producer_sends_are_side_effects():
+    result = _analyze("app.py", """
+        from kafka import KafkaProducer
+        from confluent_kafka import Producer
+        from aiokafka import AIOKafkaProducer
+
+        kp = KafkaProducer(bootstrap_servers="b:9092")
+        ck = Producer({"bootstrap.servers": "b:9092"})
+        aio = AIOKafkaProducer()
+
+        def publish():
+            kp.send("orders", b'{"id": 1}')
+            ck.produce("orders", b'{"id": 1}')
+            aio.send_and_wait("orders", b'{"id": 1}')
+            AIOKafkaProducer().send("orders", b'{"id": 1}')
+            kp.send(topic="orders", value=b'{"id": 1}')
+            ck.produce(topic="returns", value=b'{"id": 1}')
+
+        async def publish_async():
+            await aio.send_and_wait("orders", b'{"id": 1}')
+    """)
+    publish = next(f for f in result.module.functions if f.qualname == "publish")
+    assert [(e.kind, e.op, e.detail) for e in publish.side_effects] == [
+        ("queue", "write", "orders"),
+        ("queue", "write", "orders"),
+        ("queue", "write", "orders"),
+        ("queue", "write", "orders"),
+        ("queue", "write", "orders"),   # topic= keyword instead of a positional arg
+        ("queue", "write", "returns"),  # the keyword decides the detail here
+    ]
+    publish_async = next(f for f in result.module.functions if f.qualname == "publish_async")
+    assert [(e.kind, e.op, e.detail) for e in publish_async.side_effects] == [
+        ("queue", "write", "orders"),
+    ]
+
+
+def test_kafka_producer_variable_tracking():
+    result = _analyze("app.py", """
+        from kafka import KafkaProducer
+        from confluent_kafka import Producer
+
+        producer = KafkaProducer(bootstrap_servers="b:9092")
+
+        def publish():
+            producer.send("orders", b"x")
+            local = Producer({"bootstrap.servers": "b:9092"})
+            local.produce("returns", b"x")
+            producer.send(topic, b"x")
+    """)
+    func = next(f for f in result.module.functions if f.qualname == "publish")
+    assert [(e.kind, e.op, e.detail) for e in func.side_effects] == [
+        ("queue", "write", "orders"),
+        ("queue", "write", "returns"),
+        ("queue", "write", ""),  # a topic that is not a literal has no detail
+    ]
+
+
+def test_kafka_send_on_an_untracked_producer_is_still_a_queue_write():
+    result = _analyze("app.py", """
+        def publish(producer):
+            producer.send("orders", b"x")
+    """)
+    func = next(f for f in result.module.functions if f.qualname == "publish")
+    assert [(e.kind, e.op, e.detail) for e in func.side_effects] == [("queue", "write", "orders")]
+
+
+def test_bare_send_without_kafka_context_is_not_a_queue_write():
+    result = _analyze("app.py", """
+        def f(sock, client):
+            sock.send(b"data")
+            client.send("orders", b"x")
+            client.produce("orders", b"x")
     """)
     func = next(f for f in result.module.functions if f.qualname == "f")
     assert func.side_effects == []
