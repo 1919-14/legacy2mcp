@@ -48,6 +48,7 @@ _FASTAPI_ROUTERS = {f"fastapi.{name}" for name in ("FastAPI", "applications.Fast
 _STARLETTE_ROUTERS = {"starlette.applications.Starlette": 1, "starlette.routing.Router": 0,
                       **dict.fromkeys(_FASTAPI_ROUTERS, 0)}
 _DJANGO_REGEX_GROUP_RE = re.compile(r"\(\?P<(\w+)>[^)]*\)")
+_DJANGO_ACTION_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
 
 _HTTP_LIBS = ("requests.", "httpx.", "aiohttp.", "urllib.request.", "urllib3.")
 _HTTP_READ_VERBS = {"get", "head", "options", "urlopen"}
@@ -920,6 +921,29 @@ def django_route(raw: str, regex: bool) -> str:
     if regex:
         raw = _DJANGO_REGEX_GROUP_RE.sub(r"<\1>", raw).lstrip("^").rstrip("$")
     return _FLASK_PATH_RE.sub(r"{\1}", raw)
+
+
+def _django_viewset_actions(call: ast.Call) -> list[tuple[str, str]] | None:
+    """Extract literal HTTP-method -> action-name pairs from a DRF
+    `ViewSet.as_view({"get": "list", "post": "create"})` call (first positional
+    or `actions=` keyword). Returns None when no dict literal is given or no
+    valid pairs are found so callers keep the existing class-level fallback."""
+    actions_arg = call.args[0] if call.args else next(
+        (kw.value for kw in call.keywords if kw.arg == "actions"), None
+    )
+    if not isinstance(actions_arg, ast.Dict):
+        return None
+    mapping: dict[str, str] = {}
+    for k_node, v_node in zip(actions_arg.keys, actions_arg.values):
+        raw_method = _str_const(k_node)
+        raw_action = _str_const(v_node)
+        if raw_method is None or raw_action is None:
+            continue
+        method = raw_method.strip().upper()
+        action = raw_action.strip()
+        if method in _DJANGO_ACTION_METHODS and action:
+            mapping[method] = action
+    return list(mapping.items()) or None
 
 
 def join_route(prefix: str, route: str) -> str:
@@ -2248,9 +2272,12 @@ class PythonAnalyzer:
                     mounts.append(Mount(framework="django", prefix=route, target=target, file=rel, line=node.lineno))
                 continue
 
-            # Class-based view: SomeView.as_view() -> expanded per HTTP method by the pipeline.
+            # Class-based view: SomeView.as_view() -> expanded per HTTP method by the pipeline,
+            # or DRF ViewSet.as_view({"get": "list", "post": "create"}) -> one entry per action.
+            actions: list[tuple[str, str]] | None = None
             if isinstance(view, ast.Call) and (dotted(view.func) or "").endswith(".as_view"):
                 target = (dotted(view.func) or "")[: -len(".as_view")]
+                actions = _django_viewset_actions(view)
             else:
                 target = dotted(view)
             if not target or "()" in target:
@@ -2258,6 +2285,21 @@ class PythonAnalyzer:
             local = target if "." not in target and target not in imports.map else None
             handler = f"{rel}::{local}" if local else imports.qualify(target)
             path = join_route("", route)
+            if actions:
+                for method, action in actions:
+                    eps.append(
+                        EntryPoint(
+                            kind="http_route",
+                            framework="django",
+                            handler=f"{handler}.{action}",
+                            file=rel,
+                            line=node.lineno,
+                            name=f"{method} {path}",
+                            method=method,
+                            path=path,
+                        )
+                    )
+                continue
             eps.append(
                 EntryPoint(kind="http_route", framework="django", handler=handler, file=rel, line=node.lineno,
                            name=f"ANY {path}", method="ANY", path=path)
