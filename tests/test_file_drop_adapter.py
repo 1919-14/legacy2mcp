@@ -1256,7 +1256,7 @@ async def test_ftps_explains_private_ca_without_key_usage_extension(root, tmp_pa
         server.stop()
 
 
-    async def test_ftps_never_falls_back_to_plain_ftp(ftp, monkeypatch):
+async def test_ftps_never_falls_back_to_plain_ftp(ftp, monkeypatch):
     monkeypatch.setenv("DROP_URL", f"ftps://agent:{PASSWORD}@127.0.0.1:{ftp.port}")
     with pytest.raises(AdapterError, match="does not offer TLS"):
         await _adapter("ftps").invoke("files_list_orders", {})
