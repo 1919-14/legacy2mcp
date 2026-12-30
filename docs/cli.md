@@ -394,6 +394,10 @@ legacy2mcp analyze ./path/to/repo --no-ai --out ./legacy2mcp-analysis
 # Turn the approved flows into a runnable MCP server config
 legacy2mcp generate ./legacy2mcp-analysis --selections selections.json --base-url https://staging.example.com
 
+# Code with no entry point: write a FastAPI wrapper around the functions you pick
+# (run without --functions to list them), then point init at it
+legacy2mcp generate ./legacy2mcp-analysis --scaffold python --functions pricing/calc.py::Calculator.add
+
 # Review the tools a config generates -- no server started
 legacy2mcp inspect --config config.yaml
 

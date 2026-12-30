@@ -89,8 +89,10 @@ _VB_CLASS = 'VERSION 1.0 CLASS\nAttribute VB_Name = "Orders"\nOption Explicit\n'
 _OTHER_CLS = {
     "Orders.cls": "public with sharing class Orders {\n  public void save() { insert o; }\n}\n",  # Apex
     "thesis.cls": "\\NeedsTeXFormat{LaTeX2e}\n\\ProvidesClass{thesis}\n",
-    "Customer.cls": "CLASS Customer:\n  METHOD PUBLIC VOID save():\n  END METHOD.\nEND CLASS.\n",  # OpenEdge
     "game.bas": "10 PRINT \"HELLO\"\n20 GOTO 10\n",
+}
+_ABL_CLS = {
+    "Customer.cls": "CLASS Customer:\n  METHOD PUBLIC VOID save():\n  END METHOD.\nEND CLASS.\n",  # OpenEdge
 }
 
 
@@ -101,11 +103,11 @@ def _write(root: Path, files: dict[str, str]) -> None:
 
 
 def test_vb_files_are_told_from_other_languages_with_the_same_extension(tmp_path):
-    _write(tmp_path, {**_OTHER_CLS, "vb/Orders.cls": _VB_CLASS, "vb/Main.bas": "Option Explicit\n",
+    _write(tmp_path, {**_OTHER_CLS, **_ABL_CLS, "vb/Orders.cls": _VB_CLASS, "vb/Main.bas": "Option Explicit\n",
                       "vb/frmA.FRM": 'VERSION 5.00\nBegin VB.Form frmA\nEnd\nAttribute VB_Name = "frmA"\n'})
     result = walk(tmp_path)
     assert [(f.rel, f.language) for f in result.files] == [
-        ("vb/Main.bas", "vb6"), ("vb/Orders.cls", "vb6"), ("vb/frmA.FRM", "vb6")]
+        ("Customer.cls", "abl"), ("vb/Main.bas", "vb6"), ("vb/Orders.cls", "vb6"), ("vb/frmA.FRM", "vb6")]
     assert result.excluded == {}
 
 

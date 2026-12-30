@@ -52,12 +52,23 @@ def _main(tmp_path, body, declarations="", helpers=""):
 @pytest.mark.parametrize("filename,source", [
     ("Receipt.cls", "public class Receipt { public void listOrders() {} }"),
     ("receipt.cls", r"\ProvidesClass{receipt}"),
-    ("receipt.cls", "CLASS Receipt:\nEND CLASS."),
     ("receipt.bas", 'CLS\nPRINT "Receipt"\nEND'),
 ])
 def test_other_languages_are_skipped(tmp_path, filename, source):
     result = _scan(tmp_path, **{filename: source, "ok.bas": _module(f"Sub Main()\n{SELECT}\nEnd Sub")})
     assert [m.path for m in result.modules] == ["ok.bas"]
+    assert _flow(result).risk == READ
+
+
+def test_openedge_abl_class_is_routed_to_abl_not_vb6(tmp_path):
+    result = _scan(
+        tmp_path,
+        **{
+            "receipt.cls": "CLASS Receipt:\nEND CLASS.",
+            "ok.bas": _module(f"Sub Main()\n{SELECT}\nEnd Sub"),
+        },
+    )
+    assert {m.path: m.language for m in result.modules} == {"ok.bas": "vb6", "receipt.cls": "abl"}
     assert _flow(result).risk == READ
 
 

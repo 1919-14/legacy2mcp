@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **IMAP email adapter (`type: email`)** (#521, #557). Search and read messages
+  in allowlisted folders, read-only: UID search and fetch on a read-only
+  `SELECT`, so nothing is marked as read, moved or deleted. Search values are
+  quoted or sent as literals, never spliced into IMAP syntax; folder names are
+  encoded as modified UTF-7. Results and bodies are capped, and attachments are
+  listed but never downloaded. Plain `imap://` needs `allow_insecure: true`.
+- **CORBA adapter (`type: corba`)** (#118, #548). One typed tool per allowlisted
+  IDL operation, with closed schemas generated from the IDL. The ORB runs in an
+  isolated omniORBpy helper process; a timed-out call kills it and is never
+  retried. Every operation declares `write`, and writes stay hidden unless
+  `allow_write_operations: true`. Tested against a loopback omniORBpy servant
+  with a direct IOR; Naming Service resolution is not yet verified.
+- **`generate --scaffold python`: a wrapper for functions with no entry point**
+  (#524). For code with nothing callable (a library, a calculator class), it
+  writes `legacy2mcp_wrapper.py`, a FastAPI app with one route per function you
+  pick (`/pricing.calc/Calculator.add`). Run it on localhost and
+  `legacy2mcp init http://127.0.0.1:8000` makes the config. A route is a GET
+  only when the function is provably pure; any side effect, however deep, or a
+  call that can't be resolved makes it a POST, so it stays behind
+  `allow_write_operations`. legacy2mcp never runs the wrapper, which has no
+  authentication. See [docs/analyze.md](docs/analyze.md).
+- **`generate` turns stored procedures into tools** (#523, #563). Selected T-SQL
+  and PL/SQL procedures and functions become a `type: db` adapter, one per
+  dialect. Only read-only ones are selected by default, and writes stay hidden
+  unless `--allow-writes`. Set `LEGACY2MCP_DB_DSN` before running the server.
+  Packaged Oracle routines are skipped with a TODO.
+- **Progress 4GL / OpenEdge ABL analyzer** (#85, #531). `legacy2mcp analyze`
+  reads `.p`, `.w`, `.cls` and `.i` files, checking content for extensions other
+  languages share (VB6 `.cls`, Prolog/MATLAB/CWEB `.p`/`.w`, C/SWIG `.i`). PASOE
+  `WebHandler` methods become HTTP entry points (placeholder paths, not
+  exposable until URI mappings are configured), and standalone `.p`/`.w`
+  procedures become batch entry points. Effects cover `FOR EACH`/`FIND` reads
+  vs `CREATE`/`ASSIGN`/`DELETE`/`BUFFER-COPY` writes on persistent tables,
+  `OUTPUT TO`/`OUTPUT THROUGH`, `OpenEdge.Net.HTTP` and `smtpmail.p`. Built in,
+  so no parser package is required.
+
 ### Fixed
 - **`init` puts FastAPI router and Flask blueprint prefixes in the endpoint
   paths** (#569). A repo scan wrote only the path in the route's decorator, so
