@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   file, or when the receiver is named like a producer, so one passed in as a
   parameter is still a write. Consumer loops are entry-point work and stay
   unclassified for now.
+- **z/OS Connect guide** (#128): `docs/connecting/zos-connect.md` covers reaching
+  CICS and IMS programs through their OpenAPI 2 or 3 documents, authentication, and
+  reviewing `POST` inquiries. Tested with synthetic documents, not a live server.
 
 ### Fixed
 - **`analyze` reads the methods of a Flask route from a set** (`methods={"POST"}`),
