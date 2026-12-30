@@ -81,7 +81,7 @@
   <img alt="Fortran" title="Fortran" src="https://cdn.simpleicons.org/fortran" width="32">
   <img alt="PHP" title="PHP" src="https://cdn.simpleicons.org/php" width="32">
 </div>
-<p align="center"><sub>…plus ColdFusion (CFML), VB.NET, Oracle PL/SQL, T-SQL (SQL Server) and Classic ASP.</sub></p>
+<p align="center"><sub>…plus ColdFusion (CFML), VB.NET, VB6/VBA, Oracle PL/SQL, T-SQL (SQL Server) and Classic ASP.</sub></p>
 
 <p align="center"><strong>With your favorite AI client:</strong></p>
 <div class="flex" align="center">
@@ -133,7 +133,7 @@ legacy2mcp start
 
 `legacy2mcp start` asks what you have and runs the right command. No install? `uvx legacy2mcp start` runs it without installing anything. If something doesn't work, `legacy2mcp doctor` checks your install and prints the exact fix.
 
-Or skip the choosing: `legacy2mcp init <anything>` works out what it was given (a WSDL or SOAP endpoint, a REST API with an OpenAPI spec, a plain website, a git repo, a source folder, a WSDL/OpenAPI/Postman/HAR file, an Excel/CSV spreadsheet, or the *name* of an env var holding a database connection string) and prints what it detected and why.
+Or skip the choosing: `legacy2mcp init <anything>` works out what it was given (a WSDL or SOAP endpoint, a REST API with an OpenAPI spec, a plain website, a git repo, a source folder, a WSDL/OpenAPI/Postman/HAR file, an Excel/CSV spreadsheet, a Google Sheets URL, or the *name* of an env var holding a database connection string) and prints what it detected and why.
 
 | You have | Run |
 |---|---|
@@ -144,6 +144,7 @@ Or skip the choosing: `legacy2mcp init <anything>` works out what it was given (
 | A website or web app | `legacy2mcp init --webpage-url <url>` |
 | A database | `legacy2mcp init --db-dialect <dialect> --db-dsn-env <ENV_VAR>` |
 | An Excel workbook or CSV file | `legacy2mcp init sales.xlsx` (needs `pip install "legacy2mcp[spreadsheet]"` for Excel) |
+| A Google Sheets spreadsheet | `legacy2mcp init "https://docs.google.com/spreadsheets/d/<id>/edit"` (needs `pip install "legacy2mcp[google-sheets]"`) |
 
 For a codebase, open `legacy2mcp-analysis/report.html`, tick the tools you want (read-only tools are ticked for you), export `selections.json`, then:
 
@@ -203,6 +204,7 @@ The full walkthrough is in the [analyze guide](docs/analyze.md) and the [CLI gui
 | **PHP** | Laravel (routes, Artisan, scheduler), Symfony (attributes, annotations), plain PHP pages |
 | **ColdFusion (CFML)** | `.cfm` pages, remote CFC methods, ColdBox, FW/1 |
 | **VB.NET** | ASP.NET MVC / Web API controllers, WebForms code-behind, `Web.config` authorization, ADO.NET, Entity Framework, typed DataSets, `HttpWebRequest`/`WebClient`/`HttpClient`, `SmtpClient`, MSMQ |
+| **VB6 / VBA** | Exported `.bas`, `.cls` and `.frm` files: form and workbook events, macros, ADO, DAO, Access `DoCmd`, `FileSystemObject`, Outlook/CDO, `MSXML2`, `Shell`, DLL calls |
 | **Oracle PL/SQL** | Packages, ORDS REST handlers, Oracle Scheduler, `DBMS_JOB` |
 | **T-SQL (SQL Server)** | Stored procedures, functions, triggers, SQL Server Agent jobs |
 | **Classic ASP** | `.asp` pages and `#include`d modules, ADO, CDO, `MSXML2` |

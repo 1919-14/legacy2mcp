@@ -63,6 +63,10 @@ from legacy2mcp.adapters.file_drop.settings import (
     FileDropColumnSettings,
     FileDropSettings,
 )
+from legacy2mcp.adapters.google_sheets.settings import (
+    GoogleSheetsAdapterSettings,
+    GoogleSpreadsheetSettings,
+)
 from legacy2mcp.adapters.graphql.settings import (
     GraphQLAdapterSettings,
     GraphQLOperationSettings,
@@ -272,6 +276,7 @@ class AdapterConfig(BaseModel):
         "file_drop",
         "spreadsheet",
         "pdf",
+        "google_sheets",
     ]
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict)
@@ -361,6 +366,11 @@ class AdapterConfig(BaseModel):
         if self.type != "pdf":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'pdf'.")
         return PdfAdapterSettings.model_validate(self.config)
+    
+    def google_sheets_settings(self) -> GoogleSheetsAdapterSettings:
+        if self.type != "google_sheets":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'google_sheets'.")
+        return GoogleSheetsAdapterSettings.model_validate(self.config)
 
     def swift_mt_settings(self) -> SwiftMtAdapterSettings:
         if self.type != "swift_mt":
