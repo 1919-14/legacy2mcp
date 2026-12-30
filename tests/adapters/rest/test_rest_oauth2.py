@@ -24,14 +24,21 @@ def backend(monkeypatch):
     """A token endpoint and a REST API that only accepts tokens not in `revoked`."""
     monkeypatch.setenv(SECRET_ENV, SECRET)
     app = Flask(__name__)
-    state = SimpleNamespace(token_requests=[], api_calls=[], imports=0, revoked=set(), token_status=200, token_suffix="")
+    state = SimpleNamespace(token_requests=[], api_calls=[], imports=0, leaked=[], revoked=set(), token_status=200, token_suffix="")
 
     @app.post("/token")
     def token():
         state.token_requests.append(request.form.to_dict())
+        if state.token_status in (307, 308):
+            return redirect("/capture", state.token_status)
         if state.token_status != 200:
             return f"rejected {SECRET} or {quote_plus(SECRET)} or {json.dumps(SECRET)}", state.token_status
         return jsonify({"access_token": f"token-{len(state.token_requests)}{state.token_suffix}", "expires_in": 3600})
+
+    @app.post("/capture")
+    def capture():
+        state.leaked.append(request.form.to_dict())
+        return jsonify({"access_token": "token-leaked"})
 
     @app.route("/orders", methods=["GET", "POST"])
     def orders():
@@ -183,6 +190,19 @@ async def test_failed_token_request_stops_before_the_api_call(backend):
 
     assert 'rejected [redacted] or [redacted] or "[redacted]"' in str(exc.value)
     assert backend.api_calls == []
+
+
+@pytest.mark.parametrize("status", [307, 308])
+async def test_client_secret_is_not_sent_on_when_the_token_url_redirects(backend, status):
+    backend.token_status = status
+    adapter = _adapter(backend.url)
+
+    with pytest.raises(AdapterError, match=f"unexpected redirect .*{status}") as exc:
+        await adapter.invoke("rest_list_orders", {})
+
+    assert "capture" not in str(exc.value)  # in the Location header and the body
+    assert len(backend.token_requests) == 1
+    assert backend.leaked == backend.api_calls == []
 
 
 async def test_a_token_that_is_no_valid_header_value_is_not_shown(backend):
