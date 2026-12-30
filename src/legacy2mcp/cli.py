@@ -343,9 +343,13 @@ def _cmd_generate(args: argparse.Namespace) -> None:
     print(f"Wrote {out}: {len(result.selected)} tool(s) ({len(result.selected) - writes} read-only, {writes} write"
           f"{'' if args.allow_writes else ', hidden until allow_write_operations: true'}).")
     for t in result.selected:
-        print(f"  - {t.name}  [{t.risk}]  {t.method} {t.path}")
+        target = f"{t.method} {t.path}" if t.method else "stored procedure"
+        print(f"  - {t.name}  [{t.risk}]  {target}")
     for reason in result.skipped:
         print(f"note: skipped {reason}", file=sys.stderr)
+    packaged = sum("is inside a package" in todo for todo in result.todos)
+    if packaged:
+        print(f"Skipped {packaged} packaged procedure(s); they are listed at the top of {out}.")
     if result.todos:
         print(f"Review the {len(result.todos)} TODO comment(s) at the top of {out} before running it.")
     print(f"Next: legacy2mcp inspect --config {out}")

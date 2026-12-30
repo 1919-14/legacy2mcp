@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- `generate` turns selected T-SQL and PL/SQL stored procedures into a `type: db` adapter ([#523](https://github.com/OWASP/legacy2mcp/issues/523)). Only read-only procedures are selected by default; `LEGACY2MCP_DB_DSN` must be set.
 
 ## [0.16.0] - 2026-12-30
 
