@@ -63,6 +63,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **OAuth 2.0 token errors no longer show secrets** (#417). A token server that
   repeats the client secret in its error put it in the tool result and the audit
   log. This applies to SOAP too.
+- **`analyze` follows a Java call into another class of the same file or package.**
+  With `class Cleaner` below `class Owners` in `Owners.java`, a route that called
+  `cleaner.clean()` came out read-only although `clean()` deletes, and so did one
+  that called `Cleaner.sweep()` on a class of its own package, which needs no import.
+  Re-run `analyze`, then `generate`.
 
 ## [0.15.0] - 2026-12-30
 

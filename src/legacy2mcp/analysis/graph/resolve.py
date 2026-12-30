@@ -35,6 +35,7 @@ class Resolver:
         self.vbnet_by_type: dict[str, list[str]] = {}
         self.go_by_type: dict[str, list[str]] = {}
         self.by_name: dict[str, Module] = {}
+        self.java_classes: dict[tuple[str, str, str], str] = {}  # folder or "*", package, class -> file
         self.functions: dict[str, tuple[Module, Function]] = {}
         self.classes: dict[str, tuple[Module, Class]] = {}
         for m in modules:
@@ -74,6 +75,12 @@ class Resolver:
                     )
             for c in m.classes:
                 self.classes[f"{m.path}::{c.name}"] = (m, c)
+                if m.language == "java":
+                    package, _, main = m.name.rpartition(".")
+                    for folder in (m.path.rpartition("/")[0], "*"):
+                        if c.name == main and folder != "*":
+                            self.java_classes[folder, package, main] = m.path
+                        self.java_classes.setdefault((folder, package, c.name), m.path)
                 if m.language == "scala":
                     for method in c.methods:
                         self.scala_by_type.setdefault(f"{c.name}.{method}", []).append(
@@ -269,6 +276,26 @@ class Resolver:
             if len(matches) == 1:
                 return matches[0]
             return None
+        if caller_module is not None and caller_module.language == "java":
+            # A file is named after one class. A call into another class of it is
+            # written `<package>.Cleaner.Cleaner.clean`, which names no module, and
+            # `Cleaner.sweep()` without an import means a class of the same package.
+            package = caller_module.name.rpartition(".")[0]
+            owner, _, method = name.rpartition(".")
+            cls = owner.rpartition(".")[2]
+            if owner in {cls, f"{package}.{cls}.{cls}".lstrip(".")}:
+                # A package is a folder, so the class next to the caller is meant. Modules
+                # of one repository can share a package: only then look at other folders.
+                folder = caller_module.path.rpartition("/")[0]
+                named = self.by_name.get(f"{package}.{cls}".lstrip("."))
+                for path in (
+                    caller_module.path,
+                    self.java_classes.get((folder, package, cls)),
+                    named and named.path,
+                    self.java_classes.get(("*", package, cls)),
+                ):
+                    if (key := f"{path}::{cls}.{method}") in self.functions:
+                        return key
         found = self.split(name)
         if found is None:
             if caller_module is not None and caller_module.language == "scala":
