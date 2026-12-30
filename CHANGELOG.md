@@ -43,6 +43,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   a 401 fetches a new token and retries the call once.
 
 ### Fixed
+- **OpenAPI `$ref`s are followed fully** (#535, #539). Chained refs, RFC 6901
+  escapes (`~0`, `~1`, percent-encoding), refs into lists and keywords written
+  next to a `$ref` (OpenAPI 3.1) now resolve, so request bodies that pointed at
+  an alias no longer lose their fields. Cyclic, external and malformed refs fall
+  back to an empty schema instead of a raw `$ref`.
+- **Text from adjacent HTML blocks no longer runs together** (#545, #546).
+  `<h1>Orders</h1><p>3 open</p>` reads `Orders 3 open`, not `Orders3 open`, in
+  webpage discovery and in REST responses that return HTML.
+- **The SOAP adapter's OAuth2 token request no longer follows redirects** (#544).
+  A 3xx from the token endpoint is now an error, so the client credentials are
+  never re-sent to another address.
+- **A failed `--github-url` clone redacts the token in all its forms** (#549,
+  #550), including the base64 `Authorization: Basic` value git may print.
 - **`analyze` reads the methods of a Flask route from a set** (`methods={"POST"}`),
   as it does from a list. Such a route was listed as a read-only `GET` with its tool
   selected. A method named twice, such as `["post", "POST"]`, now gives one tool,
