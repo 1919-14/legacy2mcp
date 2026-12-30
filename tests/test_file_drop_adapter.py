@@ -1163,7 +1163,100 @@ async def test_ftps_refuses_a_certificate_for_another_name(ftps, monkeypatch):
     assert ftps.commands == ["AUTH TLS"]
 
 
-async def test_ftps_never_falls_back_to_plain_ftp(ftp, monkeypatch):
+async def test_ftps_explains_private_ca_without_key_usage_extension(root, tmp_path, monkeypatch):
+    x509 = pytest.importorskip("cryptography.x509")
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    ca_name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "legacy CA")])
+    ca_cert = (
+        x509.CertificateBuilder()
+        .subject_name(ca_name)
+        .issuer_name(ca_name)
+        .public_key(ca_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), critical=False)
+        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
+        .sign(ca_key, hashes.SHA256())
+    )
+    srv_key = ec.generate_private_key(ec.SECP256R1())
+    srv_name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "127.0.0.1")])
+    srv_cert = (
+        x509.CertificateBuilder()
+        .subject_name(srv_name)
+        .issuer_name(ca_name)
+        .public_key(srv_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(
+            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
+            critical=False,
+        )
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(srv_key.public_key()), critical=False)
+        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                key_cert_sign=False,
+                crl_sign=False,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
+        .sign(ca_key, hashes.SHA256())
+    )
+    pem = serialization.Encoding.PEM
+    ca_path = tmp_path / "ca.pem"
+    srv_path = tmp_path / "server.pem"
+    key_path = tmp_path / "server.key"
+    ca_path.write_bytes(ca_cert.public_bytes(pem))
+    srv_path.write_bytes(srv_cert.public_bytes(pem))
+    key_path.write_bytes(
+        srv_key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    )
+
+    server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_ctx.load_cert_chain(str(srv_path), str(key_path))
+    server = FtpTestServer(root, tls=server_ctx)
+    try:
+        real_create_default_context = ssl.create_default_context
+        seen_contexts: list[ssl.SSLContext] = []
+
+        def strict_context(*args, **kwargs):
+            ctx = real_create_default_context(*args, **kwargs)
+            ctx.verify_flags |= ssl.VERIFY_X509_STRICT
+            seen_contexts.append(ctx)
+            return ctx
+
+        monkeypatch.setattr(ssl, "create_default_context", strict_context)
+        monkeypatch.setenv("DROP_URL", f"ftps://agent:{PASSWORD}@127.0.0.1:{server.port}")
+        monkeypatch.setenv("DROP_CA", str(ca_path))
+
+        with pytest.raises(AdapterError) as err:
+            await _writable_ftps().invoke("files_list_orders", {})
+        msg = str(err.value)
+        assert "keyUsage" in msg
+        assert "keyUsage = critical, keyCertSign, cRLSign" in msg
+        assert ".pem" not in msg
+        assert server.commands == ["AUTH TLS"]
+        assert seen_contexts and (seen_contexts[-1].verify_flags & ssl.VERIFY_X509_STRICT)
+    finally:
+        server.stop()
+
+
+    async def test_ftps_never_falls_back_to_plain_ftp(ftp, monkeypatch):
     monkeypatch.setenv("DROP_URL", f"ftps://agent:{PASSWORD}@127.0.0.1:{ftp.port}")
     with pytest.raises(AdapterError, match="does not offer TLS"):
         await _adapter("ftps").invoke("files_list_orders", {})
