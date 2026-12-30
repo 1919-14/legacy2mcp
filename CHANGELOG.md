@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Windows COM adapter (`type: com`)** (#120). One typed tool per allowlisted
+  method or property of a local COM object, with parameter types from its type
+  library. Methods and properties with parameters are writes unless marked
+  `read_only: true`, and a property read can't run a method. The objects live in
+  a helper process that is stopped when a call hangs, and it can use a 32-bit
+  Python for 32-bit components.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added

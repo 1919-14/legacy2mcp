@@ -156,6 +156,8 @@ kafka = ["confluent-kafka>=2.3,<3"]
 # Queue adapter broker client (Microsoft Message Queuing), Windows-only and
 # imported lazily when a queue tool is called.
 msmq = ["pywin32>=306; sys_platform == 'win32'"]
+# COM adapter client. Only the adapter's helper process imports it.
+com = ["pywin32>=306; sys_platform == 'win32'"]
 # Redis adapter client, imported lazily when a Redis tool is called.
 redis = ["redis>=5.0,<9"]
 # Kept so `pip install "legacy2mcp[spreadsheet]"` from older docs still works;
