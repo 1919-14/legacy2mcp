@@ -8,6 +8,7 @@ Each page has the setup guide, every config key and the security notes for one t
 | Databases (SQL) | `db` | [db.md](db.md) |
 | EDI (X12 / EDIFACT) | `edi` | [edi.md](edi.md) |
 | Elasticsearch / OpenSearch | `elasticsearch` | [elasticsearch.md](elasticsearch.md) |
+| Google Sheets | `google_sheets` | [google_sheets.md](google_sheets.md) |
 | GraphQL | `graphql` | [graphql.md](graphql.md) |
 | gRPC | `grpc` | [grpc.md](grpc.md) |
 | HL7 v2 (MLLP) | `hl7` | [hl7.md](hl7.md) |
@@ -28,3 +29,4 @@ Each page has the setup guide, every config key and the security notes for one t
 | SOAP / WSDL | `soap` | [soap.md](soap.md) |
 | Spreadsheets: Excel and CSV | `spreadsheet` | [spreadsheet.md](spreadsheet.md) |
 | SWIFT MT | `swift_mt` | [swift_mt.md](swift_mt.md) |
+| TN3270 (IBM mainframe terminal) | `tn3270` | [tn3270.md](tn3270.md) |
