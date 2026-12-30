@@ -278,6 +278,58 @@ When you generate from a fresh analysis, tool descriptions omit userinfo from
 recorded absolute outbound URLs. Regenerate the analysis first if it was saved
 by an older version that recorded those credentials.
 
+### `generate --scaffold`: a wrapper for functions with no entry point
+
+A library, a calculator class or a pricing module has functions but nothing
+callable, so no tool can come from it. `--scaffold` writes a thin HTTP wrapper
+around the functions you pick. Then the existing REST path does the rest.
+
+```bash
+legacy2mcp generate <analysis.json|dir> --scaffold python                       # list the functions it can wrap
+legacy2mcp generate <analysis.json|dir> --scaffold python \
+    --functions pricing/calc.py::Calculator.add,pricing/store.py::save_price [--out .] [--force]
+```
+
+It writes one file, `legacy2mcp_wrapper.py`, a FastAPI app. legacy2mcp never
+imports, builds or runs it: review it, keep it in the repository root, then
+from there:
+
+```bash
+uvicorn legacy2mcp_wrapper:app --app-dir . --host 127.0.0.1 --port 8000
+legacy2mcp init http://127.0.0.1:8000
+```
+
+The wrapper has **no authentication**, so keep it on localhost.
+
+- **Routes.** Each function becomes `/<dotted module>/<qualname>`, e.g.
+  `/pricing.calc/Calculator.add`, with the operationId
+  `pricing_calc__Calculator_add`, which `init` uses as the tool name. Two picks
+  that would get the same route or operationId stop the command with an error.
+- **GET or POST.** A route is a GET only when the function is provably pure:
+  no side effect of its own, and every call it makes, however deep, resolves
+  to another pure function in the repo or is a known-pure builtin (`round`,
+  `sum`, `len`, `math.*`, ...). Anything else, including a call that can't be
+  resolved such as a method on a parameter, makes it a POST with a JSON body,
+  so it becomes a write tool hidden behind `allow_write_operations`.
+- **Parameters.** Types come from the annotations: `int`, `float`, `str`,
+  `bool`, and lists of those. A missing or unknown type becomes a string with a
+  `# TODO(legacy2mcp)` comment. A read-only function that takes a `dict` is
+  skipped, since a dict can't go in a query string.
+- **What can be wrapped.** Module functions and methods of a top-level class.
+  `@staticmethod` and `@classmethod` methods are called on the class; other
+  methods on a new instance, but only when the class can be created with no
+  arguments and has no base class. `async def` functions are awaited. Skipped
+  functions are listed with the reason.
+- **Module state.** A function that only assigns to module-level state
+  (`CACHE[key] = value`, `global counter`) makes no call and has no side
+  effect, so it stays a GET. It only changes the wrapper process's memory, but
+  check such functions when you review the file.
+- **Errors.** An exception in a wrapped function becomes a plain 500
+  (`"The wrapped function failed."`) and is logged on the server; no traceback
+  is sent.
+
+Python is the first language; the wrapper needs FastAPI with Pydantic 2.
+
 ## `analysis.json`
 
 `analysis.json` is versioned (`schema_version: "1"`) and deterministic. Paths are

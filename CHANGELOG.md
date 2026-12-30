@@ -70,6 +70,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   definitions, duplicates, scalar collisions, missing types, recursive input
   cycles, and oversized/over-deep expansions are rejected at config load.
 
+- **`generate --scaffold python`: a wrapper for functions with no entry point**
+  (#524). For code with nothing callable (a library, a calculator class), it
+  writes `legacy2mcp_wrapper.py`, a FastAPI app with one route per function you
+  pick (`/pricing.calc/Calculator.add`). Run it on localhost and
+  `legacy2mcp init http://127.0.0.1:8000` makes the config. A route is a GET
+  only when the function is provably pure; any side effect, however deep, or a
+  call that can't be resolved makes it a POST, so it stays behind
+  `allow_write_operations`. legacy2mcp never runs the wrapper, which has no
+  authentication. See [docs/analyze.md](docs/analyze.md).
+
 ### Fixed
 - **Named parameters in `db` queries respect each dialect's quoting** (#555,
   #556). A `:name` inside a Postgres dollar-quoted or `E''` string, a MySQL
