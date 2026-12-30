@@ -61,8 +61,8 @@ GO
 
     assert result.module.parse_error is None
     assert [(e.kind, e.framework, e.name, e.handler, e.line) for e in result.entry_points] == [
-        ("cli_command", "tsql", "sales.Close Order", "payroll.sql::sales.Close Order", 2),
-        ("cli_command", "tsql", "dbo.fn_Total", "payroll.sql::dbo.fn_Total", 8),
+        ("stored_procedure", "tsql", "sales.Close Order", "payroll.sql::sales.Close Order", 2),
+        ("stored_procedure", "tsql", "dbo.fn_Total", "payroll.sql::dbo.fn_Total", 8),
         ("message_handler", "tsql", "trigger dbo.trg_Orders on dbo.Orders", "payroll.sql::dbo.trg_Orders", 10),
     ]
     assert [(p.name, p.type, p.required) for p in result.entry_points[0].params] == [
