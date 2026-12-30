@@ -184,6 +184,19 @@ def test_fastapi_router_prefix_and_depends_skipped():
     assert result.module.functions[0].is_async
 
 
+def test_fastapi_path_converters(tmp_path):
+    (tmp_path / "app.py").write_text(
+        "from fastapi import FastAPI\napp = FastAPI()\n"
+        "@app.get('/files/{file_path:path}')\ndef read_file(file_path: str): ...\n"
+        "@app.get('/orders/{order_id:int}')\ndef read_order(order_id: int): ...\n"
+    )
+    read_file, read_order = run_analysis(tmp_path).entry_points
+    assert read_file.path == "/files/{file_path}"
+    assert [(p.name, p.location) for p in read_file.params] == [("file_path", "path")]
+    assert read_order.name == "GET /orders/{order_id}"
+    assert [(p.name, p.type, p.location) for p in read_order.params] == [("order_id", "int", "path")]
+
+
 def test_fastapi_annotated_params():
     result = _analyze("r.py", """
         from typing import Annotated
