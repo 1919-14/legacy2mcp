@@ -123,6 +123,8 @@ def _endpoint(tool: ToolProposal, analysis: Analysis, todos: list[str]) -> dict:
         params.append({"name": name, "location": location, "type": jtype, "required": name in required})
     write = tool.risk != rules.READ_ONLY or tool.method != "GET"
     description = tool.description
+    if flow and flow.risk == rules.HIGH:
+        description += " HIGH-RISK: require a human to approve every call."
     endpoint = {
         "name": tool.name,
         "method": tool.method,
