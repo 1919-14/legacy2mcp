@@ -6,6 +6,7 @@ from legacy2mcp.adapters.base import AdapterError
 from legacy2mcp.adapters.email.adapter import (
     EmailAdapter,
     _encode_mailbox_name,
+    _quote_mailbox_name,
 )
 from legacy2mcp.adapters.email.settings import EmailAdapterSettings
 
@@ -360,6 +361,18 @@ def test_encode_mailbox_name(name, expected):
     """Mailbox names must use IMAP modified UTF-7 encoding."""
 
     assert _encode_mailbox_name(name) == expected
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ('Team "A"', b'"Team \\"A\\""'),
+        (r"Team\Archive", b'"Team\\\\Archive"'),
+    ],
+)
+def test_quote_mailbox_name_escapes_special_characters(name, expected):
+    """Mailbox names must safely escape quotes and backslashes."""
+
+    assert _quote_mailbox_name(name) == expected
 
 def test_body_size_limit_cannot_exceed_100_kb():
     """The configured email body limit must not exceed 100 KB."""

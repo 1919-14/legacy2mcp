@@ -62,10 +62,14 @@ def _encode_mailbox_name(name: str) -> bytes:
     return bytes(result)
 
 
-def _quote_mailbox_name(client: Any, name: str) -> bytes:
+def _quote_mailbox_name(name: str) -> bytes:
     """Encode and safely quote an IMAP mailbox name."""
     encoded = _encode_mailbox_name(name)
-    return imaplib.IMAP4._quote(client, encoded)
+    return (
+        b'"'
+        + encoded.replace(b"\\", b"\\\\").replace(b'"', b'\\"')
+        + b'"'
+    )
 
 
 class EmailAdapter(BaseAdapter):
@@ -274,7 +278,7 @@ class EmailAdapter(BaseAdapter):
 
         try:
             status, _ = client.select(
-                _quote_mailbox_name(client, folder), readonly=True
+                _quote_mailbox_name(folder), readonly=True
             )
             if status != "OK":
                 raise AdapterError("Could not select the requested mailbox folder.")
@@ -647,7 +651,7 @@ class EmailAdapter(BaseAdapter):
 
         try:
             status, _ = client.select(
-                _quote_mailbox_name(client, folder), readonly=True
+                _quote_mailbox_name(folder), readonly=True
             )
             if status != "OK":
                 raise AdapterError("Could not open the requested mailbox folder.")
