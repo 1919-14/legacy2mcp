@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from legacy2mcp.adapters.base import BaseAdapter
 from legacy2mcp.adapters.cassandra.adapter import CassandraAdapter
+from legacy2mcp.adapters.corba.adapter import CorbaAdapter
 from legacy2mcp.adapters.db.adapter import DbAdapter
 from legacy2mcp.adapters.edi.adapter import EdiAdapter
 from legacy2mcp.adapters.elasticsearch.adapter import ElasticsearchAdapter
@@ -34,6 +35,7 @@ from legacy2mcp.adapters.swift_mt.adapter import SwiftMtAdapter
 
 ADAPTERS: dict[str, type[BaseAdapter]] = {
     "cassandra": CassandraAdapter,
+    "corba": CorbaAdapter,
     "db": DbAdapter,
     "edi": EdiAdapter,
     "elasticsearch": ElasticsearchAdapter,

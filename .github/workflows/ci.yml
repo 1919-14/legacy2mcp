@@ -11,6 +11,23 @@ permissions:
   contents: read
 
 jobs:
+  corba-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install the wheel and isolate the ORB runtime
+        run: |
+          python -m pip install . pytest pytest-asyncio
+          "$CONDA/bin/conda" create -y -p "$RUNNER_TEMP/orb" --override-channels -c conda-forge python=3.12 omniorb omniorbpy
+          echo "CORBA_PYTHON=$RUNNER_TEMP/orb/bin/python" >> "$GITHUB_ENV"
+      - name: Exercise the installed helper against a loopback servant
+        working-directory: ${{ runner.temp }}
+        run: python -m pytest -q "$GITHUB_WORKSPACE/tests/adapters/corba/test_integration.py"
+
   rmi-integration:
     runs-on: ubuntu-latest
     steps:

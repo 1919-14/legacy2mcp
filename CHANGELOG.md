@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- CORBA adapter (#118) for allowlisted IDL operations via an isolated omniORBpy helper.
+  Writes require an explicit opt in.
+
 ## [0.15.0] - 2026-12-30
 
 ### Added
