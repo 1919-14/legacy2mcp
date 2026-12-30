@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import argparse
 import json
 import math
@@ -9,12 +10,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask, Response, jsonify, request
-from pydantic import ValidationError
 
 from legacy2mcp.adapters.base import AdapterError
 from legacy2mcp.adapters.soap.adapter import OAuth2BearerAuth, SoapAdapter
 from legacy2mcp.cli import _cmd_init
-from legacy2mcp.config import ConfigError, OAuth2AuthConfig, RestAdapterSettings, SoapAdapterSettings, load_config
+from legacy2mcp.config import ConfigError, OAuth2AuthConfig, SoapAdapterSettings, load_config
 
 
 def _args(**kwargs):
@@ -139,7 +139,8 @@ def test_oauth2_bearer_auth_token_caching_and_refresh(monkeypatch):
 
     call_count = 0
 
-    def mock_post(url, data, timeout):
+    def mock_post(url, data, timeout, allow_redirects=True):
+        assert allow_redirects is False
         nonlocal call_count
         call_count += 1
         assert data["grant_type"] == "client_credentials"
@@ -207,6 +208,63 @@ def test_oauth2_bearer_auth_error_handling(monkeypatch):
             auth.get_token()
 
 
+@pytest.mark.parametrize("redirect_status", [307, 308])
+def test_oauth2_bearer_auth_does_not_forward_credentials_on_redirect(
+    monkeypatch, redirect_status
+):
+    monkeypatch.setenv("SOAP_SECRET", "super-secret-value")
+
+    redirect_requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            if self.path == "/token":
+                self.send_response(redirect_status)
+                self.send_header(
+                    "Location",
+                    f"http://127.0.0.1:{self.server.server_port}/capture",
+                )
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            elif self.path == "/capture":
+                content_length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(content_length)
+                redirect_requests.append(body)
+
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"access_token": "leaked-token"}')
+            else:
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    try:
+        auth_config = OAuth2AuthConfig(
+            token_url=f"http://127.0.0.1:{server.server_port}/token",
+            client_id="client-1",
+            client_secret_env="SOAP_SECRET",
+        )
+        auth = OAuth2BearerAuth(auth_config)
+
+        with pytest.raises(AdapterError, match="redirect"):
+            auth.get_token()
+
+        assert redirect_requests == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
 def test_oauth2_bearer_auth_expires_in_resilience(monkeypatch):
     monkeypatch.setenv("SOAP_SECRET", "secret-val")
     auth_config = OAuth2AuthConfig(
@@ -256,7 +314,7 @@ def test_oauth2_bearer_auth_non_finite_expires_in_falls_back_to_default(monkeypa
     resp.json.return_value = {"access_token": "tok-1", "expires_in": raw_expires}
     now = 1_000_000.0
 
-    with patch("requests.post", return_value=resp), patch("legacy2mcp.adapters.soap.adapter.time.time", return_value=now):
+    with patch("requests.post", return_value=resp), patch("legacy2mcp.oauth2.time.time", return_value=now):
         auth = OAuth2BearerAuth(auth_config)
         token = auth.get_token()
 
@@ -306,7 +364,7 @@ def test_oauth2_bearer_auth_refreshes_after_nan_expires_in(monkeypatch):
 
     clock = 1_000_000.0
     with patch("requests.post", side_effect=[resp1, resp2]) as mock_post, patch(
-        "legacy2mcp.adapters.soap.adapter.time.time", side_effect=lambda: clock
+        "legacy2mcp.oauth2.time.time", side_effect=lambda: clock
     ):
         auth = OAuth2BearerAuth(auth_config)
         assert auth.get_token() == "tok-1"
@@ -339,17 +397,6 @@ def test_oauth2_bearer_auth_error_message_truncation(monkeypatch):
         assert len(err_msg) < 300
         assert "X" * 200 in err_msg
         assert "X" * 201 not in err_msg
-
-
-def test_rest_adapter_rejects_oauth2_config():
-    # Item 1: REST config should reject oauth2
-    with pytest.raises(ValidationError):
-        RestAdapterSettings.model_validate(
-            {
-                "base_url": "https://api.example.com",
-                "auth": {"type": "oauth2", "token_url": "https://auth.example.com"},
-            }
-        )
 
 
 def test_load_config_resolves_relative_auth_file_path(tmp_path):

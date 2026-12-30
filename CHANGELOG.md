@@ -10,6 +10,114 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - CORBA adapter (#118) for allowlisted IDL operations via an isolated omniORBpy helper.
   Writes require an explicit opt in.
+- **PDF adapter (`type: pdf`)** (#518, #536). A folder of PDFs, or one file,
+  becomes read-only tools to list the documents, read a range of pages and
+  search the text. Documents are named from the list, never by path; encrypted
+  files are refused and image-only PDFs report `has_text_layer: false`.
+  `legacy2mcp init ./manuals` detects a folder of PDFs. Install with
+  `pip install "legacy2mcp[pdf]"`.
+- **VB6 and VBA analyzer** (#70): `legacy2mcp analyze` reads exported `.bas`,
+  `.cls` and `.frm` files. Form, control, workbook and sheet events, macros and
+  `Application.OnTime` procedures become entry points. Effects cover ADO, DAO,
+  Access `DoCmd`, files, the registry, workbook contents, HTTP, mail, `Shell` and
+  DLL calls. A call that can't be followed is reported as an effect to review;
+  docs/analyze.md lists what isn't covered. Entry points without an effect are
+  counted, not listed. Built in, so no parser package is required.
+- **TN3270 adapter (`type: tn3270`)** (#122). Fixed mainframe screen flows
+  written in the config, one typed tool per flow, over TLS with certificate and
+  host name checks. Flows are writes unless marked `read_only: true`, and writes
+  are hidden by default. Needs the `tn3270` extra.
+- **Google Sheets adapter (`type: google_sheets`)** (#519). The cloud twin of
+  the spreadsheet adapter: each sheet becomes a `<id>_<name>_<sheet>_rows` tool
+  with the same filters, column selection and paging, and `<id>_describe` lists
+  the spreadsheets, sheets, columns and row counts. It signs in with a service
+  account and the `spreadsheets.readonly` scope only, reads an explicit list of
+  spreadsheets, and reuses what it read for `cache_seconds` (default 60) to
+  save quota. `legacy2mcp init <Google Sheets URL>` detects the spreadsheet
+  without fetching it. Needs `pip install "legacy2mcp[google-sheets]"`.
+- **Kafka producer sends as side effects** (#487): `send`, `send_and_wait` and
+  `produce` on kafka-python's `KafkaProducer`, confluent-kafka's `Producer` or
+  aiokafka's `AIOKafkaProducer` are `queue` writes with the topic as the detail
+  when it is a literal, so a route that only publishes to Kafka is no longer
+  read-only. Calls are tagged when the producer's type is visible in the same
+  file, or when the receiver is named like a producer, so one passed in as a
+  parameter is still a write. Consumer loops are entry-point work and stay
+  unclassified for now.
+- **Real-world WSDL corpus test** (#438): 16 licensed, self-contained WSDLs from
+  Apache Camel, Apache CXF, and WCF run through offline SOAP discovery,
+  input-schema validation, and default write-operation hiding.
+- **OAuth 2.0 client credentials for the REST adapter** (#417): `auth` accepts
+  the same `type: oauth2` block as SOAP. The token is cached and refreshed, and
+  a 401 fetches a new token and retries the call once.
+- **IBM IMS Connect adapter (`type: ims`)** (#106): expose allowlisted IBM IMS
+  transactions over IMS Connect TCP/IP (`HWSSMPL0`/`HWSSMPL1` `HWSIMSCB` IRM,
+  `LLZZ`, `CSM`, and `RSM` framing with configurable code page defaulting to
+  `cp037`, optional TLS, and RACF env-var credentials). Every transaction is
+  treated as a write unless `read_only: true`; replies cap both response bytes
+  and `LLZZ` segment count under one exchange deadline; and values that overflow
+  a field are rejected rather than truncated. Tested offline with IBM-documented
+  wire vectors and an in-process fake server (not verified against a live IMS
+  Connect).
+- **z/OS Connect guide** (#128): `docs/connecting/zos-connect.md` covers reaching
+  CICS and IMS programs through their OpenAPI 2 or 3 documents, authentication, and
+  reviewing `POST` inquiries. Tested with synthetic documents, not a live server.
+
+### Fixed
+- **Named parameters in `db` queries respect each dialect's quoting** (#555,
+  #556). A `:name` inside a Postgres dollar-quoted or `E''` string, a MySQL
+  backtick identifier, backslash-escaped string or `#` comment, or a SQL Server,
+  Access or Sybase `[bracket]` identifier is no longer treated as a parameter.
+- **The Docker image starts on its own.** Its default config pointed at the SOAP
+  demo's WSDL, which only exists under `examples/soap/docker-compose.yml`, so
+  `docker run -i` exited before answering MCP `initialize` (and registry builds
+  such as Glama's failed). The default is now a read-only server over the
+  bundled CSV; set `CONFIG_PATH` to serve your own config.
+- **OpenAPI `$ref`s are followed fully** (#535, #539). Chained refs, RFC 6901
+  escapes (`~0`, `~1`, percent-encoding), refs into lists and keywords written
+  next to a `$ref` (OpenAPI 3.1) now resolve, so request bodies that pointed at
+  an alias no longer lose their fields. Cyclic, external and malformed refs fall
+  back to an empty schema instead of a raw `$ref`.
+- **Text from adjacent HTML blocks no longer runs together** (#545, #546).
+  `<h1>Orders</h1><p>3 open</p>` reads `Orders 3 open`, not `Orders3 open`, in
+  webpage discovery and in REST responses that return HTML.
+- **The SOAP adapter's OAuth2 token request no longer follows redirects** (#544).
+  A 3xx from the token endpoint is now an error, so the client credentials are
+  never re-sent to another address.
+- **A failed `--github-url` clone redacts the token in all its forms** (#549,
+  #550), including the base64 `Authorization: Basic` value git may print.
+- **`analyze` reads the methods of a Flask route from a set** (`methods={"POST"}`),
+  as it does from a list. Such a route was listed as a read-only `GET` with its tool
+  selected. A method named twice, such as `["post", "POST"]`, now gives one tool,
+  not two. Re-run `analyze`, then `generate`.
+- **OAuth 2.0 token errors no longer show secrets** (#417). A token server that
+  repeats the client secret in its error put it in the tool result and the audit
+  log. This applies to SOAP too.
+- **`analyze` follows a Java call into another class of the same file or package.**
+  With `class Cleaner` below `class Owners` in `Owners.java`, a route that called
+  `cleaner.clean()` came out read-only although `clean()` deletes, and so did one
+  that called `Cleaner.sweep()` on a class of its own package, which needs no import.
+  Re-run `analyze`, then `generate`.
+- **`init` finds Flask-SQLAlchemy and SQLAlchemy 2.0 models in a repo** (#547):
+  columns written as `db.Column(...)`, `sa.Column(...)`, `mapped_column(...)` or a
+  bare `Mapped[...]` are read, not only plain `Column(...)`. A `db.Model` without a
+  `__tablename__` gets Flask-SQLAlchemy's default table name (`OrderItem` is
+  `order_item`). A Flask app with these models now gets a `db` config, as the same
+  app written with plain `Column` already did.
+- **GraphQL adapter: `schema_sdl` for enum and input object variables** (#553).
+  Declare inline GraphQL `enum` and `input` definitions under
+  `adapters[].config.schema_sdl` to compile them into strict JSON Schema
+  (`enum` values, `additionalProperties: false`, and `required` for non-null
+  fields without defaults) without requiring introspection. Non-`enum`/`input`
+  definitions, duplicates, scalar collisions, missing types, recursive input
+  cycles, and oversized/over-deep expansions are rejected at config load.
+ - **`analyze` sees raw SQL in more JavaScript and TypeScript libraries.** A
+  `DELETE` run through `db.exec()` (better-sqlite3, sqlite3), `sequelize.query()`,
+  TypeORM's `dataSource.query()`, `knex.raw()`, pg-promise's `db.none()`, a
+  ``sql`...` `` template or ``prisma.$queryRaw`...` `` was not recorded, or was
+  recorded as a read, so the tool of such a route was selected by default. The SQL
+  is now read in all of them. SQL that isn't a literal in `db.run()`, `db.exec()`,
+  `db.prepare()` or `knex.raw()` is `db`/`unknown`, a low-risk write to review.
+   Re-run `analyze`, then `generate`.
 
 ## [0.15.0] - 2026-12-30
 

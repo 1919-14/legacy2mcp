@@ -3,8 +3,10 @@
 ## Setup
 
 Use a dedicated Python environment with omniORBpy, omniidl, its Python backend
-and a C preprocessor. Only the helper imports the ORB. For example, with
-conda installed you can prepare the same runtime as the integration fixture.
+and a C preprocessor. The configured `python` path must point to this
+environment so the helper can import omniORBpy. Only the helper imports the ORB.
+For example, with conda installed you can prepare the same runtime as the
+integration fixture.
 
 ```sh
 conda create -p /opt/corba -c conda-forge python=3.12 omniorb omniorbpy
@@ -80,5 +82,5 @@ run serially. A timeout discards the process and its pipes. The next call
 rechecks discovery on a fresh ORB. Verify the backend outcome before retrying
 a timed out write.
 
-Tested with a local omniORBpy servant. Live vendor interoperability remains
-unverified.
+Tested with a local omniORBpy servant and a direct IOR. Naming Service
+resolution and live vendor interoperability remain unverified.
