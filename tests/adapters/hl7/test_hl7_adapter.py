@@ -512,7 +512,7 @@ def test_missing_hl7_package_is_a_clear_error_but_listing_still_works(monkeypatc
 KEY_PASSWORD = b"not-in-the-environment"
 
 
-def _issue(name, issuer=None, *, is_ca=False):
+def _issue(name, issuer=None, *, is_ca=False, include_key_usage=True):
     """A throwaway certificate for 127.0.0.1, signed by ``issuer`` or by itself."""
     key = ec.generate_private_key(ec.SECP256R1())
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
@@ -520,7 +520,7 @@ def _issue(name, issuer=None, *, is_ca=False):
     issuer_name = issuer_cert.subject if issuer_cert else subject
     now = datetime.datetime.now(datetime.timezone.utc)
     day = datetime.timedelta(days=1)
-    cert = (
+    builder = (
         x509.CertificateBuilder()
         .subject_name(subject)
         .issuer_name(issuer_name)
@@ -538,9 +538,11 @@ def _issue(name, issuer=None, *, is_ca=False):
             x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer_key.public_key()),
             critical=False,
         )
+    )
+    if include_key_usage:
         # Python 3.13 turned on VERIFY_X509_STRICT in ssl.create_default_context(),
         # which refuses a CA certificate without a key usage extension.
-        .add_extension(
+        builder = builder.add_extension(
             x509.KeyUsage(
                 digital_signature=not is_ca,
                 key_cert_sign=is_ca,
@@ -554,9 +556,7 @@ def _issue(name, issuer=None, *, is_ca=False):
             ),
             critical=True,
         )
-        .sign(issuer_key, hashes.SHA256())
-    )
-    return cert, key
+    return builder.sign(issuer_key, hashes.SHA256()), key
 
 
 @pytest.fixture(scope="module")
@@ -628,6 +628,47 @@ def test_tls_refuses_a_certificate_for_another_host(pki, monkeypatch):
             # localhost tries IPv6 ::1 first on Windows (~2s refuse delay).
             _tls_call(endpoint, host="localhost", timeout_seconds=5.0, tls_ca_file_env="HL7_CA")
     assert endpoint.requests == []
+
+
+def test_tls_explains_private_ca_without_key_usage_extension(tmp_path, monkeypatch):
+    ca = _issue("legacy CA", is_ca=True, include_key_usage=False)
+    server, server_key = _issue("server", ca)
+    pem = serialization.Encoding.PEM
+    ca_path = tmp_path / "ca.pem"
+    server_cert = tmp_path / "server.pem"
+    server_key_path = tmp_path / "server.key"
+    ca_path.write_bytes(ca[0].public_bytes(pem))
+    server_cert.write_bytes(server.public_bytes(pem))
+    server_key_path.write_bytes(
+        server_key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    )
+    server_ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    server_ctx.load_cert_chain(str(server_cert), str(server_key_path))
+
+    # Python 3.13 sets VERIFY_X509_STRICT by default; enable it explicitly so
+    # this exercises the real OpenSSL verification failure on Python 3.10-3.12 too.
+    real_create_default_context = ssl.create_default_context
+    seen_contexts: list[ssl.SSLContext] = []
+
+    def strict_context(*args, **kwargs):
+        ctx = real_create_default_context(*args, **kwargs)
+        ctx.verify_flags |= ssl.VERIFY_X509_STRICT
+        seen_contexts.append(ctx)
+        return ctx
+
+    monkeypatch.setattr(ssl, "create_default_context", strict_context)
+    monkeypatch.setenv("HL7_CA", str(ca_path))
+
+    with FakeMllpEndpoint(_answering(), ssl_context=server_ctx) as endpoint:
+        with pytest.raises(AdapterError) as err:
+            _tls_call(endpoint, tls_ca_file_env="HL7_CA")
+
+    msg = str(err.value)
+    assert "keyUsage" in msg
+    assert "keyUsage = critical, keyCertSign, cRLSign" in msg
+    assert ".pem" not in msg
+    assert endpoint.requests == []
+    assert seen_contexts and (seen_contexts[-1].verify_flags & ssl.VERIFY_X509_STRICT)
 
 
 def test_mutual_tls_sends_the_client_certificate(pki, monkeypatch):

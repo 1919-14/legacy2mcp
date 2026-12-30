@@ -61,7 +61,9 @@ taken, also when it differs only in upper and lower case, nothing is delivered.
 
 SFTP connects only when the server's key matches the one in the known_hosts file, or in the variable
 named by `host_key_env`. FTPS uses explicit TLS on port 21 and checks the certificate; implicit FTPS on
-port 990 is not supported. Plain FTP logs a warning when its tools are listed, and refuses a username
+port 990 is not supported. When using a private CA (`tls_ca_file_env`), Python 3.13+ (and newer OpenSSL builds)
+enforce strict X.509 verification (`VERIFY_X509_STRICT`), so the CA certificate must
+include `keyUsage = critical, keyCertSign, cRLSign`. Plain FTP logs a warning when its tools are listed, and refuses a username
 or password in the URL unless `allow_insecure_credentials: true`. FTP servers without `MLSD` give no
 reliable file times, so `modified` is null there; `size_bytes` is null when a server doesn't give the size.
 
