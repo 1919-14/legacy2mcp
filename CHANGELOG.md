@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **IBM IMS Connect adapter (`type: ims`)** (#106): expose allowlisted IBM IMS
+  transactions over IMS Connect TCP/IP (`HWSSMPL0`/`HWSSMPL1` `HWSIMSCB` IRM,
+  `LLZZ`, `CSM`, and `RSM` framing with configurable code page defaulting to
+  `cp037`, optional TLS, and RACF env-var credentials). Every transaction is
+  treated as a write unless `read_only: true`; replies cap both response bytes
+  and `LLZZ` segment count under one exchange deadline; and values that overflow
+  a field are rejected rather than truncated. Tested offline with IBM-documented
+  wire vectors and an in-process fake server (not verified against a live IMS
+  Connect).
+
 ### Fixed
 - **`analyze` reads the methods of a Flask route from a set** (`methods={"POST"}`),
   as it does from a list. Such a route was listed as a read-only `GET` with its tool

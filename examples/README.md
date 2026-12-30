@@ -303,3 +303,19 @@ legacy2mcp inspect --config examples/iso8583/config.template.yaml
 
 See [the configuration guide](../docs/adapters/iso8583.md#decode-captured-iso-8583-messages)
 for the spec format and masking rules.
+
+## IBM IMS via IMS Connect
+
+| File | What it shows |
+|------|---------------|
+| [`ims/config.template.yaml`](ims/config.template.yaml) | Allowlisted IMS Connect transactions over TCP/TLS (`HWSSMPL0`/`HWSSMPL1`, `cp037` code page, explicit `read_only` flag, hidden write, RACF/TLS env vars, and audit redaction) |
+
+Replace `imsconnect.example.internal` and set `IMS_CA_BUNDLE` before `run`:
+
+```bash
+legacy2mcp inspect --config examples/ims/config.template.yaml
+```
+
+> **Note:** Not verified against a live IMS Connect instance. Tested offline with
+> IBM-documented `HWSIMSCB`/`CSM`/`RSM` byte vectors and an in-process fake
+> server.
