@@ -2438,3 +2438,109 @@ def test_route_call_from_another_library_is_not_starlette():
         routes = [Route("/", home)]
     """)
     assert result.entry_points == []
+
+
+def test_litestar_bare_decorators_and_path_converters():
+    result = _analyze("app.py", """
+        from litestar import get, post
+
+        @get("/users/{user_id:int}")
+        async def read_user(user_id: int) -> dict:
+            ...
+
+        @post(path="/users")
+        async def create_user(data: dict) -> dict:
+            ...
+    """)
+    assert [(ep.name, ep.framework, ep.method) for ep in result.entry_points] == [
+        ("GET /users/{user_id}", "litestar", "GET"),
+        ("POST /users", "litestar", "POST"),
+    ]
+    assert result.frameworks == {"litestar"}
+
+
+def test_litestar_decorator_takes_a_list_of_paths():
+    result = _analyze("app.py", """
+        from litestar import get
+
+        @get(["/a", "/b"])
+        async def both() -> None:
+            ...
+    """)
+    assert [(ep.name, ep.path) for ep in result.entry_points] == [("GET /a", "/a"), ("GET /b", "/b")]
+
+
+def test_litestar_two_controllers_in_one_module_keep_their_own_prefix():
+    result = _analyze("app.py", """
+        from litestar import Controller, delete, get
+
+        class UserController(Controller):
+            path = "/users"
+
+            @get()
+            async def list_items(self) -> list:
+                ...
+
+            @delete("/{item_id:int}")
+            async def remove(self, item_id: int) -> None:
+                ...
+
+        class OrderController(Controller):
+            path = "/orders"
+
+            @get("/all")
+            async def list_items(self) -> list:
+                ...
+
+            @delete("/{item_id:int}")
+            async def remove(self, item_id: int) -> None:
+                ...
+    """)
+    assert [(ep.method, ep.path) for ep in result.entry_points] == [
+        ("GET", "/users"),
+        ("DELETE", "/users/{item_id}"),
+        ("GET", "/orders/all"),
+        ("DELETE", "/orders/{item_id}"),
+    ]
+
+
+def test_litestar_decorator_without_a_path_is_the_root():
+    result = _analyze("app.py", """
+        from litestar import Controller, get
+
+        @get()
+        async def index() -> str:
+            ...
+
+        class UserController(Controller):
+            path = "/users"
+
+            @get()
+            async def list_items(self) -> list:
+                ...
+    """)
+    assert [(ep.method, ep.path) for ep in result.entry_points] == [
+        ("GET", "/"),
+        ("GET", "/users"),
+    ]
+
+
+def test_litestar_router_and_controller_prefixes_nest():
+    result = _analyze("app.py", """
+        from litestar import Controller, Router, get
+
+        class UserController(Controller):
+            path = "/users"
+
+            @get("/{user_id:int}")
+            async def read_user(self, user_id: int) -> dict:
+                ...
+
+        @get("/health")
+        async def health() -> str:
+            ...
+
+        api = Router(path="/v1", route_handlers=[UserController, health])
+    """)
+    assert [ep.name for ep in result.entry_points] == ["GET /v1/users/{user_id}", "GET /v1/health"]
+    assert {ep.framework for ep in result.entry_points} == {"litestar"}
