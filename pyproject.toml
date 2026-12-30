@@ -91,6 +91,8 @@ dev = [
     "paramiko>=5.1,<6",
     # The spreadsheet adapter's Excel tests write small workbooks with openpyxl.
     "openpyxl>=3.1,<4",
+    # The TN3270 adapter's tests drive tnz against an in-process host.
+    "tnz>=0.6.8,<0.7",
     # The Google Sheets adapter's tests sign in to a fake Google with a throwaway key.
     "google-auth>=2.23,<3",
 ]
@@ -186,6 +188,8 @@ elasticsearch = ["elasticsearch>=8,<10"]
 opensearch = ["opensearch-py>=2,<4"]
 # MongoDB adapter driver, imported lazily when a find tool is first called.
 mongodb = ["pymongo>=4.6,<5"]
+# TN3270 adapter client. Capped below 0.7: the adapter overrides tnz internals.
+tn3270 = ["tnz>=0.6.8,<0.7"]
 # gRPC adapter: grpcio for calls, protobuf for descriptors and the JSON
 # mapping, grpcio-reflection for server reflection. Imported lazily.
 grpc = ["grpcio>=1.86.1,<2", "grpcio-reflection>=1.86.1,<2", "protobuf>=7.35.1,<8"]

@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   DLL calls. A call that can't be followed is reported as an effect to review;
   docs/analyze.md lists what isn't covered. Entry points without an effect are
   counted, not listed. Built in, so no parser package is required.
+- **TN3270 adapter (`type: tn3270`)** (#122). Fixed mainframe screen flows
+  written in the config, one typed tool per flow, over TLS with certificate and
+  host name checks. Flows are writes unless marked `read_only: true`, and writes
+  are hidden by default. Needs the `tn3270` extra.
 - **Google Sheets adapter (`type: google_sheets`)** (#519). The cloud twin of
   the spreadsheet adapter: each sheet becomes a `<id>_<name>_<sheet>_rows` tool
   with the same filters, column selection and paging, and `<id>_describe` lists
