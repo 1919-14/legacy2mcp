@@ -807,7 +807,7 @@ def _pdf_config(path: str) -> tuple[dict, list[str]]:
 
     p = Path(path)
     if p.is_dir():
-        root, include = str(p.resolve()), ["**/*.pdf"]
+        root, include = str(p.resolve()), ["**/*.[pP][dD][fF]"]
         adapter_id = "manuals"
     else:
         root = str(p.resolve().parent)
