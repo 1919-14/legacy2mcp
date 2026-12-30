@@ -23,6 +23,5 @@ In [`tests/adapters/grpc/`](../../../../tests/adapters/grpc/):
 
 ## Docs
 
-- Setup: [Point it at a gRPC service](../../../../docs/configuration.md#point-it-at-a-grpc-service)
-- Security: [gRPC adapter](../../../../docs/security.md#grpc-adapter)
+- Full docs (setup, every config key, security notes): [docs/adapters/grpc.md](../../../../docs/adapters/grpc.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

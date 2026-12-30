@@ -24,6 +24,5 @@ In [`tests/adapters/oncrpc/`](../../../../tests/adapters/oncrpc/):
 
 ## Docs
 
-- Setup: [Point it at an ONC RPC (Sun RPC) service](../../../../docs/configuration.md#point-it-at-an-onc-rpc-sun-rpc-service)
-- Security: [ONC RPC adapter](../../../../docs/security.md#onc-rpc-adapter)
+- Full docs (setup, every config key, security notes): [docs/adapters/oncrpc.md](../../../../docs/adapters/oncrpc.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

@@ -19,7 +19,7 @@ _INPUT_DIRECTIONS = {"RFC_IMPORT", "RFC_CHANGING", "RFC_TABLES"}
 _OUTPUT_DIRECTIONS = {"RFC_EXPORT", "RFC_CHANGING", "RFC_TABLES"}
 _ERROR_RETURN_TYPES = {"A", "E", "X"}
 _DOCS_URL = (
-    "https://github.com/OWASP/legacy2mcp/blob/main/docs/configuration.md#sap-rfc--bapi"
+    "https://github.com/OWASP/legacy2mcp/blob/main/docs/adapters/sap_rfc.md#sap-rfc--bapi"
 )
 
 

@@ -259,7 +259,7 @@ A few things worth knowing:
 - **Queue descriptions become a `queue` (RabbitMQ) config.** `init
   --from-contract` turns a `--queue-config` contract into a `type: queue`
   adapter with `url_env: LEGACY_AMQP_URL` and writes off (see
-  [configuration.md](configuration.md#point-it-at-a-rabbitmq-queue)).
+  [configuration.md](adapters/queue.md#point-it-at-a-rabbitmq-queue)).
   `discover`'s auto-demo for it waits until that variable is set. A
   contract that mixes REST and queue operations converts the REST ones and
   skips the queues with a TODO to convert them in their own run.

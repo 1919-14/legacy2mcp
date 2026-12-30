@@ -24,6 +24,5 @@ In [`tests/adapters/swift_mt/`](../../../../tests/adapters/swift_mt/):
 
 ## Docs
 
-- Setup: [Read SWIFT MT files](../../../../docs/configuration.md#read-swift-mt-files)
-- Security: [SWIFT MT adapter](../../../../docs/security.md#swift-mt-adapter)
+- Full docs (setup, every config key, security notes): [docs/adapters/swift_mt.md](../../../../docs/adapters/swift_mt.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

@@ -23,6 +23,5 @@ In [`tests/adapters/redis/`](../../../../tests/adapters/redis/):
 
 ## Docs
 
-- Setup: [Point it at a Redis key space](../../../../docs/configuration.md#point-it-at-a-redis-key-space)
-- Security: [Redis adapter](../../../../docs/security.md#redis-adapter)
+- Full docs (setup, every config key, security notes): [docs/adapters/redis.md](../../../../docs/adapters/redis.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

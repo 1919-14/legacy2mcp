@@ -23,6 +23,5 @@ In [`tests/adapters/cassandra/`](../../../../tests/adapters/cassandra/):
 
 ## Docs
 
-- Setup: [Point it at Apache Cassandra or ScyllaDB](../../../../docs/configuration.md#point-it-at-apache-cassandra-or-scylladb)
-- Security: [Cassandra / ScyllaDB adapter](../../../../docs/security.md#cassandra--scylladb-adapter)
+- Full docs (setup, every config key, security notes): [docs/adapters/cassandra.md](../../../../docs/adapters/cassandra.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)

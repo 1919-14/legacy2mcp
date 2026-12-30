@@ -23,6 +23,5 @@ In [`tests/adapters/sap_rfc/`](../../../../tests/adapters/sap_rfc/):
 
 ## Docs
 
-- Setup: [SAP RFC / BAPI](../../../../docs/configuration.md#sap-rfc--bapi)
-- Security: [SAP RFC / BAPI adapter](../../../../docs/security.md#sap-rfc--bapi-adapter)
+- Full docs (setup, every config key, security notes): [docs/adapters/sap_rfc.md](../../../../docs/adapters/sap_rfc.md)
 - Adding or changing an adapter: [docs/adding-an-adapter.md](../../../../docs/adding-an-adapter.md)
