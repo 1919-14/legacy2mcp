@@ -22,7 +22,7 @@ from datetime import date, datetime
 from typing import Any
 
 from legacy2mcp.adapters.base import AdapterError
-from legacy2mcp.adapters.mongodb_adapter import build_client
+from legacy2mcp.adapters.mongodb.adapter import build_client
 from legacy2mcp.config import MongoAdapterSettings, mongo_tool_suffix
 from legacy2mcp.discovery.contract import ContractError
 from legacy2mcp.discovery.redact import is_sensitive_field

@@ -201,7 +201,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 legacy2mcp = [
     "py.typed",
-    "adapters/RmiBridge.java",
+    "adapters/rmi/RmiBridge.java",
     "analysis/report/assets/*",
     "analysis/report/vendor/*",
 ]
@@ -219,7 +219,9 @@ select = ["E4", "E7", "E9", "F", "I"]
 # every new file is fully checked. Remove entries as the files are cleaned
 # up (planned for the follow-up PR that adds `ruff format`).
 [tool.ruff.lint.per-file-ignores]
-"src/legacy2mcp/adapters/rest_adapter.py" = ["I001"]
+# config.py re-exports every adapter's settings model, so `from legacy2mcp.config import X` keeps working.
+"src/legacy2mcp/config.py" = ["F401"]
+"src/legacy2mcp/adapters/rest/adapter.py" = ["I001"]
 "src/legacy2mcp/analysis/analyzers/javascript.py" = ["I001"]
 "src/legacy2mcp/analysis/analyzers/python.py" = ["I001"]
 "src/legacy2mcp/analysis/generate/__init__.py" = ["I001"]
@@ -234,7 +236,7 @@ select = ["E4", "E7", "E9", "F", "I"]
 "tests/mock_soap_service.py" = ["I001"]
 "tests/test_analysis_report.py" = ["I001"]
 "tests/test_capabilities.py" = ["I001"]
-"tests/test_db_adapter.py" = ["I001"]
+"tests/adapters/db/test_db_adapter.py" = ["I001"]
 "tests/test_discovery_classify_contract.py" = ["I001"]
 "tests/test_discovery_generate.py" = ["I001", "F401"]
 "tests/test_discovery_storedproc.py" = ["I001"]
@@ -242,7 +244,7 @@ select = ["E4", "E7", "E9", "F", "I"]
 "tests/test_orders_demo.py" = ["I001"]
 "tests/test_server_http.py" = ["I001"]
 "tests/test_server_mcp_protocol.py" = ["I001"]
-"tests/test_soap_adapter_dual_binding.py" = ["I001"]
-"tests/test_soap_oauth2.py" = ["I001", "F401", "F541", "F841"]
+"tests/adapters/soap/test_soap_adapter_dual_binding.py" = ["I001"]
+"tests/adapters/soap/test_soap_oauth2.py" = ["I001", "F401", "F541", "F841"]
 "tests/test_webui.py" = ["I001"]
 "tests/test_xsd_to_jsonschema.py" = ["I001"]

@@ -80,7 +80,7 @@ What it does *not* do yet: no column-level data masking (if a column
 is allowlisted, its values are returned as-is), no query timeout
 enforcement beyond the driver's own connect timeout, and the
 SQL Server / Oracle dialects have less real-world testing than
-Postgres (see `src/legacy2mcp/adapters/db_dialects.py`) -- review the
+Postgres (see `src/legacy2mcp/adapters/db/dialects.py`) -- review the
 generated `inspect` output against your actual schema before trusting
 it in production.
 

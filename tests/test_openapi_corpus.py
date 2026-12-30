@@ -12,7 +12,7 @@ import jsonschema
 import pytest
 import requests
 
-from legacy2mcp.adapters.rest_adapter import RestAdapter
+from legacy2mcp.adapters.rest.adapter import RestAdapter
 from legacy2mcp.config import Legacy2McpConfig, RestAdapterSettings
 from legacy2mcp.discovery.classify import build_config_from_contract
 from legacy2mcp.discovery.heuristics import looks_like_write

@@ -13,7 +13,7 @@ import yaml
 from werkzeug.serving import make_server
 
 from legacy2mcp import cli
-from legacy2mcp.adapters.rest_adapter import RestAdapter
+from legacy2mcp.adapters.rest.adapter import RestAdapter
 from legacy2mcp.analysis.generate import GenerateError, build_config, load_selections
 from legacy2mcp.analysis.pipeline import run_analysis
 from legacy2mcp.config import Legacy2McpConfig, load_config

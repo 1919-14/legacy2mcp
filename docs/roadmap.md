@@ -112,7 +112,7 @@
   25/2, never leaving the starting host) instead of reading only the one
   page given. A page with no `<form>` but real text content becomes a
   read-only "get this page" tool instead of making discovery error out on
-  a plain content site. `adapters/rest_adapter.py` also strips HTML to
+  a plain content site. `adapters/rest/adapter.py` also strips HTML to
   plain text (`legacy2mcp/htmltext.py`) instead of returning raw markup
   when a REST response isn't JSON but is HTML.
 

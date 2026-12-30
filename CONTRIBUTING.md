@@ -109,9 +109,9 @@ queues, ...) are the highest-value contribution. The extension point is
 validation, dispatch, and audit logging for any adapter without changes.
 
 The existing adapters are the reference examples:
-[`soap_adapter.py`](src/legacy2mcp/adapters/soap_adapter.py),
-[`db_adapter.py`](src/legacy2mcp/adapters/db_adapter.py), and
-[`rest_adapter.py`](src/legacy2mcp/adapters/rest_adapter.py). A few
+[`soap/adapter.py`](src/legacy2mcp/adapters/soap/adapter.py),
+[`db/adapter.py`](src/legacy2mcp/adapters/db/adapter.py), and
+[`rest/adapter.py`](src/legacy2mcp/adapters/rest/adapter.py). A few
 conventions they all share, worth keeping for a new one:
 
 - Read-only by default. Anything that mutates state is excluded from
