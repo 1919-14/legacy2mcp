@@ -25,7 +25,7 @@ note the maintainer has agreed to. Check this first:
 3. Help them draft a design note as a comment on the issue, covering:
    - **Parser:** a real parser, never executing the code. A tree-sitter grammar
      on PyPI (check its licence and Python 3.10 support) or a small hand-written
-     scanner (as in `plsql.py`, `tsql.py`, `vbnet.py`). Avoid AGPL parsers.
+     scanner (as in the `plsql`, `tsql` and `vbnet` analyzers). Avoid AGPL parsers.
    - **First-PR scope:** which file types, syntax forms and frameworks.
    - **Entry points:** what becomes an `http_route`, `cli_command`,
      `scheduled_job`, `message_handler` or `stored_procedure`, and how the path
@@ -52,30 +52,35 @@ Read these before writing anything:
   kind, op and verb becomes a risk level and reason. Emit effects that land on
   the right rule. Don't add a new rule unless the design note agreed one.
 - The closest existing analyzer, as a model:
-  - tree-sitter, web framework: `src/legacy2mcp/analysis/analyzers/go.py`,
-    `src/legacy2mcp/analysis/analyzers/php.py`, `src/legacy2mcp/analysis/analyzers/java.py`
-  - hand-written scanner: `src/legacy2mcp/analysis/analyzers/plsql.py`,
-    `src/legacy2mcp/analysis/analyzers/vbnet.py`
-  - batch or legacy programs without HTTP: `src/legacy2mcp/analysis/analyzers/fortran.py`
+  - tree-sitter, web framework: `src/legacy2mcp/analysis/analyzers/go/analyzer.py`,
+    `src/legacy2mcp/analysis/analyzers/php/analyzer.py`, `src/legacy2mcp/analysis/analyzers/java/analyzer.py`
+  - hand-written scanner: `src/legacy2mcp/analysis/analyzers/plsql/analyzer.py`,
+    `src/legacy2mcp/analysis/analyzers/vbnet/analyzer.py`
+  - batch or legacy programs without HTTP: `src/legacy2mcp/analysis/analyzers/fortran/analyzer.py`
 - `src/legacy2mcp/analysis/analyzers/common.py`: shared helpers. Reuse them
   rather than writing your own (see step 3).
 
 For a framework in an existing language, read that language's analyzer and its
-`tests/test_analysis_<language>.py`, and add to them.
+`tests/analyzers/<language>/test_analysis_<language>.py`, and add to them.
 
 ## 2. Wire up the language
 
 1. Add the file extensions to `LANGUAGE_BY_EXT` in `src/legacy2mcp/analysis/walk.py`.
-2. Create `src/legacy2mcp/analysis/analyzers/<language>.py` with a class that has
-   `languages = ("<language>",)` and `analyze(self, source, text) -> FileResult`.
+2. Create the folder `src/legacy2mcp/analysis/analyzers/<language>/` with:
+   - `analyzer.py`: a class with `languages = ("<language>",)` and
+     `analyze(self, source, text) -> FileResult`;
+   - `__init__.py` and `README.md`, copied from another language's folder and
+     adapted (the README links the tests and sample apps).
+   `tests/test_analyzer_layout.py` checks this shape.
 3. With a third-party parser:
    - import it lazily inside `try`/`except ImportError`;
-   - add an `available()` function, as `go.py` does;
+   - add an `available()` function, as `go/analyzer.py` does;
    - add the grammar to the `analyze` extra in `pyproject.toml`, with an upper
      bound like its neighbours.
 4. Register the analyzer in `default_analyzers()` in
    `src/legacy2mcp/analysis/analyzers/__init__.py` (behind `available()` when
-   it needs a grammar), and add it to `__all__`.
+   it needs a grammar), importing it from
+   `legacy2mcp.analysis.analyzers.<language>.analyzer`, and add it to `__all__`.
 
 ## 3. Implement: the rules reviewers check
 
@@ -112,7 +117,8 @@ These come up in almost every analyzer review. Get them right first time.
 
 ## 4. Tests
 
-1. **Snippet tests** in `tests/test_analysis_<language>.py`:
+1. **Snippet tests** in `tests/analyzers/<language>/test_analysis_<language>.py`
+   (with an empty `__init__.py` in that folder):
    - one per entry-point form and side-effect rule;
    - negatives (prose, look-alike names, the repo's own function with the same
      name as a built-in);

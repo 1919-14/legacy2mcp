@@ -27,7 +27,7 @@ Most contributions start here, and they're a good way to learn the pipeline.
 
 | You want to... | Edit | Test with |
 |---|---|---|
-| Detect a framework's routes, jobs or handlers | `analyzers/python.py` (`_decorator_entry_points`, `_call_entry_points`), `analyzers/javascript.py` (`_call_entry_points`) or `analyzers/java.py` | a snippet test in `tests/test_analysis_python.py` / `test_analysis_javascript.py` / `test_analysis_java.py` |
+| Detect a framework's routes, jobs or handlers | `analyzers/python/analyzer.py` (`_decorator_entry_points`, `_call_entry_points`), `analyzers/javascript/analyzer.py` (`_call_entry_points`) or `analyzers/java/analyzer.py` | a snippet test in `tests/analyzers/python/test_analysis_python.py` / `test_analysis_javascript.py` / `test_analysis_java.py` |
 | Recognise a new side effect (an SDK call that writes, sends or pays) | `classify_call` (Python) / `classify_js_call` (JS) / `classify_ruby_call` (Ruby) / `classify_perl_call` (Perl) | same files, `test_side_effects` |
 | Change a risk rule | `risk/rules.py` | `tests/test_analysis_flows.py` |
 
@@ -44,8 +44,12 @@ Add the extensions to `LANGUAGE_BY_EXT` in
 
 ### 2. Implement the `Analyzer` protocol
 
-Create `src/legacy2mcp/analysis/analyzers/<language>.py`.
-[`analyzers/java.py`](../src/legacy2mcp/analysis/analyzers/java.py) is a
+Create a folder `src/legacy2mcp/analysis/analyzers/<language>/` with the code in
+`analyzer.py`, an `__init__.py` and a `README.md` (copy both from another
+language's folder; the README links the analyzer's tests and sample apps).
+Each language has its own folder; only shared code (`base.py`, `common.py`,
+`jvm.py`) sits at the top level, and `tests/test_analyzer_layout.py` checks this.
+[`analyzers/java/analyzer.py`](../src/legacy2mcp/analysis/analyzers/java/analyzer.py) is a
 complete tree-sitter example to follow. The protocol is in
 [`analyzers/base.py`](../src/legacy2mcp/analysis/analyzers/base.py):
 
@@ -74,7 +78,7 @@ Rules:
   tree-sitter grammars for JS/TS). Never import, compile or run the scanned code.
 - If the parser is a third-party package, import it lazily and add it to the
   `analyze` extra, with an `available()` check like
-  [`analyzers/javascript.py`](../src/legacy2mcp/analysis/analyzers/javascript.py).
+  [`analyzers/javascript/analyzer.py`](../src/legacy2mcp/analysis/analyzers/javascript/analyzer.py).
 - A file that fails to parse sets `Module.parse_error`; it must not crash the run.
 - Anything that can't be resolved (a handler, a callee, an include, an SQL
   string) is recorded as an `unresolved` effect or an `unknown` op, never
@@ -87,7 +91,8 @@ Rules:
 ### 3. Register it
 
 Add it to `default_analyzers()` in
-[`analyzers/__init__.py`](../src/legacy2mcp/analysis/analyzers/__init__.py).
+[`analyzers/__init__.py`](../src/legacy2mcp/analysis/analyzers/__init__.py),
+importing it from `legacy2mcp.analysis.analyzers.<language>.analyzer`.
 
 ### 4. Add a fixture app and golden file
 

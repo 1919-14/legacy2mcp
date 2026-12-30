@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `from legacy2mcp.config import SoapAdapterSettings`, ...) still work and
   give the same objects. `tests/test_adapter_layout.py` keeps new adapters in
   this shape.
+- **Each language analyzer has its own folder too**
+  (`src/legacy2mcp/analysis/analyzers/<language>/analyzer.py`, with a README
+  linking its tests, sample apps and golden files). Tests moved to
+  `tests/analyzers/<language>/`; shared code (`base.py`, `common.py`,
+  `jvm.py`) stays at the top level. `analyze` output is unchanged, and the old
+  module paths still expose the same analyzer classes.
+  `tests/test_analyzer_layout.py` keeps new analyzers in this shape.
 
 ### Added
 - **A contributor skill for adding an analyzer.** Claude Code users working in
