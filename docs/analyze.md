@@ -43,7 +43,8 @@ Dynamic guard expressions and global registration through
   and functions, ORDS REST handlers and Oracle scheduled jobs.
 - Public package routines and standalone procedures/functions appear
   as `stored_procedure` entry points in the analysis report.
-  `generate` can turn standalone ones into tools (see [Stored procedures](#stored-procedures)); packaged ones are skipped.
+  `generate` can turn standalone ones into tools (see
+  [Stored procedures](#stored-procedures)); packaged ones are skipped.
 - Files with `.pks`, `.pkb`, `.prc` and `.fnc` extensions are recognized
   as PL/SQL. Generic `.sql` files are analyzed only when their content
   contains recognizable Oracle-specific syntax. Files with SQL Server
