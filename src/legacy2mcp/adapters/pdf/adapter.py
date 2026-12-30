@@ -25,6 +25,8 @@ class PdfAdapter(BaseAdapter):
         self._cache = {}
         self._timed_out = set()
         self._lock = threading.Lock()
+        self._slots = threading.BoundedSemaphore(2)
+        self._cache_bytes = 0
 
     def _resolve(self, document: str) -> Path:
         if Path(document).is_absolute() or ".." in Path(document).parts:
@@ -86,6 +88,8 @@ class PdfAdapter(BaseAdapter):
                 return self._cache[key]
             if key in self._timed_out:
                 raise AdapterError("PDF parse timed out previously; file unchanged.")
+        if not self._slots.acquire(blocking=False):
+            raise AdapterError("Too many PDF parses in progress.")
         result = {}
 
         def run():
@@ -93,6 +97,8 @@ class PdfAdapter(BaseAdapter):
                 result["pages"] = self._parse(path)
             except Exception as exc:
                 result["error"] = exc
+            finally:
+                self._slots.release()
 
         thread = threading.Thread(target=run, daemon=True)
         thread.start()
@@ -104,8 +110,14 @@ class PdfAdapter(BaseAdapter):
         if "error" in result:
             raise result["error"]
         pages = result["pages"]
+        size = sum(len(x.encode()) for x in pages)
         with self._lock:
-            self._cache[key] = pages
+            if size <= 5_000_000:
+                while self._cache and (len(self._cache) >= 20 or self._cache_bytes + size > 5_000_000):
+                    old = next(iter(self._cache))
+                    self._cache_bytes -= sum(len(x.encode()) for x in self._cache.pop(old))
+                self._cache[key] = pages
+                self._cache_bytes += size
         return pages
 
     def read_pages(self, document: str, from_page: int = 1, to_page: int | None = None):
