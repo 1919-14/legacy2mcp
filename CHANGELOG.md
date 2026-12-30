@@ -43,6 +43,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   vs `CREATE`/`ASSIGN`/`DELETE`/`BUFFER-COPY` writes on persistent tables,
   `OUTPUT TO`/`OUTPUT THROUGH`, `OpenEdge.Net.HTTP` and `smtpmail.p`. Built in,
   so no parser package is required.
+- **Snowflake dialect for the database adapter** (#94): `dialect: snowflake`
+  exposes a Snowflake database through the same table allowlist and named
+  queries, and works with `init --db-dialect` and `discover --stored-procs`.
+  The DSN is a `snowflake://user:password@account/database/schema` URL, with
+  password or key-pair sign-in. Snowflake has no read-only session, so
+  read-only access comes from the role: docs/adapters/db.md has the grants.
+  Queries carry the query tag `legacy2mcp` for auditing. Needs
+  `pip install "legacy2mcp[db-snowflake]"`.
 
 ### Fixed
 - **`init` puts FastAPI router and Flask blueprint prefixes in the endpoint

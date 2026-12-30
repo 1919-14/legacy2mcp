@@ -50,6 +50,7 @@ _DB_DRIVER_DIALECT = {
     "pymysql": "mysql",
     "MySQLdb": "mysql",
     "mysql": "mysql",  # mysql.connector
+    "snowflake": "snowflake",  # snowflake.connector
 }
 
 # The backend part of a SQLAlchemy URL scheme ("postgresql" in "postgresql+psycopg2://").
@@ -61,6 +62,7 @@ _DB_URL_DIALECT = {
     "sqlite": "sqlite",
     "mysql": "mysql",
     "mariadb": "mysql",
+    "snowflake": "snowflake",
 }
 _ENGINE_FACTORIES = {"create_engine", "create_async_engine"}
 
