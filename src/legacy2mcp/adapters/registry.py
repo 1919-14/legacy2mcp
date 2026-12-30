@@ -13,6 +13,7 @@ from legacy2mcp.adapters.db.adapter import DbAdapter
 from legacy2mcp.adapters.edi.adapter import EdiAdapter
 from legacy2mcp.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from legacy2mcp.adapters.file_drop.adapter import FileDropAdapter
+from legacy2mcp.adapters.google_sheets.adapter import GoogleSheetsAdapter
 from legacy2mcp.adapters.graphql.adapter import GraphQLAdapter
 from legacy2mcp.adapters.grpc.adapter import GrpcAdapter
 from legacy2mcp.adapters.hl7.adapter import Hl7Adapter
@@ -31,6 +32,7 @@ from legacy2mcp.adapters.sap_rfc.adapter import SapRfcAdapter
 from legacy2mcp.adapters.soap.adapter import SoapAdapter
 from legacy2mcp.adapters.spreadsheet.adapter import SpreadsheetAdapter
 from legacy2mcp.adapters.swift_mt.adapter import SwiftMtAdapter
+from legacy2mcp.adapters.tn3270.adapter import Tn3270Adapter
 
 ADAPTERS: dict[str, type[BaseAdapter]] = {
     "cassandra": CassandraAdapter,
@@ -38,6 +40,7 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "edi": EdiAdapter,
     "elasticsearch": ElasticsearchAdapter,
     "file_drop": FileDropAdapter,
+    "google_sheets": GoogleSheetsAdapter,
     "graphql": GraphQLAdapter,
     "grpc": GrpcAdapter,
     "hl7": Hl7Adapter,
@@ -56,4 +59,5 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "soap": SoapAdapter,
     "spreadsheet": SpreadsheetAdapter,
     "swift_mt": SwiftMtAdapter,
+    "tn3270": Tn3270Adapter,
 }

@@ -11,6 +11,7 @@ from legacy2mcp.analysis.walk import SourceFile
 if TYPE_CHECKING:
     from legacy2mcp.analysis.analyzers.abl.analyzer import AblUnit
     from legacy2mcp.analysis.analyzers.php.analyzer import PhpUnit
+    from legacy2mcp.analysis.analyzers.vb6.project import Vb6Unit
 
 
 @dataclass
@@ -101,6 +102,8 @@ class FileResult:
     php: PhpUnit | None = None
     # ABL: declarations and deferred include/`RUN` references until `link_abl` runs.
     abl: AblUnit | None = None
+    # VB6 and VBA: the same, until `link_vb6`.
+    vb6: Vb6Unit | None = None
 
 
 class Analyzer(Protocol):

@@ -28,9 +28,10 @@ _LATEX_CLS_MARKER_RE = re.compile(
     r"(?m)\\(?:NeedsTeXFormat|ProvidesClass|LoadClass|DeclareOption)\b"
 )
 
-# Markers for `.p` (shared with Prolog, MATLAB, Pascal) and `.i` (shared with C/SWIG).
+# Markers for `.p`/`.w` (shared with Prolog, MATLAB, Pascal, CWEB) and `.i` (shared with C/SWIG).
 _PROLOG_MARKER_RE = re.compile(r"(?m)(?:^\s*\?-|:\-)")
 _MATLAB_MARKER_RE = re.compile(r"(?m)^[ \t]*function[ \t]+(?:\[[^\]]*\]|[A-Za-z_]\w*)[ \t]*=")
+_CWEB_MARKER_RE = re.compile(r"(?m)^[ \t]*@(?:[*cpdf](?:[ \t]|$)|<[^>\n]+>[ \t]*=)")
 _C_PREPROC_RE = re.compile(r"(?m)^[ \t]*#[ \t]*(?:include|define|ifndef|ifdef|pragma)\b")
 _SWIG_MARKER_RE = re.compile(r"(?m)^[ \t]*%(?:module|include|typemap)\b")
 
@@ -43,9 +44,10 @@ _ABL_CODE_MARKER_RE = re.compile(
     r"|\bRUN[ \t]+(?:[A-Za-z0-9_./\\\-]+\.p\b|VALUE\s*\(|[A-Za-z_][A-Za-z0-9_\-]*)"
     r"|\bUSING[ \t]+(?:OpenEdge|Progress)\."
     r"|\b(?:INPUT|OUTPUT|INPUT-OUTPUT)[ \t]+PARAMETER\b"
+    r"|&(?:ANALYZE-SUSPEND|ANALYZE-RESUME)\b"
+    r"|\b_UIB-CODE-BLOCK\b"
     r"|\{\s*[A-Za-z0-9_./\\\-]+\.i\b"
     r"|\bDO[ \t]*:"
-    r"|/\*"
     r")"
 )
 
@@ -86,8 +88,8 @@ def is_abl_cls_text(text: str) -> bool:
 
 
 def is_abl_procedure_text(text: str) -> bool:
-    """Return True if a `.p` file looks like OpenEdge ABL rather than Prolog or MATLAB."""
-    if _PROLOG_MARKER_RE.search(text) or _MATLAB_MARKER_RE.search(text):
+    """Return True if a `.p` or `.w` file looks like OpenEdge ABL rather than Prolog, MATLAB, or CWEB."""
+    if _PROLOG_MARKER_RE.search(text) or _MATLAB_MARKER_RE.search(text) or _CWEB_MARKER_RE.search(text):
         return False
     return _ABL_CODE_MARKER_RE.search(text) is not None
 

@@ -48,8 +48,9 @@ def _flow_for(results, entry_method: str | None = None):
 
 
 def test_extensions_and_registry():
-    for ext in (".p", ".w", ".cls", ".i"):
+    for ext in (".p", ".w", ".i"):
         assert LANGUAGE_BY_EXT[ext] == "abl"
+    assert LANGUAGE_BY_EXT[".cls"] == "cls"  # shared with VB6/VBA; resolved per file
     assert ("abl",) in [a.languages for a in default_analyzers()]
 
 
@@ -65,7 +66,13 @@ def test_shared_extension_detection_guards():
 
     assert not is_abl_procedure_text("parent(X, Y) :- father(X, Y).\n")
     assert not is_abl_procedure_text("function y = calc(x)\n  y = x + 1;\nend\n")
+    assert not is_abl_procedure_text("/* just a C-style comment */\nint x = 1;\n")
+    assert not is_abl_procedure_text("@* Introduction.\n@c\n#include <stdio.h>\n/* comment */\nint main(void) { return 0; }\n")
+    assert not is_abl_procedure_text("@* Demo.\nCREATE sample entry.\n@c\nint main(void) { return 0; }\n")
+    assert not is_abl_procedure_text("")
+    assert not is_abl_procedure_text("plain prose with no ABL statements\n")
     assert is_abl_procedure_text("FOR EACH Order NO-LOCK:\nEND.\n")
+    assert is_abl_procedure_text("&ANALYZE-SUSPEND _UIB-CODE-BLOCK _CUSTOM _DEFINITIONS C-Win\n&ANALYZE-RESUME\n")
 
     assert not is_abl_include_text("#include <stdio.h>\n#define MAX 10\n")
     assert not is_abl_include_text("%module orders\n%include std_string.i\n")
@@ -81,15 +88,118 @@ def test_walk_filters_non_abl_cls_and_keeps_included_i(tmp_path: Path):
         "VERSION 1.0 CLASS\nAttribute VB_Name = \"LegacyVb\"\n",
         encoding="utf-8",
     )
+    (tmp_path / "Apex.cls").write_text(
+        "@RestResource(urlMapping='/orders')\npublic with sharing class Apex {}\n",
+        encoding="utf-8",
+    )
     (tmp_path / "defs.i").write_text("FIELD x AS INTEGER.\n", encoding="utf-8")
     (tmp_path / "main.p").write_text("{defs.i}\nFOR EACH Order NO-LOCK:\nEND.\n", encoding="utf-8")
     walked = walk(tmp_path)
+    lang_by_rel = {f.rel: f.language for f in walked.files}
+    assert len(lang_by_rel) == len(walked.files)
+    assert lang_by_rel == {
+        "LegacyVb.cls": "vb6",
+        "Orders.cls": "abl",
+        "defs.i": "abl",
+        "main.p": "abl",
+    }
+
+
+def test_mixed_cls_coexistence_and_dispatch(tmp_path: Path):
+    (tmp_path / "VbOrder.cls").write_text(
+        'VERSION 1.0 CLASS\nAttribute VB_Name = "VbOrder"\nOption Explicit\n'
+        'Private db As ADODB.Connection\nPublic Sub Save()\n  db.Execute "SELECT * FROM Orders"\nEnd Sub\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "AblOrder.cls").write_text(
+        "USING OpenEdge.Web.IWebRequest.\nUSING OpenEdge.Web.WebHandler.\n"
+        "CLASS api.AblOrder INHERITS WebHandler:\n"
+        "  METHOD OVERRIDE PROTECTED INTEGER HandleGet(INPUT poRequest AS IWebRequest):\n"
+        "    FOR EACH Order NO-LOCK:\n    END.\n"
+        "    RETURN 200.\n"
+        "  END METHOD.\n"
+        "END CLASS.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "Salesforce.cls").write_text(
+        "@RestResource(urlMapping='/orders')\npublic with sharing class Salesforce {}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "report.cls").write_text(
+        "\\NeedsTeXFormat{LaTeX2e}\n\\ProvidesClass{report}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "unknown.cls").write_text("just some unrelated text\n", encoding="utf-8")
+    (tmp_path / "Helper.bas").write_text(
+        'Attribute VB_Name = "Helper"\nOption Explicit\nPublic Sub Ping()\nEnd Sub\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "MainForm.frm").write_text(
+        'VERSION 5.00\nBegin VB.Form MainForm\nEnd\nAttribute VB_Name = "MainForm"\nOption Explicit\n',
+        encoding="utf-8",
+    )
+
+    walked = walk(tmp_path)
     rels = [f.rel for f in walked.files]
-    assert "Orders.cls" in rels
-    assert "main.p" in rels
-    assert "defs.i" in rels
-    assert "LegacyVb.cls" not in rels
-    assert walked.excluded.get("abl_detection", 0) >= 1
+    assert len(rels) == len(set(rels))
+    assert {f.rel: f.language for f in walked.files} == {
+        "AblOrder.cls": "abl",
+        "Helper.bas": "vb6",
+        "MainForm.frm": "vb6",
+        "VbOrder.cls": "vb6",
+    }
+
+    from legacy2mcp.analysis.pipeline import run_analysis
+
+    analysis = run_analysis(tmp_path)
+    mod_lang = {m.path: m.language for m in analysis.modules}
+    assert mod_lang["AblOrder.cls"] == "abl"
+    assert mod_lang["VbOrder.cls"] == "vb6"
+    assert mod_lang["Helper.bas"] == "vb6"
+    assert mod_lang["MainForm.frm"] == "vb6"
+    assert "Salesforce.cls" not in mod_lang
+    assert "report.cls" not in mod_lang
+    assert "unknown.cls" not in mod_lang
+    assert not any(m.parse_error for m in analysis.modules)
+
+
+def test_window_file_content_filtering(tmp_path: Path):
+    (tmp_path / "valid_appbuilder.w").write_text(
+        "&ANALYZE-SUSPEND _UIB-CODE-BLOCK _CONTROL Btn_OK C-Win\n"
+        "ON CHOOSE OF Btn_OK IN FRAME DEFAULT-FRAME DO:\n"
+        "  APPLY 'CLOSE':U TO THIS-PROCEDURE.\n"
+        "END.\n"
+        "&ANALYZE-RESUME\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "valid_window.w").write_text(
+        "DEFINE VARIABLE vCount AS INTEGER NO-UNDO.\nFOR EACH Customer NO-LOCK:\n  vCount = vCount + 1.\nEND.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "valid_proc.w").write_text(
+        "PROCEDURE load-orders:\n  FIND FIRST Order NO-LOCK.\nEND PROCEDURE.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "cweb_source.w").write_text(
+        "@* Introduction.\nThis program prints hello.\n@c\n#include <stdio.h>\n"
+        "/* ordinary C comment */\nint main(void) { return 0; }\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "cweb_with_keywords.w").write_text(
+        "@* Order loader.\nCREATE a helper buffer in prose.\n@c\n/* comment */\nint main(void) { return 0; }\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "empty.w").write_text("", encoding="utf-8")
+    (tmp_path / "unrelated.w").write_text("This is plain documentation text.\n", encoding="utf-8")
+    (tmp_path / "comment_only.w").write_text("/* just a comment, no ABL code */\nint x = 0;\n", encoding="utf-8")
+
+    walked = walk(tmp_path)
+    assert [(f.rel, f.language) for f in walked.files] == [
+        ("valid_appbuilder.w", "abl"),
+        ("valid_proc.w", "abl"),
+        ("valid_window.w", "abl"),
+    ]
+    assert walked.excluded.get("abl_detection", 0) == 5
 
 
 def test_reads_and_writes_resolve_buffer_aliases():
@@ -327,6 +437,27 @@ def test_long_input_tokenizes_quickly():
     elapsed = time.monotonic() - start
     assert res.module.parse_error is None
     assert elapsed < 2.0
+
+
+def test_procedure_run_chain_stays_linear():
+    # Scaling regression test modeled on Kotlin's `test_rejected_annotation_chain_stays_linear`:
+    # generate large chains of PROCEDURE/RUN pairs and verify output counts and generous ceilings.
+    for n, ceiling in ((2_000, 5.0), (10_000, 15.0)):
+        blocks = []
+        for i in range(n):
+            next_call = f"  RUN proc_{i + 1}.\n" if i + 1 < n else ""
+            blocks.append(f"PROCEDURE proc_{i}:\n{next_call}END PROCEDURE.\n")
+        code = "".join(blocks)
+        start = time.monotonic()
+        res = _analyze(code, "jobs/chain.p")
+        elapsed = time.monotonic() - start
+        assert elapsed < ceiling, f"N={n} too slow: {elapsed:.2f}s"
+        assert res.module.parse_error is None
+        procs = [f for f in res.module.functions if f.qualname.startswith("proc_")]
+        assert len(procs) == n
+        assert sum(len(f.calls) for f in procs) == n - 1
+        assert procs[0].calls == ["proc_1"]
+        assert procs[-1].calls == []
 
 
 def test_qualified_missing_run_and_include_do_not_fall_back_to_basename():

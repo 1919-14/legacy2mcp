@@ -10,13 +10,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - **Progress 4GL / OpenEdge ABL analyzer** (#85): dependency-free static
   analyzer in `analyzers/abl/` for `.p`, `.w`, `.cls` and `.i` files with
-  conservative content checks for shared extensions (`abl_detection.py`), PASOE
+  conservative content checks for shared extensions (`abl_detection.py`,
+  coexisting with VB6/VBA on `.cls` and filtering CWEB `.w` files), PASOE
   `WebHandler` HTTP routes (placeholder paths kept non-exposable), standalone
   `.p`/`.w` batch entry points, cross-file include declaration propagation,
   buffer-resolved `FOR EACH`/`FIND` reads vs
   `CREATE`/`ASSIGN`/`DELETE`/`BUFFER-COPY` writes, `OUTPUT TO`/`OUTPUT THROUGH`,
   `OpenEdge.Net.HTTP`, and `smtpmail.p`. Includes the `abl_distribution` fixture
   app, golden file, and tests under `tests/analyzers/abl/`.
+- **VB6 and VBA analyzer** (#70): `legacy2mcp analyze` reads exported `.bas`,
+  `.cls` and `.frm` files. Form, control, workbook and sheet events, macros and
+  `Application.OnTime` procedures become entry points. Effects cover ADO, DAO,
+  Access `DoCmd`, files, the registry, workbook contents, HTTP, mail, `Shell` and
+  DLL calls. A call that can't be followed is reported as an effect to review;
+  docs/analyze.md lists what isn't covered. Entry points without an effect are
+  counted, not listed. Built in, so no parser package is required.
+- **TN3270 adapter (`type: tn3270`)** (#122). Fixed mainframe screen flows
+  written in the config, one typed tool per flow, over TLS with certificate and
+  host name checks. Flows are writes unless marked `read_only: true`, and writes
+  are hidden by default. Needs the `tn3270` extra.
+- **Google Sheets adapter (`type: google_sheets`)** (#519). The cloud twin of
+  the spreadsheet adapter: each sheet becomes a `<id>_<name>_<sheet>_rows` tool
+  with the same filters, column selection and paging, and `<id>_describe` lists
+  the spreadsheets, sheets, columns and row counts. It signs in with a service
+  account and the `spreadsheets.readonly` scope only, reads an explicit list of
+  spreadsheets, and reuses what it read for `cache_seconds` (default 60) to
+  save quota. `legacy2mcp init <Google Sheets URL>` detects the spreadsheet
+  without fetching it. Needs `pip install "legacy2mcp[google-sheets]"`.
+- **Kafka producer sends as side effects** (#487): `send`, `send_and_wait` and
+  `produce` on kafka-python's `KafkaProducer`, confluent-kafka's `Producer` or
+  aiokafka's `AIOKafkaProducer` are `queue` writes with the topic as the detail
+  when it is a literal, so a route that only publishes to Kafka is no longer
+  read-only. Calls are tagged when the producer's type is visible in the same
+  file, or when the receiver is named like a producer, so one passed in as a
+  parameter is still a write. Consumer loops are entry-point work and stay
+  unclassified for now.
+- **Real-world WSDL corpus test** (#438): 16 licensed, self-contained WSDLs from
+  Apache Camel, Apache CXF, and WCF run through offline SOAP discovery,
+  input-schema validation, and default write-operation hiding.
+- **OAuth 2.0 client credentials for the REST adapter** (#417): `auth` accepts
+  the same `type: oauth2` block as SOAP. The token is cached and refreshed, and
+  a 401 fetches a new token and retries the call once.
+
+### Fixed
+- **OpenAPI `$ref`s are followed fully** (#535, #539). Chained refs, RFC 6901
+  escapes (`~0`, `~1`, percent-encoding), refs into lists and keywords written
+  next to a `$ref` (OpenAPI 3.1) now resolve, so request bodies that pointed at
+  an alias no longer lose their fields. Cyclic, external and malformed refs fall
+  back to an empty schema instead of a raw `$ref`.
+- **Text from adjacent HTML blocks no longer runs together** (#545, #546).
+  `<h1>Orders</h1><p>3 open</p>` reads `Orders 3 open`, not `Orders3 open`, in
+  webpage discovery and in REST responses that return HTML.
+- **The SOAP adapter's OAuth2 token request no longer follows redirects** (#544).
+  A 3xx from the token endpoint is now an error, so the client credentials are
+  never re-sent to another address.
+- **A failed `--github-url` clone redacts the token in all its forms** (#549,
+  #550), including the base64 `Authorization: Basic` value git may print.
+- **`analyze` reads the methods of a Flask route from a set** (`methods={"POST"}`),
+  as it does from a list. Such a route was listed as a read-only `GET` with its tool
+  selected. A method named twice, such as `["post", "POST"]`, now gives one tool,
+  not two. Re-run `analyze`, then `generate`.
+- **OAuth 2.0 token errors no longer show secrets** (#417). A token server that
+  repeats the client secret in its error put it in the tool result and the audit
+  log. This applies to SOAP too.
 
 ## [0.15.0] - 2026-12-30
 

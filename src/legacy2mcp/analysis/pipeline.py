@@ -21,6 +21,7 @@ from legacy2mcp.analysis.analyzers.abl.analyzer import link_abl
 from legacy2mcp.analysis.analyzers.base import NestJSGlobalPrefix
 from legacy2mcp.analysis.analyzers.php.analyzer import link_php
 from legacy2mcp.analysis.analyzers.python.analyzer import join_route, normalize_path
+from legacy2mcp.analysis.analyzers.vb6.analyzer import drop_quiet_entry_points, link_vb6
 from legacy2mcp.analysis.flows import trace_flows
 from legacy2mcp.analysis.graph import Resolver, build_graph
 from legacy2mcp.analysis.orchestration import build_orchestration, find_multimodal
@@ -71,6 +72,7 @@ def run_analysis(
     ]
     link_php(results)
     link_abl(results)
+    link_vb6(results)
     modules = [r.module for r in results]
     # Analyzers record each outbound URL with whatever userinfo the source
     # literal carries. Strip that userinfo here, once, before any graph,
@@ -128,6 +130,7 @@ def run_analysis(
         },
     )
     analysis.flows = trace_flows(analysis)
+    drop_quiet_entry_points(analysis)
     analysis.tools = propose_tools(analysis)
     analysis.orchestration = build_orchestration(analysis)
     analysis.multimodal = find_multimodal(analysis)
