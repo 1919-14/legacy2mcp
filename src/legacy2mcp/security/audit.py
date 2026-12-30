@@ -15,6 +15,9 @@ bearer token the HTTP request carried (see http_auth.py). It is "unknown"
 when no role applies, which is every call when no `authorization` block
 is configured.
 
+A call refused with "Unknown tool" never starts, so it gets a single
+`tool_call_denied` line with the reason and without the arguments.
+
 A tool that handles sensitive values has its arguments passed through
 `redact_arguments` first. The HL7 adapter uses this for patient identifiers
 and whole messages.

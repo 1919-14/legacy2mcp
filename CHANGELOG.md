@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **A refused tool call now leaves an audit line** (#514). Calling a tool that the
+  caller's role may not use, that the write gate or a pattern hides, or that
+  doesn't exist writes one `tool_call_denied` line with the tool name, the
+  identity and a `reason` (`role` or `not_served`), without the arguments. The
+  caller still gets the same `Unknown tool` answer.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
