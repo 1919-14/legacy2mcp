@@ -321,6 +321,13 @@ def _cmd_generate(args: argparse.Namespace) -> None:
     from legacy2mcp.analysis.generate import GenerateError, build_config, load_selections
 
     source, analysis = _load_analysis_arg(args.path)
+    if args.scaffold:
+        _cmd_generate_scaffold(args, analysis)
+        return
+    if args.functions or args.force:
+        print("error: --functions and --force only apply with --scaffold", file=sys.stderr)
+        sys.exit(1)
+    args.out = args.out or "./config.yaml"
     flows = [f for f in (args.flows or "").split(",") if f.strip()] or None
     try:
         selections = load_selections(args.selections) if args.selections else None
@@ -336,14 +343,73 @@ def _cmd_generate(args: argparse.Namespace) -> None:
     print(f"Wrote {out}: {len(result.selected)} tool(s) ({len(result.selected) - writes} read-only, {writes} write"
           f"{'' if args.allow_writes else ', hidden until allow_write_operations: true'}).")
     for t in result.selected:
-        print(f"  - {t.name}  [{t.risk}]  {t.method} {t.path}")
+        target = f"{t.method} {t.path}" if t.method else "stored procedure"
+        print(f"  - {t.name}  [{t.risk}]  {target}")
     for reason in result.skipped:
         print(f"note: skipped {reason}", file=sys.stderr)
+    packaged = sum("is inside a package" in todo for todo in result.todos)
+    if packaged:
+        print(f"Skipped {packaged} packaged procedure(s); they are listed at the top of {out}.")
     if result.todos:
         print(f"Review the {len(result.todos)} TODO comment(s) at the top of {out} before running it.")
     print(f"Next: legacy2mcp inspect --config {out}")
     print()
     print(client_snippet.render_client_snippets(out))
+
+
+def _cmd_generate_scaffold(args: argparse.Namespace, analysis) -> None:
+    """`generate --scaffold <language>`: write a thin HTTP wrapper around
+    plain functions. It only writes source code; nothing is imported or run."""
+    from legacy2mcp.analysis.generate import GenerateError, scaffold
+
+    config_only = {
+        "--flows": args.flows, "--selections": args.selections, "--base-url": args.base_url,
+        "--allow-writes": args.allow_writes, "--auth-token-env": args.auth_token_env,
+        "--server-name": args.server_name,
+    }
+    clash = [flag for flag, value in config_only.items() if value]
+    if clash:
+        print(f"error: {', '.join(clash)} can't be used with --scaffold, which writes a wrapper, not a config",
+              file=sys.stderr)
+        sys.exit(1)
+    if not args.functions:
+        candidates = scaffold.candidate_functions(analysis)
+        if not candidates:
+            print("No Python functions in this analysis can be wrapped.", file=sys.stderr)
+            sys.exit(1)
+        print("Pick the functions to wrap with --functions (comma-separated ids):")
+        for function_id in candidates:
+            print(f"  {function_id}")
+        return
+    try:
+        result = scaffold.build_scaffold(analysis, args.functions.split(","), args.scaffold)
+    except GenerateError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    out = Path(args.out or ".")
+    if out.suffix:
+        print(f"error: --out is a folder for --scaffold (the file is always {scaffold.WRAPPER_FILE}), not '{out}'",
+              file=sys.stderr)
+        sys.exit(1)
+    target = out / scaffold.WRAPPER_FILE
+    if target.exists() and not args.force:
+        print(f"error: {target} already exists; review it, then pass --force to overwrite it", file=sys.stderr)
+        sys.exit(1)
+    out.mkdir(parents=True, exist_ok=True)
+    target.write_text(result.text, encoding="utf-8")
+    writes = sum(1 for r in result.routes if r.method == "POST")
+    print(f"Wrote {target}: {len(result.routes)} route(s) ({len(result.routes) - writes} GET, {writes} POST).")
+    for r in result.routes:
+        print(f"  - {r.method:4} {r.path}" + (f"  (POST: {r.why_post})" if r.why_post else ""))
+    for reason in result.skipped:
+        print(f"note: skipped {reason}", file=sys.stderr)
+    for todo in result.todos:
+        print(f"TODO: {todo}")
+    print()
+    print(f"Review {target.name} before committing it: it has no authentication, so keep it on localhost.")
+    print("Then, with it in the repository root, run from there:")
+    print(f"  {scaffold.RUN_COMMAND}")
+    print(f"  {scaffold.INIT_COMMAND}")
 
 
 def _cmd_report(args: argparse.Namespace) -> None:
@@ -1403,7 +1469,10 @@ def main(argv: list[str] | None = None) -> None:
     generate_parser.add_argument("path", help="analysis.json, or the `analyze --out` directory containing it.")
     generate_parser.add_argument("--flows", help="Comma-separated flow ids or tool names to expose (overrides --selections).")
     generate_parser.add_argument("--selections", help="selections.json exported from the HTML report.")
-    generate_parser.add_argument("--out", default="./config.yaml", help="Where to write the config (default: ./config.yaml).")
+    generate_parser.add_argument(
+        "--out",
+        help="Where to write the config (default: ./config.yaml). With --scaffold, the folder for the wrapper (default: .).",
+    )
     generate_parser.add_argument("--base-url", help="Where the analyzed app is running, e.g. https://staging.example.com.")
     generate_parser.add_argument(
         "--allow-writes", action="store_true",
@@ -1411,6 +1480,18 @@ def main(argv: list[str] | None = None) -> None:
     )
     generate_parser.add_argument("--auth-token-env", help="Env var holding a bearer token the server sends to the app.")
     generate_parser.add_argument("--server-name", help="MCP server name (default: derived from the project name).")
+    generate_parser.add_argument(
+        "--scaffold", choices=["python"],
+        help=(
+            "Instead of a config, write legacy2mcp_wrapper.py: a FastAPI app that exposes the --functions you pick "
+            "as HTTP routes, for code with no entry point. legacy2mcp never runs it."
+        ),
+    )
+    generate_parser.add_argument(
+        "--functions",
+        help="With --scaffold: comma-separated function ids (path/to/file.py::Class.method). Leave out to list them.",
+    )
+    generate_parser.add_argument("--force", action="store_true", help="With --scaffold: overwrite an existing wrapper.")
     generate_parser.set_defaults(func=_cmd_generate)
 
     demo_parser = subparsers.add_parser(

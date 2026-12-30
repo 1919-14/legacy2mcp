@@ -41,6 +41,7 @@ from legacy2mcp.adapters.cassandra.settings import (
     CassandraAdapterSettings,
     CassandraTableSettings,
 )
+from legacy2mcp.adapters.corba.settings import CorbaAdapterSettings
 from legacy2mcp.adapters.db.settings import (
     PROCEDURE_NAME_PATTERN,
     DbAdapterSettings,
@@ -57,6 +58,7 @@ from legacy2mcp.adapters.elasticsearch.settings import (
     ElasticsearchAdapterSettings,
     SearchIndexSettings,
 )
+from legacy2mcp.adapters.email.settings import EmailAdapterSettings
 from legacy2mcp.adapters.file_drop.settings import (
     ISO8583_DEFAULT_SENSITIVE_FIELDS,
     FileDropAdapterSettings,
@@ -267,14 +269,14 @@ class AdapterConfig(BaseModel):
         "queue",
         "sap_rfc",
         "rmi",
+        "corba",
         "graphql",
         "elasticsearch",
         "redis",
         "cassandra",
         "jms",
-
-
         "edi",
+        "email",
         "mongodb",
         "ldap",
         "mqtt",
@@ -307,7 +309,14 @@ class AdapterConfig(BaseModel):
             SoapAdapterSettings.model_validate(self.config)
         if self.type == "rmi":
             self.rmi_settings()
+        if self.type == "corba":
+            self.corba_settings()
         return self
+
+    def corba_settings(self) -> CorbaAdapterSettings:
+        if self.type != "corba":
+            raise ValueError(f"Adapter '{self.id}' is not CORBA.")
+        return CorbaAdapterSettings.model_validate(self.config)
 
     def rmi_settings(self) -> RmiAdapterSettings:
         if self.type != "rmi":
@@ -369,6 +378,11 @@ class AdapterConfig(BaseModel):
         if self.type != "edi":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'edi'.")
         return EdiAdapterSettings.model_validate(self.config)
+
+    def email_settings(self) -> EmailAdapterSettings:
+        if self.type != "email":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'email'.")
+        return EmailAdapterSettings.model_validate(self.config)
 
     def spreadsheet_settings(self) -> SpreadsheetAdapterSettings:
         if self.type != "spreadsheet":
