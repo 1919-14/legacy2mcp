@@ -30,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   as it does from a list. Such a route was listed as a read-only `GET` with its tool
   selected. A method named twice, such as `["post", "POST"]`, now gives one tool,
   not two. Re-run `analyze`, then `generate`.
+- **`init` finds Flask-SQLAlchemy and SQLAlchemy 2.0 models in a repo** (#547):
+  columns written as `db.Column(...)`, `sa.Column(...)`, `mapped_column(...)` or a
+  bare `Mapped[...]` are read, not only plain `Column(...)`. A `db.Model` without a
+  `__tablename__` gets Flask-SQLAlchemy's default table name (`OrderItem` is
+  `order_item`). A Flask app with these models now gets a `db` config, as the same
+  app written with plain `Column` already did.
 
 ## [0.15.0] - 2026-12-30
 
