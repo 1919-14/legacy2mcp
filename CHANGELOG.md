@@ -52,6 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Connect).
 
 ### Fixed
+- **Named parameters in `db` queries respect each dialect's quoting** (#555,
+  #556). A `:name` inside a Postgres dollar-quoted or `E''` string, a MySQL
+  backtick identifier, backslash-escaped string or `#` comment, or a SQL Server,
+  Access or Sybase `[bracket]` identifier is no longer treated as a parameter.
 - **OpenAPI `$ref`s are followed fully** (#535, #539). Chained refs, RFC 6901
   escapes (`~0`, `~1`, percent-encoding), refs into lists and keywords written
   next to a `$ref` (OpenAPI 3.1) now resolve, so request bodies that pointed at
