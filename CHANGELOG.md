@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   file, or when the receiver is named like a producer, so one passed in as a
   parameter is still a write. Consumer loops are entry-point work and stay
   unclassified for now.
+- **Real-world WSDL corpus test** (#438): 16 licensed, self-contained WSDLs from
+  Apache Camel, Apache CXF, and WCF run through offline SOAP discovery,
+  input-schema validation, and default write-operation hiding.
 
 ### Fixed
 - **`analyze` reads the methods of a Flask route from a set** (`methods={"POST"}`),
