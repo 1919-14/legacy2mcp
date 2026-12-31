@@ -212,7 +212,7 @@ The full walkthrough is in the [analyze guide](docs/analyze.md) and the [CLI gui
 | **PHP** | Laravel (routes, Artisan, scheduler), Symfony (attributes, annotations), plain PHP pages |
 | **ColdFusion (CFML)** | `.cfm` pages, remote CFC methods, ColdBox, FW/1 |
 | **VB.NET** | ASP.NET MVC / Web API controllers, WebForms code-behind, `Web.config` authorization, ADO.NET, Entity Framework, typed DataSets, `HttpWebRequest`/`WebClient`/`HttpClient`, `SmtpClient`, MSMQ |
-| **VB6 / VBA** | Exported `.bas`, `.cls` and `.frm` files: form and workbook events, macros, ADO, DAO, Access `DoCmd`, `FileSystemObject`, Outlook/CDO, `MSXML2`, `Shell`, DLL calls |
+| **VB6 / VBA** | Exported `.bas`, `.cls` and `.frm` files: form and workbook events, macros, ADO, DAO, Access `DoCmd` and saved queries, `FileSystemObject`, Outlook/CDO, `MSXML2`, `Shell`, DLL calls |
 | **Oracle PL/SQL** | Packages, ORDS REST handlers, Oracle Scheduler, `DBMS_JOB` |
 | **T-SQL (SQL Server)** | Stored procedures, functions, triggers, SQL Server Agent jobs |
 | **Classic ASP** | `.asp` pages and `#include`d modules, ADO, CDO, `MSXML2` |

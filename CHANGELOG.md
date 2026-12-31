@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **`analyze` reads saved Access queries** (#70). When VBA code runs a query by
+  its name (`DoCmd.OpenQuery "Clear orders"`) and the query is in the repository,
+  the flow now shows what it reads or changes instead of "its effects are not
+  visible here". Reads `SaveAsText` exports and `queries/*.sql`. A query that
+  isn't there, or that code gives SQL that can't be read, stays an effect to review.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
