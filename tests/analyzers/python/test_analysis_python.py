@@ -681,6 +681,154 @@ def test_django_urls_emit_any_routes_and_mounts():
     assert [(m.prefix, m.target) for m in result.mounts] == [("shop/", "shop.urls")]
 
 
+def test_django_viewset_as_view_action_mapping():
+    result = _analyze("site/urls.py", """
+        from django.urls import path
+        from shop.views import OrderViewSet
+
+        DYNAMIC = {"get": "list"}
+
+        urlpatterns = [
+            path("orders/", OrderViewSet.as_view({"get": "list", "post": "create"})),
+            path(
+                "orders/<int:pk>/",
+                OrderViewSet.as_view(
+                    actions={" get ": "retrieve", "Delete": "destroy", "bogus": "ignored"}
+                ),
+            ),
+            path("dynamic/", OrderViewSet.as_view(DYNAMIC)),
+        ]
+    """)
+    assert [(e.method, e.path, e.handler, e.framework) for e in result.entry_points] == [
+        ("GET", "/orders/", "shop.views.OrderViewSet.list", "django"),
+        ("POST", "/orders/", "shop.views.OrderViewSet.create", "django"),
+        ("GET", "/orders/{pk}/", "shop.views.OrderViewSet.retrieve", "django"),
+        ("DELETE", "/orders/{pk}/", "shop.views.OrderViewSet.destroy", "django"),
+        ("ANY", "/dynamic/", "shop.views.OrderViewSet", "django"),
+    ]
+
+
+def test_django_viewset_as_view_end_to_end_traces_write_and_read(tmp_path):
+    (tmp_path / "views.py").write_text(textwrap.dedent("""
+        from rest_framework import viewsets
+
+        class OrderViewSet(viewsets.ViewSet):
+            def list(self, request):
+                return Order.objects.all()
+
+            def create(self, request):
+                return Order.objects.create(total=10)
+    """), encoding="utf-8")
+    (tmp_path / "urls.py").write_text(textwrap.dedent("""
+        from django.urls import path
+        from views import OrderViewSet
+
+        urlpatterns = [
+            path("orders/", OrderViewSet.as_view({"get": "list", "post": "create"})),
+        ]
+    """), encoding="utf-8")
+
+    analysis = run_analysis(tmp_path)
+    assert [(e.method, e.path, e.handler) for e in analysis.entry_points] == [
+        ("GET", "/orders/", "views.py::OrderViewSet.list"),
+        ("POST", "/orders/", "views.py::OrderViewSet.create"),
+    ]
+    flows = {f.method: f for f in analysis.flows}
+    assert flows["GET"].risk == "read_only"
+    assert [(r.resource, r.op) for r in flows["GET"].resources] == [("db:Order", "read")]
+    assert flows["POST"].risk == "low_risk_write"
+    assert [(r.resource, r.op) for r in flows["POST"].resources] == [("db:Order", "write")]
+    tools = {t.method: t for t in analysis.tools}
+    assert tools["GET"].safe is True and tools["GET"].include is True
+    assert tools["POST"].safe is False and tools["POST"].include is False
+
+
+def test_django_viewset_inherited_mixin_keeps_unresolved_write_as_write(tmp_path):
+    (tmp_path / "views.py").write_text(textwrap.dedent("""
+        from rest_framework import viewsets
+
+        class OrderViewSet(viewsets.ModelViewSet):
+            pass
+    """), encoding="utf-8")
+    (tmp_path / "urls.py").write_text(textwrap.dedent("""
+        from django.urls import path
+        from views import OrderViewSet
+
+        urlpatterns = [
+            path("orders/", OrderViewSet.as_view({"get": "list", "post": "create"})),
+        ]
+    """), encoding="utf-8")
+
+    analysis = run_analysis(tmp_path)
+    assert [(e.method, e.path, e.handler) for e in analysis.entry_points] == [
+        ("GET", "/orders/", "views.OrderViewSet.list"),
+        ("POST", "/orders/", "views.OrderViewSet.create"),
+    ]
+    flows = {f.method: f for f in analysis.flows}
+    assert flows["POST"].steps == []
+    assert flows["POST"].risk == "low_risk_write"
+    assert flows["GET"].steps == []
+    assert flows["GET"].risk == "read_only"
+    tools = {t.method: t for t in analysis.tools}
+    assert tools["POST"].safe is False and tools["POST"].include is False
+
+
+def test_django_viewset_typo_action_is_kept_unresolved(tmp_path):
+    (tmp_path / "views.py").write_text(textwrap.dedent("""
+        from rest_framework import viewsets
+
+        class OrderViewSet(viewsets.ViewSet):
+            def list(self, request):
+                return Order.objects.all()
+    """), encoding="utf-8")
+    (tmp_path / "urls.py").write_text(textwrap.dedent("""
+        from django.urls import path
+        from views import OrderViewSet
+
+        urlpatterns = [
+            path("orders/", OrderViewSet.as_view({"get": "lst"})),
+        ]
+    """), encoding="utf-8")
+
+    analysis = run_analysis(tmp_path)
+    assert [(e.method, e.path, e.handler) for e in analysis.entry_points] == [
+        ("GET", "/orders/", "views.OrderViewSet.lst"),
+    ]
+    (flow,) = analysis.flows
+    assert flow.steps == []
+    assert any("could not be resolved" in r.text for r in flow.reasons)
+
+
+def test_django_apiview_as_view_without_dict_still_expands_methods(tmp_path):
+    (tmp_path / "views.py").write_text(textwrap.dedent("""
+        from rest_framework.views import APIView
+
+        class OrderView(APIView):
+            def get(self, request):
+                return Order.objects.all()
+
+            def post(self, request):
+                return Order.objects.create(total=10)
+    """), encoding="utf-8")
+    (tmp_path / "urls.py").write_text(textwrap.dedent("""
+        from django.urls import path
+        from views import OrderView
+
+        urlpatterns = [
+            path("orders/", OrderView.as_view()),
+        ]
+    """), encoding="utf-8")
+
+    analysis = run_analysis(tmp_path)
+    assert [(e.method, e.path, e.handler) for e in analysis.entry_points] == [
+        ("GET", "/orders/", "views.py::OrderView.get"),
+        ("POST", "/orders/", "views.py::OrderView.post"),
+    ]
+    flows = {f.method: f for f in analysis.flows}
+    assert flows["GET"].risk == "read_only"
+    assert flows["POST"].risk == "low_risk_write"
+
+
 def test_django_view_methods_from_decorators_and_branches():
     result = _analyze("views.py", """
         from django.views.decorators.http import require_POST, require_http_methods
