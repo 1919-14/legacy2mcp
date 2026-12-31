@@ -61,6 +61,7 @@ legacy2mcp inspect --config config.orders.public-wsdl.yaml
 |------|---------------|
 | [`rest/config.template.yaml`](rest/config.template.yaml) | **Production-shaped template**: a REST API with bearer auth, an explicit endpoint allowlist, and audit logging |
 | [`rest/config.petstore.yaml`](rest/config.petstore.yaml) | Zero-setup demo against the public Swagger Petstore -- no API key, nothing to run locally |
+| [`rest/eval/cases.yaml`](rest/eval/cases.yaml) | Questions for `legacy2mcp eval` over the Petstore tools (see [docs/eval.md](../docs/eval.md)); [`spreadsheet/eval/cases.yaml`](spreadsheet/eval/cases.yaml) has the same for the spreadsheet example |
 
 There's no live schema to introspect a plain REST API from the way there is
 a WSDL or a DB catalog, so either write `rest/config.template.yaml` by hand,

@@ -175,6 +175,65 @@ def _cmd_inspect(args: argparse.Namespace) -> None:
         app.close()
 
 
+def _cmd_eval(args: argparse.Namespace) -> None:
+    """Score a model's tool choices. Exit 0: all cases pass, 1: some fail,
+    2: anything else, so that 1 always means a wrong choice."""
+    from legacy2mcp.analysis.ai.providers import ProviderError
+    from legacy2mcp.evals import EvalError, report
+    from legacy2mcp.evals.cases import load_cases
+    from legacy2mcp.evals.providers import AnthropicProvider, Provider
+    from legacy2mcp.evals.recording import Recording, ReplayProvider, check_target, load_recording
+    from legacy2mcp.evals.runner import Result, run_case, shown
+    from legacy2mcp.evals.toolset import build_toolset
+
+    logging.basicConfig(level=logging.WARNING)
+    results: list[Result] = []
+    try:
+        if (args.live or args.record) != bool(args.model):
+            raise EvalError("--model goes with --live or --record; a replay uses the recorded model")
+        if args.recording == "":  # an unset shell variable must not replace the default file
+            raise EvalError("--recording needs a file name")
+        cases_path = Path(args.cases)
+        case_file = load_cases(cases_path)
+        recording_path = Path(args.recording or cases_path.with_suffix(".recording.json"))
+        toolset = build_toolset(load_config(args.config), case_file, cases_path.parent)
+        if args.record:
+            check_target(recording_path)
+        provider: Provider
+        if args.model:
+            provider = AnthropicProvider(args.model, args.api_key_env)
+            print(f"Asking {provider.name}/{provider.model} {len(case_file.cases)} question(s). It is sent the "
+                  "tool names, descriptions and schemas, and the describe results.", file=sys.stderr)
+        else:
+            provider = ReplayProvider(load_recording(recording_path, shown(toolset)))
+        for case in case_file.cases:
+            results.append(run_case(case, toolset, provider))
+        if args.record:
+            answers = {result.case.ask: result.replies for result in results}
+            Recording(provider=provider.name, model=provider.model, shown=shown(toolset),
+                      answers=answers).save(recording_path)
+            print(f"Wrote {recording_path}", file=sys.stderr)
+    except (Exception, KeyboardInterrupt) as exc:
+        if results and args.model:  # paid for, so show them, but never as a finished run
+            print(report.table(report.summary(results, provider.name, provider.model)), file=sys.stderr)
+            for result in results:
+                print(json.dumps({result.case.ask: [reply.model_dump() for reply in result.replies]}), file=sys.stderr)
+            print(f"Stopped after {len(results)} of {len(case_file.cases)} cases; nothing was recorded.",
+                  file=sys.stderr)
+        known = isinstance(exc, (ConfigError, EvalError, ProviderError, KeyboardInterrupt))
+        message = "interrupted" if isinstance(exc, KeyboardInterrupt) else str(exc)
+        print(f"error: {report.plain(message if known else f'{type(exc).__name__}: {message}')}", file=sys.stderr)
+        sys.exit(2)
+
+    data = report.summary(results, provider.name, provider.model)
+    if args.json:
+        print(json.dumps(data, indent=2))
+    else:
+        encoding = sys.stdout.encoding or "utf-8"  # a Windows pipe may not be UTF-8
+        print(report.table(data).encode(encoding, "replace").decode(encoding))
+    sys.exit(0 if data["passed"] == data["total"] else 1)
+
+
 def _cmd_doctor(args: argparse.Namespace) -> None:
     from legacy2mcp import doctor
 
@@ -1346,6 +1405,27 @@ def main(argv: list[str] | None = None) -> None:
     inspect_parser.add_argument("--config", required=True, help="Path to config.yaml")
     inspect_parser.add_argument("--tool", help="Show only the tool with this exact name.")
     inspect_parser.set_defaults(func=_cmd_inspect)
+
+    eval_parser = subparsers.add_parser(
+        "eval",
+        help=(
+            "Check that a model picks the right tool and arguments for the questions in a cases "
+            "file. Never runs a tool. Replays recorded answers unless --live or --record is given."
+        ),
+    )
+    eval_parser.add_argument("--config", required=True, help="Path to config.yaml")
+    eval_parser.add_argument("--cases", required=True, help="Path to cases.yaml (see docs/eval.md)")
+    eval_parser.add_argument(
+        "--recording", help="Recorded answers (default: <cases file>.recording.json, next to it)."
+    )
+    ask_group = eval_parser.add_mutually_exclusive_group()
+    ask_group.add_argument("--live", action="store_true", help="Ask the model given by --model (needs an API key).")
+    ask_group.add_argument("--record", action="store_true", help="Like --live, and save its answers for replays.")
+    eval_parser.add_argument("--model", help="Anthropic model id, for --live and --record.")
+    eval_parser.add_argument("--api-key-env", default="ANTHROPIC_API_KEY",
+                             help="Env var holding the API key (default: %(default)s).")
+    eval_parser.add_argument("--json", action="store_true", help="Print the results as JSON.")
+    eval_parser.set_defaults(func=_cmd_eval)
 
     start_parser = subparsers.add_parser(
         "start",

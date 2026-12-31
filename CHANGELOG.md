@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **`legacy2mcp eval`** (#587). Checks that a model picks the right generated tool
+  and arguments for the questions in a `cases.yaml`, without ever running a tool.
+  Replays recorded answers by default, so CI needs no API key; `--live` and
+  `--record` ask an Anthropic model. A recording fails once a tool's name,
+  description or schema changes. Starter cases for `examples/spreadsheet` and
+  `examples/rest`. See [docs/eval.md](docs/eval.md).
 - **Documents adapter (`type: documents`)** (#520). A folder of Word
   (`.docx`), Markdown (`.md`) and text (`.txt`) files, or one file, becomes
   read-only list/read/search tools. Word headings, tables and lists are kept
