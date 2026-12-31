@@ -97,6 +97,7 @@ from legacy2mcp.adapters.hl7.settings import (
     hl7_unsafe_character,
     is_hl7_segment_name,
 )
+from legacy2mcp.adapters.ibmi.settings import IbmiAdapterSettings
 from legacy2mcp.adapters.ims.settings import (
     _IMS_FIELD_NAME,
     _IMS_ID,
@@ -292,6 +293,7 @@ class AdapterConfig(BaseModel):
         "pdf",
         "google_sheets",
         "ims",
+        "ibmi",
     ]
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict)
@@ -457,6 +459,11 @@ class AdapterConfig(BaseModel):
         if self.type != "ims":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'ims'.")
         return ImsAdapterSettings.model_validate(self.config)
+
+    def ibmi_settings(self) -> IbmiAdapterSettings:
+        if self.type != "ibmi":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'ibmi'.")
+        return IbmiAdapterSettings.model_validate(self.config)
 
 
 class AuditConfig(BaseModel):

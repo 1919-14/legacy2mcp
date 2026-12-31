@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **IBM i XMLSERVICE adapter (`type: ibmi`)** (#104). Exposes explicitly
+  allowlisted typed programs and service-program procedures over the XMLSERVICE
+  CGI endpoint. Calls are write-hidden by default, streamed responses are
+  bounded, and uncertain POST outcomes are never retried.
+
 - **A refused tool call now leaves an audit line** (#514). Calling a tool that the
   caller's role may not use, that the write gate or a pattern hides, or that
   doesn't exist writes one `tool_call_denied` line with the tool name, the
