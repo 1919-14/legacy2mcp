@@ -255,6 +255,12 @@ def _is_document_folder(path: Path, suffixes: tuple[str, ...]) -> bool:
 def _from_path(path: Path) -> Detection:
     shown = str(path)
     if path.is_dir():
+        if _is_document_folder(path, (".psd", ".psb")):
+            return Detection(
+                "psd", str(path.resolve()),
+                "folder of Photoshop files becomes read-only layer and text tools",
+                "Photoshop folder",
+            )
         if _is_document_folder(path, (".pdf",)):
             return Detection("pdf", str(path.resolve()), "folder of PDFs becomes read-only tools", "PDF folder")
         if _is_document_folder(path, (".docx", ".md", ".txt")):
@@ -283,6 +289,11 @@ def _from_path(path: Path) -> Detection:
 
     if suffix == ".pdf":
         return Detection("pdf", str(path.resolve()), "it becomes read-only PDF tools", "PDF file")
+    if suffix in (".psd", ".psb") or raw[:4] == b"8BPS":
+        return Detection(
+            "psd", str(path.resolve()), "it becomes read-only Photoshop layer and text tools",
+            "Photoshop file",
+        )
     if suffix in (".docx", ".md", ".txt"):
         return Detection(
             "documents", str(path.resolve()),

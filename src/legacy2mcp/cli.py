@@ -908,6 +908,27 @@ def _pdf_config(path: str) -> tuple[dict, list[str]]:
     return config, ["PDF tools are read-only."]
 
 
+def _psd_config(path: str) -> tuple[dict, list[str]]:
+    import glob as _glob
+
+    p = Path(path)
+    if p.is_dir():
+        root = str(p.resolve())
+        include = ["**/*.[pP][sS][dD]", "**/*.[pP][sS][bB]"]
+        adapter_id = "assets"
+    else:
+        root = str(p.resolve().parent)
+        include = [_glob.escape(p.name)]
+        adapter_id = re.sub(r"[^a-z0-9]+", "_", p.stem.lower()).strip("_") or "assets"
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [
+            {"id": adapter_id, "type": "psd", "config": {"root": root, "include": include}}
+        ],
+    }
+    return config, ["Photoshop tools are read-only, and no tool renders an image."]
+
+
 def _documents_config(path: str) -> tuple[dict, list[str]]:
     import glob as _glob
 
@@ -1121,6 +1142,9 @@ def _cmd_init(args: argparse.Namespace) -> None:
         elif kind == "pdf":
             source_label = value
             config, todos = _pdf_config(value)
+        elif kind == "psd":
+            source_label = value
+            config, todos = _psd_config(value)
         elif kind == "documents":
             source_label = value
             config, todos = _documents_config(value)

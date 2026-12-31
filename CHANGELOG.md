@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Photoshop adapter (`type: psd`)** (#632). A folder of `.psd`/`.psb` files
+  becomes read-only list, layer-tree, text and text-search tools, so an agent
+  can answer "which banners still say 2025" without opening Photoshop. No tool
+  renders or composites, and no channel data is decoded, so a large canvas
+  stays cheap; the layer tree and the text output are each capped per call and
+  a cut result says so. `legacy2mcp init ./campaign-assets` detects the folder,
+  and a file is recognised by extension or by its `8BPS` magic bytes. Install
+  with `pip install "legacy2mcp[psd]"`.
 - **Documents adapter (`type: documents`)** (#520). A folder of Word
   (`.docx`), Markdown (`.md`) and text (`.txt`) files, or one file, becomes
   read-only list/read/search tools. Word headings, tables and lists are kept

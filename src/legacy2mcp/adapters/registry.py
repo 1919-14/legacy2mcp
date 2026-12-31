@@ -31,6 +31,7 @@ from legacy2mcp.adapters.mqtt.adapter import MqttAdapter
 from legacy2mcp.adapters.oncrpc.adapter import OncRpcAdapter
 from legacy2mcp.adapters.opcua.adapter import OpcUaAdapter
 from legacy2mcp.adapters.pdf.adapter import PdfAdapter
+from legacy2mcp.adapters.psd.adapter import PsdAdapter
 from legacy2mcp.adapters.queue.adapter import QueueAdapter
 from legacy2mcp.adapters.redis.adapter import RedisAdapter
 from legacy2mcp.adapters.rest.adapter import RestAdapter
@@ -65,6 +66,7 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "oncrpc": OncRpcAdapter,
     "opcua": OpcUaAdapter,
     "pdf": PdfAdapter,
+    "psd": PsdAdapter,
     "queue": QueueAdapter,
     "redis": RedisAdapter,
     "rest": RestAdapter,

@@ -150,6 +150,7 @@ from legacy2mcp.adapters.opcua.settings import (
     OpcUaNodeSettings,
 )
 from legacy2mcp.adapters.pdf.settings import PdfAdapterSettings
+from legacy2mcp.adapters.psd.settings import PsdAdapterSettings
 from legacy2mcp.adapters.queue.settings import (
     _CREDENTIAL_KEYS,
     _IBMMQ_KEYS,
@@ -294,6 +295,7 @@ class AdapterConfig(BaseModel):
         "file_drop",
         "spreadsheet",
         "pdf",
+        "psd",
         "documents",
         "google_sheets",
         "ims",
@@ -406,6 +408,11 @@ class AdapterConfig(BaseModel):
         if self.type != "pdf":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'pdf'.")
         return PdfAdapterSettings.model_validate(self.config)
+
+    def psd_settings(self) -> PsdAdapterSettings:
+        if self.type != "psd":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'psd'.")
+        return PsdAdapterSettings.model_validate(self.config)
 
     def documents_settings(self) -> DocumentsAdapterSettings:
         if self.type != "documents":
