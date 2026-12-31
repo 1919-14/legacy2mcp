@@ -783,6 +783,9 @@ def test_non_literal_http_keyword_keeps_todays_result():
 def test_positional_argument_wins_over_keyword():
     result = _analyze("svc.py", """
         import requests
+        from elasticsearch import Elasticsearch
+
+        es = Elasticsearch()
 
         def f(conn):
             # Each call is a TypeError at runtime; positional still decides the detail.
@@ -790,12 +793,14 @@ def test_positional_argument_wins_over_keyword():
             open("positional.txt", "w", mode="r")
             cur = conn.cursor()
             cur.execute("DELETE FROM positional_t", sql="DELETE FROM keyword_t")
+            es.index("positional_index", index="keyword_index", body={})
     """)
     func = result.module.functions[0]
     assert [(e.kind, e.op, e.detail) for e in func.side_effects] == [
         ("http_out", "read", "https://positional.example.com"),
         ("file", "write", "positional.txt"),
         ("db", "write", "positional_t"),
+        ("db", "write", "positional_index"),
     ]
 
 
