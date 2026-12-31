@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   counted, and rows and bytes per call are capped. See
   [docs/adapters/jsonl.md](docs/adapters/jsonl.md).
 
+- **Documents adapter (`type: documents`)** (#520). A folder of Word
+  (`.docx`), Markdown (`.md`) and text (`.txt`) files, or one file, becomes
+  read-only list/read/search tools. Word headings, tables and lists are kept
+  in document order; only names the list tool returns are readable, paths
+  and symlinks escaping `root` are refused, and binary, hidden and Word
+  lock files are skipped with a note. `legacy2mcp init ./runbooks` detects
+  a folder of documents. Install with `pip install "legacy2mcp[documents]"`.
 - **`analyze` reads saved Access queries** (#70). When VBA code runs a query by
   its name (`DoCmd.OpenQuery "Clear orders"`) and the query is in the repository,
   the flow now shows what it reads or changes instead of "its effects are not
@@ -40,10 +47,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   identity and a `reason` (`role` or `not_served`), without the arguments. The
   caller still gets the same `Unknown tool` answer.
 
+### Changed
+- **`init` lists the tools it serves for any config that can connect as-is**, not only
+  for spreadsheets. `legacy2mcp init MY_DB` (an env var holding a connection string)
+  now ends with the read-only tools and "paste the client config", so one command does
+  the job; `inspect` stays for the full schemas. If the tools can't be listed, `init`
+  points at `inspect` as before.
+
 ### Fixed
 - **Filters on large whole numbers are exact** in the spreadsheet and Google Sheets
   adapters. A number over 2^53, such as a 64-bit id, was rounded before it was
   compared, so `eq` missed its row.
+- **`analyze` reports a query that moves a sequence as a write**: `NEXT VALUE FOR`,
+  Oracle's `NEXTVAL`, PostgreSQL's `nextval()` and `setval()`, and Firebird's `GEN_ID()`
+  were reported as reads, also in PL/SQL and T-SQL routines, so their tools could be
+  selected by default. `currval` and `GEN_ID(name, 0)`, which only look at the value,
+  are still reads.
 - **SOAP tools can send XML attributes** (#572). A type's attributes, such as the
   currency of an amount, are now properties of the tool schema, so an operation
   with a required one can be called. An attribute that shares its name with an
