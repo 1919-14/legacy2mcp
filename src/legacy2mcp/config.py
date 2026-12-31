@@ -196,6 +196,7 @@ from legacy2mcp.adapters.swift_mt.settings import (
 from legacy2mcp.adapters.tn3270.settings import (
     Tn3270AdapterSettings,
 )
+from legacy2mcp.adapters.tn5250.settings import Tn5250AdapterSettings
 
 # Each adapter's config model lives next to its code, in
 # `legacy2mcp/adapters/<type>/settings.py`, and shared building blocks in
@@ -288,6 +289,7 @@ class AdapterConfig(BaseModel):
         "oncrpc",
         "opcua",
         "tn3270",
+        "tn5250",
         "swift_mt",
         "iso8583",
         "file_drop",
@@ -317,6 +319,8 @@ class AdapterConfig(BaseModel):
             self.corba_settings()
         if self.type == "com":
             self.com_settings()
+        if self.type == "tn5250":
+            self.tn5250_settings()
         return self
 
     def corba_settings(self) -> CorbaAdapterSettings:
@@ -453,6 +457,11 @@ class AdapterConfig(BaseModel):
         if self.type != "tn3270":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'tn3270'.")
         return Tn3270AdapterSettings.model_validate(self.config)
+
+    def tn5250_settings(self) -> Tn5250AdapterSettings:
+        if self.type != "tn5250":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'tn5250'.")
+        return Tn5250AdapterSettings.model_validate(self.config)
 
     def opcua_settings(self) -> OpcUaAdapterSettings:
         if self.type != "opcua":
