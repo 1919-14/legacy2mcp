@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **Keyword-form SQL in Python calls now rates a `DELETE` as high risk** (#566).
+  `cur.execute(sql=...)`, `query=...` and `operation=...` parse the statement
+  like positional calls, and keyword-form redis, HTTP and file calls keep their
+  target detail.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
