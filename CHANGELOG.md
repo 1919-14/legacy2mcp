@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   caller still gets the same `Unknown tool` answer.
 
 ### Fixed
+- **Audit write failures now return MCP errors** (#484, #674). A start-log failure
+  blocks the backend call and keeps the generic audit-write error. If a backend
+  call succeeded but its success audit record could not be written, the caller is
+  told the call ran and not to retry it.
 - **SOAP tools can send XML attributes** (#572). A type's attributes, such as the
   currency of an amount, are now properties of the tool schema, so an operation
   with a required one can be called. An attribute that shares its name with an

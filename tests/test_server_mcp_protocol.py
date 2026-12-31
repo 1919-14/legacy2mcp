@@ -218,10 +218,14 @@ async def test_success_audit_failure_after_backend_call_returns_safe_error(tmp_p
     invoke = AsyncMock(return_value={"id": 1})
     monkeypatch.setattr(adapter, "invoke", invoke)
 
-    def fail_success(*args, **kwargs):
-        raise AuditWriteError()
+    real_write = app.audit._write
 
-    monkeypatch.setattr(app.audit, "log_call_success", fail_success)
+    def fail_success(record):
+        if record["event"] == "tool_call_success":
+            raise AuditWriteError()
+        real_write(record)
+
+    monkeypatch.setattr(app.audit, "_write", fail_success)
     params = types.CallToolRequestParams(name="legacy_get_order", arguments={"order_id": 1})
     try:
         result = await app._on_call_tool(None, params)
@@ -229,7 +233,7 @@ async def test_success_audit_failure_after_backend_call_returns_safe_error(tmp_p
         app.close()
 
     assert result.is_error is True
-    assert result.content[0].text == "Audit log write failed."
+    assert result.content[0].text == "The call ran but couldn't be audit-logged; don't retry it."
     invoke.assert_awaited_once_with("legacy_get_order", {"order_id": 1})
 
 
