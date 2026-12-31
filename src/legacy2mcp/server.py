@@ -200,8 +200,8 @@ class Legacy2McpApp:
             )
         for role in sorted(set(authz.roles) - self._configured_roles()):
             logger.warning(
-                "Adapter '%s': authorization role '%s' is neither in authorization.roles nor "
-                "authorization.stdio_role, so no caller has it.",
+                "Adapter '%s': authorization role '%s' is neither in top-level authorization.roles "
+                "nor authorization.stdio_role, so no caller has it.",
                 adapter_config.id,
                 role,
             )

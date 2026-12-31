@@ -691,7 +691,7 @@ def test_a_role_or_role_pattern_that_matches_nothing_logs_a_warning(tmp_path, ca
         _stdio_app(tmp_path, "reader", authz=authz).close()
 
     assert "role 'reader' pattern 'selcet_*' matches none of its tools" in caplog.text
-    assert "authorization role 'raeder' is neither in authorization.roles" in caplog.text
+    assert "authorization role 'raeder' is neither in top-level authorization.roles" in caplog.text
     assert "'get_*'" not in caplog.text
     assert "'list_*'" not in caplog.text
     assert "role 'reader' is neither" not in caplog.text
