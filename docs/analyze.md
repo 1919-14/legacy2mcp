@@ -287,6 +287,12 @@ the report as a map to review, not a proof. Python, JS/TS, Java, Kotlin, Scala, 
 ColdFusion, Classic ASP, VB.NET, VB6/VBA, PL/SQL and T-SQL are currently supported;
 other languages are on the [roadmap](roadmap.md).
 
+In JavaScript and TypeScript, queries built with Drizzle, Knex, Kysely and
+Supabase are recognized by the name of the handle: `db`, `database`, `knex`,
+`trx`, `tx`, `transaction`, `supabase`, or a name that ends in one of these
+(`ordersDb`). A Knex instance created in the same file can have any name.
+Knex's `knex.schema` and Supabase's `rpc()` and `storage` are not covered.
+
 PL/SQL analysis is deliberately limited to common static patterns.
 It is not a complete Oracle grammar or a runtime security audit.
 Overloaded and nested routine declarations are not supported.

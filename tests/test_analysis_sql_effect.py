@@ -531,6 +531,11 @@ def test_a_javascript_route_with_a_write_after_begin_or_set_is_not_exposed_by_de
     'db.none("DELETE FROM orders")',
     "sql`DELETE FROM orders`",
     "prisma.$queryRaw`DELETE FROM orders RETURNING id`",
+    "db.delete(orders).where(eq(orders.id, 1))",
+    'knex("orders").del().where({ id: 1 })',
+    'trx("orders").where({ id: 1 }).del()',
+    'db.deleteFrom("orders").execute()',
+    'supabase.from("orders").delete().eq("id", 1)',
 ])
 def test_a_javascript_route_that_deletes_through_any_sql_library_is_not_exposed_by_default(tmp_path, call):
     pytest.importorskip("tree_sitter_javascript")
