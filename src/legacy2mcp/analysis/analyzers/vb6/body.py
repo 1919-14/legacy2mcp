@@ -1580,6 +1580,7 @@ _CERTAIN_STATEMENT = re.compile(
     r"|(?:drop|alter|create)\s+(?:table|view|index|proc|procedure|function|trigger|database|user|login)\s+[\w\[]",
     re.I,
 )
+_QUERY = re.compile(r"\s*(?:select|with)\b", re.I)
 _WORST_VERBS = ("DELETE", "TRUNCATE", "DROP")
 _MAX_STATEMENTS = 100  # after so many writes, only a worse one matters
 _STATEMENT_START = 2_000  # enough to find the table; the whole text each time would be slow
@@ -1605,7 +1606,7 @@ def _worst_sql(texts: list[str], reading: bool) -> tuple[str, str, str]:
     found = [_sql_text(text, reading) for text in texts if text.strip()]
     if not found:
         return "unknown", "", ""
-    return max(found, key=lambda e: (_SQL_RANK[e[0]], e[2].upper() in _WORST_VERBS))
+    return max(found, key=_danger)
 
 
 def _sql_text(text: str, reading: bool) -> tuple[str, str, str]:
@@ -1616,8 +1617,9 @@ def _sql_text(text: str, reading: bool) -> tuple[str, str, str]:
         effect = sql_effect(text[len(GAP):])
         return _clean(effect) if effect and effect[0] == "write" else ("unknown", "", "")
     effect = sql_effect(text)
-    if effect is not None and effect[0] == "read":
-        effect = _later_write(text) or effect
+    if effect is not None and (effect[0] == "read" or _QUERY.match(sql_code(text, True))):
+        later = _later_write(text)
+        effect = effect if later is None else max(effect, later, key=_danger)
     if effect is not None:
         return _clean(effect)
     if text[:10].upper() == "TRANSFORM ":  # an Access crosstab query
@@ -1631,6 +1633,10 @@ def _sql_text(text: str, reading: bool) -> tuple[str, str, str]:
         name = words[0] if len(words) == 1 else ""
         return ("read", name, "") if reading else ("unknown", name, "saved query")
     return "unknown", "", ""
+
+
+def _danger(effect: tuple[str, str, str]) -> tuple[int, bool]:
+    return _SQL_RANK[effect[0]], effect[2].upper() in _WORST_VERBS
 
 
 def _later_write(text: str) -> tuple[str, str, str] | None:
@@ -1657,7 +1663,7 @@ def _later_write(text: str) -> tuple[str, str, str] | None:
             written += found[-1][0] == "write"
             if found[-1][2].upper() in _WORST_VERBS:  # nothing is worse
                 break
-    return max(found, key=lambda e: (_SQL_RANK[e[0]], e[2].upper() in _WORST_VERBS), default=None)
+    return max(found, key=_danger, default=None)
 
 
 def _clean(effect: tuple[str, str, str]) -> tuple[str, str, str]:

@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   caller still gets the same `Unknown tool` answer.
 
 ### Fixed
+- **`analyze` finds a SQL write after a query or `USE` with no semicolon**:
+  `SELECT 1`, then `DELETE FROM orders` on the next line, was reported as a read,
+  so its tool could be selected by default. An `EXEC` after a query is now
+  unknown, not a read. A line break written as `\n` in a JavaScript, Java, Kotlin,
+  Go or Perl string no longer hides the statement after it.
 - **`init` and `analyze` read FastAPI path converters** (#571). In
   `/files/{file_path:path}` the parameter was taken for a query parameter, so
   every call failed. In `init`, `{order_id:int}` and `{ratio:float}` also set
