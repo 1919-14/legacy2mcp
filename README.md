@@ -141,7 +141,7 @@ legacy2mcp start
 
 `legacy2mcp start` asks what you have and runs the right command. No install? `uvx legacy2mcp start` runs it without installing anything. If something doesn't work, `legacy2mcp doctor` checks your install and prints the exact fix.
 
-Or skip the choosing: `legacy2mcp init <anything>` works out what it was given (a WSDL or SOAP endpoint, a REST API with an OpenAPI spec, a plain website, a git repo, a source folder, a WSDL/OpenAPI/Postman/HAR file, an Excel/CSV spreadsheet, a Google Sheets URL, or the *name* of an env var holding a database connection string) and prints what it detected and why.
+Or skip the choosing: `legacy2mcp init <anything>` works out what it was given (a WSDL or SOAP endpoint, a REST API with an OpenAPI spec, a plain website, a git repo, a source folder, a WSDL/OpenAPI/Postman/HAR file, an Excel/CSV spreadsheet, a Google Sheets URL, a Mastodon server, or the *name* of an env var holding a database connection string) and prints what it detected and why.
 
 | You have | Run |
 |---|---|
@@ -153,6 +153,7 @@ Or skip the choosing: `legacy2mcp init <anything>` works out what it was given (
 | A database | `legacy2mcp init --db-dialect <dialect> --db-dsn-env <ENV_VAR>` |
 | An Excel workbook or CSV file | `legacy2mcp init sales.xlsx` |
 | A Google Sheets spreadsheet | `legacy2mcp init "https://docs.google.com/spreadsheets/d/<id>/edit"` (needs `pip install "legacy2mcp[google-sheets]"`) |
+| A Mastodon (fediverse) server | `legacy2mcp init https://mastodon.social` |
 
 For a codebase, open `legacy2mcp-analysis/report.html`, tick the tools you want (read-only tools are ticked for you), export `selections.json`, then:
 

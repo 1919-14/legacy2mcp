@@ -25,6 +25,7 @@ from legacy2mcp.adapters.ims.adapter import ImsAdapter
 from legacy2mcp.adapters.iso8583.adapter import Iso8583Adapter
 from legacy2mcp.adapters.jms.adapter import JmsAdapter
 from legacy2mcp.adapters.ldap.adapter import LdapAdapter
+from legacy2mcp.adapters.mastodon.adapter import MastodonAdapter
 from legacy2mcp.adapters.mongodb.adapter import MongoAdapter
 from legacy2mcp.adapters.mqtt.adapter import MqttAdapter
 from legacy2mcp.adapters.oncrpc.adapter import OncRpcAdapter
@@ -58,6 +59,7 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "iso8583": Iso8583Adapter,
     "jms": JmsAdapter,
     "ldap": LdapAdapter,
+    "mastodon": MastodonAdapter,
     "mongodb": MongoAdapter,
     "mqtt": MqttAdapter,
     "oncrpc": OncRpcAdapter,

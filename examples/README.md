@@ -180,6 +180,18 @@ legacy2mcp inspect --config examples/google_sheets/config.template.yaml
 
 The adapter's tests use a fake Google server, not the real Sheets API.
 
+## Mastodon
+
+| File | What it shows |
+|------|---------------|
+| [`mastodon/config.template.yaml`](mastodon/config.template.yaml) | A template for one server with every tool listed, the optional token and the size limits |
+
+```bash
+legacy2mcp inspect --config examples/mastodon/config.template.yaml
+```
+
+The adapter's tests use a fake Mastodon server with made-up accounts, not a real one.
+
 ## Healthcare messages (HL7 v2)
 
 | File | What it shows |

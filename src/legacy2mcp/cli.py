@@ -693,7 +693,7 @@ def _detect_source(args: argparse.Namespace) -> tuple[str, str]:
 def _resolve_source(args: argparse.Namespace, interactive: bool) -> tuple[str, str]:
     """Return (kind, value): kind is "wsdl" / "rest" / "webpage" / "html_file" / "db" / "github_url" / "local_path" /
     "from_contract", or, from a detected target, also "openapi_url" / "openapi_file" / "postman" / "har" /
-    "spreadsheet" / "google_sheets"."""
+    "spreadsheet" / "google_sheets" / "mastodon"."""
     if getattr(args, "target", None):
         return _detect_source(args)
     if args.wsdl_url:
@@ -934,6 +934,35 @@ def _google_sheets_config(spreadsheet_id: str) -> tuple[dict, list[str]]:
     return config, todos
 
 
+def _mastodon_config(instance: str) -> tuple[dict, list[str]]:
+    """A read-only `type: mastodon` config for one server. Nothing is fetched
+    beyond the instance description `detect` already read."""
+    from legacy2mcp.adapters.mastodon.settings import MASTODON_TOOLS
+
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [{
+            "id": "masto",
+            "type": "mastodon",
+            "config": {"instance": instance, "max_results": 40},
+        }],
+    }
+    todos = [
+        "Most public reads work without a token. If search returns no posts or the public timeline is refused, "
+        "create an access token with only the read scope on the server, put it in an environment variable and add "
+        "`token_env: <that variable's name>` here. Never put the token in this file.",
+        f"Tools: {', '.join(f'masto_{name}' for name in MASTODON_TOOLS)}. To expose fewer, add "
+        f"`tools: [search, account, ...]`. There are no write tools.",
+    ]
+    return config, todos
+
+
+def _mastodon_tool_lines() -> list[str]:
+    from legacy2mcp.adapters.mastodon.settings import MASTODON_TOOLS
+
+    return [f"masto_{name}  (read-only)" for name in MASTODON_TOOLS]
+
+
 def _cmd_init(args: argparse.Namespace) -> None:
     """Point legacy2mcp at a WSDL URL, a REST API URL, a website, or a
     GitHub repo / local path, and write a starter config.yaml. The
@@ -1110,6 +1139,11 @@ def _cmd_init(args: argparse.Namespace) -> None:
             source_label = f"https://docs.google.com/spreadsheets/d/{value}"
             config, todos = _google_sheets_config(value)
 
+        elif kind == "mastodon":
+            source_label = value
+            config, todos = _mastodon_config(value)
+            spreadsheet_tools = _mastodon_tool_lines()  # listed like the spreadsheet adapter's tools
+
         elif kind in ("openapi_file", "postman", "har"):
             source_label = value
             if kind == "openapi_file":
@@ -1188,6 +1222,8 @@ def _cmd_init(args: argparse.Namespace) -> None:
         tool_count = len(adapter_settings["collections"])
     elif adapter_type == "spreadsheet":
         tool_count = len(spreadsheet_sheets) + 1  # one rows tool per sheet, plus describe
+    elif adapter_type == "mastodon":
+        tool_count = len(spreadsheet_tools)
     else:
         tool_count = 1
 

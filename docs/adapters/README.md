@@ -19,6 +19,7 @@ Each page has the setup guide, every config key and the security notes for one t
 | Java RMI | `rmi` | [rmi.md](rmi.md) |
 | JMS | `jms` | [jms.md](jms.md) |
 | LDAP / Active Directory | `ldap` | [ldap.md](ldap.md) |
+| Mastodon (fediverse) | `mastodon` | [mastodon.md](mastodon.md) |
 | Message queues (RabbitMQ, IBM MQ, Kafka, SQS, MSMQ) | `queue` | [queue.md](queue.md) |
 | MongoDB | `mongodb` | [mongodb.md](mongodb.md) |
 | MQTT | `mqtt` | [mqtt.md](mqtt.md) |

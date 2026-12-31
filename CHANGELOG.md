@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Mastodon adapter (`type: mastodon`)** (#600). Read-only tools for one
+  Mastodon (or Mastodon-API) server: search, account lookup, an account's
+  posts, a thread, and the public and hashtag timelines. The server is set in
+  the config, a next-page link to another server is not followed, posts come
+  back as text with their content warning kept separate, and results are
+  capped per post and per call. A token is optional, and a server that needs
+  one gets a message that says so instead of an empty list.
+  `legacy2mcp init <https URL>` picks it when `/api/v2/instance` describes a
+  Mastodon-API server.
+
 - **`analyze` reads saved Access queries** (#70). When VBA code runs a query by
   its name (`DoCmd.OpenQuery "Clear orders"`) and the query is in the repository,
   the flow now shows what it reads or changes instead of "its effects are not

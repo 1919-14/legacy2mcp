@@ -329,6 +329,9 @@ CASES: dict[str, Case] = {
         "insert_orders",
         can_write=False,
     ),
+    "mastodon": Case(
+        lambda *_: {"instance": "https://social.example.invalid"}, "post_status", can_write=False
+    ),
     "mqtt": Case(
         lambda *_: {
             "url_env": "READ_ONLY_TEST_URL",
