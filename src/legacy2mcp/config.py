@@ -51,6 +51,7 @@ from legacy2mcp.adapters.db.settings import (
     DbQuerySettings,
     DbTableSettings,
 )
+from legacy2mcp.adapters.documents.settings import DocumentsAdapterSettings
 from legacy2mcp.adapters.edi.settings import (
     EdiAdapterSettings,
     EdiFolderSettings,
@@ -293,6 +294,7 @@ class AdapterConfig(BaseModel):
         "file_drop",
         "spreadsheet",
         "pdf",
+        "documents",
         "google_sheets",
         "ims",
         "ibmi",
@@ -404,6 +406,11 @@ class AdapterConfig(BaseModel):
         if self.type != "pdf":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'pdf'.")
         return PdfAdapterSettings.model_validate(self.config)
+
+    def documents_settings(self) -> DocumentsAdapterSettings:
+        if self.type != "documents":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'documents'.")
+        return DocumentsAdapterSettings.model_validate(self.config)
 
     def google_sheets_settings(self) -> GoogleSheetsAdapterSettings:
         if self.type != "google_sheets":
