@@ -204,6 +204,12 @@ def _spreadsheet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, A
     return {"path": str(path)}
 
 
+def _jsonl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    path = tmp_path / "orders.jsonl"
+    path.write_text('{"id": 1, "item": "bolt"}\n', encoding="utf-8")
+    return {"path": str(path)}
+
+
 # --- one entry per adapter type -------------------------------------------------
 
 CASES: dict[str, Case] = {
@@ -309,6 +315,7 @@ CASES: dict[str, Case] = {
         lambda *_: {"url_env": "READ_ONLY_TEST_URL", "destinations": [{"name": "orders"}]},
         "send_orders",
     ),
+    "jsonl": Case(_jsonl, "delete_rows", can_write=False),
     "ldap": Case(
         lambda *_: {
             "url_env": "READ_ONLY_TEST_URL",

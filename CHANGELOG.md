@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **JSON Lines adapter (`type: jsonl`)** (#585). `legacy2mcp init export.jsonl`
+  turns a `.jsonl` or `.ndjson` file into two read-only tools: `<id>_describe` and
+  `<id>_rows`, with the spreadsheet adapter's filters. Nested fields are dotted
+  paths (`customer.country`), and a dot inside a key is written `\.`. A `.json` file
+  holding an array of objects works through config. Bad lines are skipped and
+  counted, and rows and bytes per call are capped. See
+  [docs/adapters/jsonl.md](docs/adapters/jsonl.md).
+
 - **`analyze` reads saved Access queries** (#70). When VBA code runs a query by
   its name (`DoCmd.OpenQuery "Clear orders"`) and the query is in the repository,
   the flow now shows what it reads or changes instead of "its effects are not
@@ -33,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   caller still gets the same `Unknown tool` answer.
 
 ### Fixed
+- **Filters on large whole numbers are exact** in the spreadsheet and Google Sheets
+  adapters. A number over 2^53, such as a 64-bit id, was rounded before it was
+  compared, so `eq` missed its row.
 - **SOAP tools can send XML attributes** (#572). A type's attributes, such as the
   currency of an amount, are now properties of the tool schema, so an operation
   with a required one can be called. An attribute that shares its name with an

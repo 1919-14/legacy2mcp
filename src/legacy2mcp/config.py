@@ -118,6 +118,7 @@ from legacy2mcp.adapters.jms.settings import (
     JmsDestinationSettings,
     JmsFieldSettings,
 )
+from legacy2mcp.adapters.jsonl.settings import JsonlAdapterSettings
 from legacy2mcp.adapters.ldap.settings import (
     _LDAP_ATTRIBUTE_NAME,
     LDAP_OPERATIONS,
@@ -292,6 +293,7 @@ class AdapterConfig(BaseModel):
         "iso8583",
         "file_drop",
         "spreadsheet",
+        "jsonl",
         "pdf",
         "google_sheets",
         "ims",
@@ -399,6 +401,11 @@ class AdapterConfig(BaseModel):
         if self.type != "spreadsheet":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'spreadsheet'.")
         return SpreadsheetAdapterSettings.model_validate(self.config)
+
+    def jsonl_settings(self) -> JsonlAdapterSettings:
+        if self.type != "jsonl":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'jsonl'.")
+        return JsonlAdapterSettings.model_validate(self.config)
 
     def pdf_settings(self) -> PdfAdapterSettings:
         if self.type != "pdf":

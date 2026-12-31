@@ -693,7 +693,7 @@ def _detect_source(args: argparse.Namespace) -> tuple[str, str]:
 def _resolve_source(args: argparse.Namespace, interactive: bool) -> tuple[str, str]:
     """Return (kind, value): kind is "wsdl" / "rest" / "webpage" / "html_file" / "db" / "github_url" / "local_path" /
     "from_contract", or, from a detected target, also "openapi_url" / "openapi_file" / "postman" / "har" /
-    "spreadsheet" / "google_sheets"."""
+    "spreadsheet" / "jsonl" / "google_sheets"."""
     if getattr(args, "target", None):
         return _detect_source(args)
     if args.wsdl_url:
@@ -888,6 +888,39 @@ def _spreadsheet_config(path: str) -> tuple[dict, list[str]]:
     return config, todos
 
 
+def _jsonl_config(path: str) -> tuple[dict, list[str]]:
+    """A read-only `type: jsonl` config for a JSON Lines file, after checking
+    that it holds at least one object."""
+    from legacy2mcp.adapters.base import AdapterError
+    from legacy2mcp.adapters.jsonl.adapter import JsonlAdapter
+    from legacy2mcp.config import JsonlAdapterSettings
+
+    adapter_id = re.sub(r"[^a-z0-9]+", "_", Path(path).stem.lower()).strip("_") or "data"
+    if adapter_id[0].isdigit():
+        adapter_id = f"d_{adapter_id}"
+    adapter_id = adapter_id[:64 - len("_describe")].rstrip("_")  # tool names are at most 64 characters
+    try:
+        described = JsonlAdapter(adapter_id, JsonlAdapterSettings(path=path))._describe()
+    except (AdapterError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    count, skipped = described["row_count"], described["skipped"]
+    if skipped and not count:
+        print(f"error: '{Path(path).name}' has no line that is a JSON object; expected one object per line.",
+              file=sys.stderr)
+        sys.exit(1)
+    skipped_text = f", {skipped} line{'' if skipped == 1 else 's'} skipped" if skipped else ""
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [{"id": adapter_id, "type": "jsonl", "config": {"path": path}}],
+        "_jsonl_tools": [
+            f"{adapter_id}_describe  (fields, row count and skipped lines)",
+            f"{adapter_id}_rows  ({count} row{'' if count == 1 else 's'}{skipped_text})",
+        ],
+    }
+    return config, []
+
+
 def _pdf_config(path: str) -> tuple[dict, list[str]]:
     import glob as _glob
 
@@ -1018,7 +1051,7 @@ def _cmd_init(args: argparse.Namespace) -> None:
 
     cloned_path = None
     spreadsheet_sheets: list[str] = []
-    spreadsheet_tools: list[str] = []
+    file_tools: list[str] = []
     try:
         if kind == "wsdl":
             operations, attribute_todos = _introspect_soap_operations(value, auth_file_path)
@@ -1104,7 +1137,12 @@ def _cmd_init(args: argparse.Namespace) -> None:
             source_label = value
             config, todos = _spreadsheet_config(value)
             spreadsheet_sheets = config.pop("_spreadsheet_sheets")
-            spreadsheet_tools = config.pop("_spreadsheet_tools")
+            file_tools = config.pop("_spreadsheet_tools")
+
+        elif kind == "jsonl":
+            source_label = value
+            config, todos = _jsonl_config(value)
+            file_tools = config.pop("_jsonl_tools")
 
         elif kind == "google_sheets":
             source_label = f"https://docs.google.com/spreadsheets/d/{value}"
@@ -1188,19 +1226,21 @@ def _cmd_init(args: argparse.Namespace) -> None:
         tool_count = len(adapter_settings["collections"])
     elif adapter_type == "spreadsheet":
         tool_count = len(spreadsheet_sheets) + 1  # one rows tool per sheet, plus describe
+    elif adapter_type == "jsonl":
+        tool_count = len(file_tools)
     else:
         tool_count = 1
 
     print(f"Wrote {out_path} ({adapter_type} adapter, {tool_count} tool source(s) detected).", file=sys.stderr)
     if html_path is not None:
         print(f"Wrote {html_path} -- a plain-English summary of what this MCP server does.", file=sys.stderr)
-    if spreadsheet_tools:
+    if file_tools:
         print("Read-only tools:", file=sys.stderr)
-        for line in spreadsheet_tools:
+        for line in file_tools:
             print(f"  - {line}", file=sys.stderr)
     if todos:
         print(f"{len(todos)} TODO(s) left in the file -- review before running.", file=sys.stderr)
-    if spreadsheet_tools:
+    if file_tools:
         print("Next: paste the client config below into your MCP client, and ask about the data.", file=sys.stderr)
     else:
         print(f"Next: legacy2mcp inspect --config {out_path}", file=sys.stderr)
@@ -1563,7 +1603,7 @@ def main(argv: list[str] | None = None) -> None:
         help=(
             "What to point at; legacy2mcp works out which kind it is. A URL (SOAP/WSDL, REST with an "
             "OpenAPI spec, a Google Sheets spreadsheet, or a plain website), a git repo URL, a folder of source code, a file (WSDL, "
-            "OpenAPI, Postman, HAR, contract.yaml, saved HTML page), or the NAME of an environment variable "
+            "OpenAPI, Postman, HAR, contract.yaml, saved HTML page, Excel/CSV, JSON Lines), or the NAME of an environment variable "
             "holding a database connection string. Prints what it detected and why. Use the flags below "
             "instead to force a choice."
         ),
