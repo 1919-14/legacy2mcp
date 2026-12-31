@@ -40,6 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   caller still gets the same `Unknown tool` answer.
 
 ### Fixed
+- **`analyze` reports a query that moves a sequence as a write**: `NEXT VALUE FOR`,
+  Oracle's `NEXTVAL`, PostgreSQL's `nextval()` and `setval()`, and Firebird's `GEN_ID()`
+  were reported as reads, also in PL/SQL and T-SQL routines, so their tools could be
+  selected by default. `currval` and `GEN_ID(name, 0)`, which only look at the value,
+  are still reads.
 - **SOAP tools can send XML attributes** (#572). A type's attributes, such as the
   currency of an amount, are now properties of the tool schema, so an operation
   with a required one can be called. An attribute that shares its name with an
