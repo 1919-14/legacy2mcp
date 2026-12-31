@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from legacy2mcp.adapters.base import BaseAdapter
 from legacy2mcp.adapters.cassandra.adapter import CassandraAdapter
+from legacy2mcp.adapters.com.adapter import ComAdapter
 from legacy2mcp.adapters.corba.adapter import CorbaAdapter
 from legacy2mcp.adapters.db.adapter import DbAdapter
 from legacy2mcp.adapters.edi.adapter import EdiAdapter
@@ -42,6 +43,7 @@ from legacy2mcp.adapters.tn3270.adapter import Tn3270Adapter
 ADAPTERS: dict[str, type[BaseAdapter]] = {
     "cassandra": CassandraAdapter,
     "corba": CorbaAdapter,
+    "com": ComAdapter,
     "db": DbAdapter,
     "edi": EdiAdapter,
     "email": EmailAdapter,

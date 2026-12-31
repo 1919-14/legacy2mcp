@@ -41,6 +41,7 @@ from legacy2mcp.adapters.cassandra.settings import (
     CassandraAdapterSettings,
     CassandraTableSettings,
 )
+from legacy2mcp.adapters.com.settings import ComAdapterSettings
 from legacy2mcp.adapters.corba.settings import CorbaAdapterSettings
 from legacy2mcp.adapters.db.settings import (
     PROCEDURE_NAME_PATTERN,
@@ -271,6 +272,7 @@ class AdapterConfig(BaseModel):
         "sap_rfc",
         "rmi",
         "corba",
+        "com",
         "graphql",
         "elasticsearch",
         "redis",
@@ -313,12 +315,19 @@ class AdapterConfig(BaseModel):
             self.rmi_settings()
         if self.type == "corba":
             self.corba_settings()
+        if self.type == "com":
+            self.com_settings()
         return self
 
     def corba_settings(self) -> CorbaAdapterSettings:
         if self.type != "corba":
             raise ValueError(f"Adapter '{self.id}' is not CORBA.")
         return CorbaAdapterSettings.model_validate(self.config)
+
+    def com_settings(self) -> ComAdapterSettings:
+        if self.type != "com":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'com'.")
+        return ComAdapterSettings.model_validate(self.config)
 
     def rmi_settings(self) -> RmiAdapterSettings:
         if self.type != "rmi":

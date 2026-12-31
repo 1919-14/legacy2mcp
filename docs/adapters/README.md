@@ -34,3 +34,4 @@ Each page has the setup guide, every config key and the security notes for one t
 | SWIFT MT | `swift_mt` | [swift_mt.md](swift_mt.md) |
 | Email (IMAP) | `email` | [email.md](email.md) |
 | TN3270 (IBM mainframe terminal) | `tn3270` | [tn3270.md](tn3270.md) |
+| Windows COM | `com` | [com.md](com.md) |
