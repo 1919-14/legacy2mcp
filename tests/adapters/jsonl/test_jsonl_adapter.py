@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
@@ -290,11 +292,17 @@ def test_many_fields_are_capped_but_still_usable(tmp_path):
         _rows(a, filters=[_filter("typo", "eq", 1)])
 
 
-def test_file_size_cap_and_timeout(tickets):
+def test_file_size_cap(tickets):
     with pytest.raises(AdapterError, match="max_file_bytes"):
         _adapter(tickets, max_file_bytes=10).discover_tools()
+
+
+def test_timeout(tickets, monkeypatch):
+    # A clock that moves one second per look: the real one is too coarse on Windows.
+    monkeypatch.setattr(jsonl, "time", SimpleNamespace(monotonic=itertools.count().__next__))
     with pytest.raises(AdapterError, match="timeout_seconds"):
-        _adapter(tickets, timeout_seconds=1e-9).discover_tools()
+        _adapter(tickets, timeout_seconds=1.5).discover_tools()
+    assert len(_adapter(tickets, timeout_seconds=60).discover_tools()) == 2
 
 
 def test_file_changes_are_picked_up(tickets):
