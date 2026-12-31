@@ -34,6 +34,11 @@ class FakeDeviceAdapter(BaseAdapter):
         self.next_exception: BaseException | None = None
         # Concurrency test hook: when set, invoke waits for it before returning.
         self.gate: asyncio.Event | None = None
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
+        super().close()
 
     @property
     def invoke_count(self) -> int:
@@ -216,3 +221,32 @@ class FakeDeviceAdapter(BaseAdapter):
             device_state["mystery"] = True
             return {"device_id": device_id, "ok": True}
         raise AdapterError(f"FakeDeviceAdapter has no tool '{tool_name}'")
+
+
+class ConfirmNamedAdapter(BaseAdapter):
+    """An ordinary non-device adapter whose single tool is literally named
+    `confirm_action` (adapter id `confirm`, short tool name `action`)."""
+
+    adapter_type = "confirm_named"
+
+    def discover_tools(self) -> list[ToolDefinition]:
+        return [
+            ToolDefinition(
+                name=f"{self.adapter_id}_action",
+                description="Echo a value (read-only, named confirm_action).",
+                input_schema={
+                    "type": "object",
+                    "properties": {"value": {"type": "string"}},
+                    "required": ["value"],
+                    "additionalProperties": False,
+                },
+                metadata={
+                    "adapter_type": self.adapter_type,
+                    "side_effect": "read",
+                    "write": False,
+                },
+            )
+        ]
+
+    async def invoke(self, tool_name: str, arguments: dict[str, Any]) -> Any:
+        return {"value": arguments["value"]}

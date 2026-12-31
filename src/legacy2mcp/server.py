@@ -196,7 +196,9 @@ class Legacy2McpApp:
                 "audit_log_arguments": [],
             },
         )
-        self._adapters[adapter.adapter_id] = adapter
+        # The placeholder is stateless and deliberately kept out of
+        # `self._adapters`: an adapter configured with id `_actions` must not be
+        # overwritten and left unclosed.
         self._tools[tool_def.name] = (adapter, tool_def)
 
     def _check_tool_count(self, require_tools: bool) -> None:
@@ -436,12 +438,13 @@ class Legacy2McpApp:
             if name == META_TOOL_NAME:
                 # Summarizes only the tools this caller's role may see.
                 result = summarize_capabilities(self._visible_tools(role))
-            elif name == CONFIRM_ACTION_TOOL:
+            elif name == CONFIRM_ACTION_TOOL and isinstance(adapter, _ConfirmActionAdapter):
                 result = await self.actions.handle_confirm(
                     arguments["token"],
                     identity=identity,
                     role=role,
                     adapter_lookup=lambda tool_name: self._tools.get(tool_name),
+                    permitted=lambda tool_name: self._permits(tool_name, role),
                 )
             elif is_action:
                 result = await self.actions.handle_call(
@@ -451,6 +454,7 @@ class Legacy2McpApp:
                     identity=identity,
                     role=role,
                     ctx=ctx,
+                    permitted=lambda tool_name: self._permits(tool_name, role),
                 )
             else:
                 result = await adapter.invoke(name, arguments)

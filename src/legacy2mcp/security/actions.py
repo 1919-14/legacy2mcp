@@ -181,6 +181,11 @@ class _PendingAction:
 class _ClosedToken:
     reason: str  # "used" | "expired" | "cancelled"
     prune_at: float
+    # The action the token belonged to, so a refusal for a known closed token
+    # keeps the tool, risk and device in the audit log.
+    tool_name: str | None = None
+    risk: str | None = None
+    device: str | None = None
 
 
 def _elicitation_supported(ctx: Any) -> bool:
@@ -218,6 +223,10 @@ class ActionGuard:
         self._lock = threading.RLock()
         self._signal_stopped = False
         self._signal_handlers_installed = False
+        # Incremented every time an active emergency stop is observed, so a
+        # pending elicitation that was answered after a stop (even if the stop
+        # was later cleared, e.g. the sentinel file removed) is refused.
+        self._stop_generation = 0
 
     # -- registration --------------------------------------------------------
 
@@ -422,33 +431,63 @@ class ActionGuard:
         if not sentinel:
             return False
         try:
-            return Path(sentinel).exists()
-        except OSError as exc:
+            # `Path.exists()` swallows ValueError (for example a NUL byte in the
+            # path) and reports False; `stat()` lets us treat any failure other
+            # than "the file is not there" as an active stop.
+            Path(sentinel).stat()
+        except FileNotFoundError:
+            return False
+        except (OSError, ValueError) as exc:
             logger.warning(
                 "Could not check the emergency-stop file '%s' (%s); treating it as present.",
                 sentinel,
                 exc,
             )
             return True
+        return True
 
     def is_emergency_stopped(self) -> bool:
         stopped = self._stop_active()
         if stopped:
+            with self._lock:
+                self._stop_generation += 1
             self._end_pending_for_stop()
         return stopped
+
+    def _stop_generation_now(self) -> int:
+        with self._lock:
+            return self._stop_generation
+
+    def _stop_observed_since(self, generation: int | None) -> bool:
+        """Whether a stop was observed after `generation` was captured. Used by
+        pending confirmations so a transient stop (for example a sentinel file
+        created and removed) still invalidates them."""
+        if generation is None:
+            return False
+        return self._stop_generation_now() != generation
 
     def _end_pending_for_stop(self) -> None:
         now = self._clock()
         with self._lock:
             for pending in self._pending.values():
-                self._remember_closed(pending.fingerprint, "cancelled", now)
+                self._remember_closed(pending.fingerprint, "cancelled", now, pending)
             self._pending.clear()
 
     # -- token bookkeeping ---------------------------------------------------
 
-    def _remember_closed(self, fingerprint: str, reason: str, now: float) -> None:
+    def _remember_closed(
+        self,
+        fingerprint: str,
+        reason: str,
+        now: float,
+        pending: _PendingAction | None = None,
+    ) -> None:
         self._closed_tokens[fingerprint] = _ClosedToken(
-            reason=reason, prune_at=now + CLOSED_TOKEN_RETENTION_SECONDS
+            reason=reason,
+            prune_at=now + CLOSED_TOKEN_RETENTION_SECONDS,
+            tool_name=pending.tool_name if pending is not None else None,
+            risk=pending.risk.value if pending is not None else None,
+            device=pending.device if pending is not None else None,
         )
         if len(self._closed_tokens) > MAX_USED_TOKENS:
             # Keep the newest entries; the exact old reason stops mattering.
@@ -464,14 +503,10 @@ class ActionGuard:
         ]
         for token in expired:
             pending = self._pending.pop(token)
-            self._remember_closed(pending.fingerprint, "expired", now)
+            self._remember_closed(pending.fingerprint, "expired", now, pending)
         for fingerprint, closed in list(self._closed_tokens.items()):
             if now > closed.prune_at:
                 self._closed_tokens.pop(fingerprint, None)
-
-    def _closed_reason(self, fingerprint: str) -> str | None:
-        closed = self._closed_tokens.get(fingerprint)
-        return closed.reason if closed is not None else None
 
     # -- audit helpers -------------------------------------------------------
 
@@ -648,12 +683,15 @@ class ActionGuard:
         identity: str,
         role: str | None,
         ctx: Any = None,
+        permitted: Callable[[str], bool] | None = None,
     ) -> dict[str, Any]:
         """Handle a direct call to a registered action tool.
 
         Arguments have already been validated against the tool's schema by the
-        server. Returns a JSON-serializable result or raises ActionRefused /
-        the adapter's exception.
+        server. `permitted`, when given, filters the read tools suggested for
+        an unknown outcome to the ones the current caller may use. Returns a
+        JSON-serializable result or raises ActionRefused / the adapter's
+        exception.
         """
         action = self._registered.get(tool_def.name)
         if action is None:
@@ -722,6 +760,7 @@ class ActionGuard:
                 device=device_hint,
                 identity=identity,
                 method="direct",
+                permitted=permitted,
             )
 
         # high risk: confirmation is mandatory
@@ -746,6 +785,7 @@ class ActionGuard:
             method="elicitation",
             arguments=logged_arguments,
         )
+        stop_generation = self._stop_generation_now()
         accepted, reason, error = await self._elicit(ctx, action, summary, device_hint)
         if not accepted:
             message = self._elicitation_refusal_message(reason)
@@ -757,6 +797,22 @@ class ActionGuard:
                 method="elicitation",
                 reason=reason,
                 message=message,
+                arguments=logged_arguments,
+            )
+        # A stop observed while the human was being asked ends this pending
+        # confirmation too, even if the stop has since been cleared.
+        if self.is_emergency_stopped() or self._stop_generation_now() != stop_generation:
+            raise self._refuse(
+                tool=action.tool_name,
+                risk=action.risk.value,
+                identity=identity,
+                device=device_hint,
+                method="elicitation",
+                reason="emergency_stop",
+                message=(
+                    "Emergency stop was activated while the confirmation was pending: the "
+                    "action was refused and nothing was sent to the device."
+                ),
                 arguments=logged_arguments,
             )
         self._audit_pre(
@@ -774,6 +830,8 @@ class ActionGuard:
             device=device_hint,
             identity=identity,
             method="elicitation",
+            permitted=permitted,
+            stop_generation=stop_generation,
         )
 
     def _prepare_token(
@@ -905,12 +963,15 @@ class ActionGuard:
         role: str | None,
         adapter_lookup: Callable[[str], tuple[BaseAdapter, ToolDefinition] | None],
         arguments: dict[str, Any] | None = None,
+        permitted: Callable[[str], bool] | None = None,
     ) -> dict[str, Any]:
         """Complete a `high` action prepared with `confirmation: tool_call`.
 
         Tokens are single-use and bound to the tool, canonical arguments, caller
         identity/role, device and expiry. Confirmation atomically consumes the
         token and re-runs every gate before invoking the adapter once.
+        `permitted`, when given, filters the read tools suggested for an unknown
+        outcome to the ones the current caller may use.
         """
         fingerprint = token_fingerprint(token if isinstance(token, str) else str(token))
         now = self._clock()
@@ -918,9 +979,19 @@ class ActionGuard:
         if self.is_emergency_stopped():
             with self._lock:
                 pending = self._pending.get(token) if isinstance(token, str) else None
-            tool = pending.tool_name if pending else CONFIRM_ACTION_TOOL
-            risk = pending.risk.value if pending else "unknown"
-            device = pending.device if pending else None
+                closed = self._closed_tokens.get(fingerprint)
+            if pending is not None:
+                tool = pending.tool_name
+                risk = pending.risk.value
+                device = pending.device
+            elif closed is not None and closed.tool_name is not None:
+                tool = closed.tool_name
+                risk = closed.risk or "unknown"
+                device = closed.device
+            else:
+                tool = CONFIRM_ACTION_TOOL
+                risk = "unknown"
+                device = None
             raise self._refuse(
                 tool=tool,
                 risk=risk,
@@ -935,32 +1006,38 @@ class ActionGuard:
                 ),
             )
 
+        stop_generation = self._stop_generation_now()
         pending: _PendingAction | None = None
         with self._lock:
             self._prune_locked(now)
             if isinstance(token, str):
                 pending = self._pending.get(token)
             if pending is None:
-                closed = self._closed_reason(fingerprint)
-                if closed == "used":
+                closed = self._closed_tokens.get(fingerprint)
+                if closed is not None and closed.reason == "used":
                     reason = "token_replayed"
                     message = "This confirmation token has already been used."
-                elif closed == "expired":
+                elif closed is not None and closed.reason == "expired":
                     reason = "token_expired"
                     message = "This confirmation token has expired."
-                elif closed == "cancelled":
+                elif closed is not None and closed.reason == "cancelled":
                     reason = "token_cancelled"
                     message = "This confirmation token was cancelled by an emergency stop."
                 else:
                     reason = "unknown_token"
                     message = "Unknown confirmation token."
-                tool = CONFIRM_ACTION_TOOL
-                risk = "unknown"
-                device = None
+                if closed is not None and closed.tool_name is not None:
+                    tool = closed.tool_name
+                    risk = closed.risk or "unknown"
+                    device = closed.device
+                else:
+                    tool = CONFIRM_ACTION_TOOL
+                    risk = "unknown"
+                    device = None
                 method = "tool_call"
             elif now > pending.expires_at:
                 self._pending.pop(token, None)
-                self._remember_closed(fingerprint, "expired", now)
+                self._remember_closed(fingerprint, "expired", now, pending)
                 raise self._refuse(
                     tool=pending.tool_name,
                     risk=pending.risk.value,
@@ -1016,7 +1093,7 @@ class ActionGuard:
             else:
                 # Atomically claim: a concurrent confirm sees no token and fails.
                 pending = self._pending.pop(token)
-                self._remember_closed(fingerprint, "used", now)
+                self._remember_closed(fingerprint, "used", now, pending)
 
         if pending is None:
             raise self._refuse(
@@ -1090,6 +1167,8 @@ class ActionGuard:
             identity=identity,
             method="tool_call",
             fingerprint=fingerprint,
+            permitted=permitted,
+            stop_generation=stop_generation,
         )
 
     # -- execution -----------------------------------------------------------
@@ -1104,10 +1183,12 @@ class ActionGuard:
         identity: str,
         method: str,
         fingerprint: str | None = None,
+        permitted: Callable[[str], bool] | None = None,
+        stop_generation: int | None = None,
     ) -> dict[str, Any]:
         logged_arguments = self._logged_arguments(action, arguments)
 
-        if self.is_emergency_stopped():
+        if self._stop_observed_since(stop_generation) or self.is_emergency_stopped():
             raise self._refuse(
                 tool=action.tool_name,
                 risk=action.risk.value,
@@ -1136,7 +1217,7 @@ class ActionGuard:
         )
 
         # Checked once more immediately before the adapter call.
-        if self.is_emergency_stopped():
+        if self._stop_observed_since(stop_generation) or self.is_emergency_stopped():
             raise self._refuse(
                 tool=action.tool_name,
                 risk=action.risk.value,
@@ -1155,6 +1236,23 @@ class ActionGuard:
         started_at = self._clock()
         try:
             result = await adapter.invoke(action.tool_name, arguments)
+        except asyncio.CancelledError:
+            # The request was cancelled while waiting for the device. The
+            # command may already have reached it, so record an unknown outcome
+            # (the token has already been consumed) and re-raise cancellation.
+            duration_ms = round((self._clock() - started_at) * 1000, 2)
+            self._audit_post(
+                "action_unknown",
+                tool=action.tool_name,
+                risk=action.risk.value,
+                identity=identity,
+                device=device,
+                method=method,
+                fingerprint=fingerprint,
+                error="Cancelled while waiting for the device; outcome is unknown.",
+                duration_ms=duration_ms,
+            )
+            raise
         except Exception as exc:
             duration_ms = round((self._clock() - started_at) * 1000, 2)
             loggable = action.loggable_arguments
@@ -1180,6 +1278,8 @@ class ActionGuard:
                     duration_ms=duration_ms,
                 )
                 read_tools = self._read_tools.get(action.adapter_id, [])
+                if permitted is not None:
+                    read_tools = [name for name in read_tools if permitted(name)]
                 return {
                     "status": "unknown",
                     "tool": action.tool_name,

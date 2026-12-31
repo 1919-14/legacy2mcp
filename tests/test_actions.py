@@ -31,9 +31,15 @@ from legacy2mcp.config import (
     ServerConfig,
     load_config,
 )
-from legacy2mcp.security.actions import ActionRefused, RiskLevel, token_fingerprint
+from legacy2mcp.security.actions import (
+    ActionGuard,
+    ActionRefused,
+    RiskLevel,
+    token_fingerprint,
+)
+from legacy2mcp.security.audit import AuditLogger
 from legacy2mcp.server import Legacy2McpApp
-from tests.fake_device_adapter import DEVICE_ID, FakeDeviceAdapter
+from tests.fake_device_adapter import DEVICE_ID, ConfirmNamedAdapter, FakeDeviceAdapter
 
 OPERATOR = "stdio:operator"
 
@@ -48,6 +54,7 @@ def _config(
     endpoints=None,
     allow_writes=False,
     adapter_id="home",
+    adapter_authorization=None,
 ):
     if endpoints is not None:
         adapter = AdapterConfig(
@@ -58,6 +65,7 @@ def _config(
                 "allow_write_operations": allow_writes,
                 "endpoints": endpoints,
             },
+            authorization=adapter_authorization,
             actions=actions,
         )
     else:
@@ -65,6 +73,7 @@ def _config(
             id=adapter_id,
             type="rest",
             config={"base_url": "http://127.0.0.1:9"},
+            authorization=adapter_authorization,
             actions=actions,
         )
     return Legacy2McpConfig(
@@ -372,9 +381,16 @@ async def test_high_risk_tool_call_flow_is_single_use_and_bound(monkeypatch, tmp
             if line["event"] == "tool_call_start" and line["tool"] == "confirm_action"
         ]
         assert confirm_starts and confirm_starts[0]["arguments"] == {"token": "[redacted]"}
-        assert any(
-            line["event"] == "action_refusal" and line["reason"] == "token_replayed" for line in lines
+        replay_refusal = next(
+            line
+            for line in lines
+            if line["event"] == "action_refusal" and line["reason"] == "token_replayed"
         )
+        # A known closed token keeps the action's audit context.
+        assert replay_refusal["tool"] == "home_unlock_door"
+        assert replay_refusal["risk"] == "high"
+        assert replay_refusal["device"] == DEVICE_ID
+        assert replay_refusal["token_fingerprint"] == token_fingerprint(token)
         confirm_event = next(line for line in lines if line["event"] == "action_confirm")
         assert confirm_event["token_fingerprint"] == token_fingerprint(token)
         assert confirm_event["method"] == "tool_call"
@@ -420,6 +436,9 @@ async def test_confirm_token_expires(monkeypatch, tmp_path):
         refusals = [line for line in _lines(tmp_path) if line["event"] == "action_refusal"]
         assert refusals[-1]["reason"] == "token_expired"
         assert refusals[-1]["token_fingerprint"] == token_fingerprint(token)
+        assert refusals[-1]["tool"] == "home_unlock_door"
+        assert refusals[-1]["risk"] == "high"
+        assert refusals[-1]["device"] == DEVICE_ID
     finally:
         app.close()
 
@@ -724,7 +743,7 @@ async def test_dry_run_sends_nothing_for_low_and_high_actions(monkeypatch, tmp_p
     assert len(dry_events) == 3
     assert [e["risk"] for e in dry_events] == ["low", "high", "low"]
     assert not any(
-        line["event"] in {"action_dispatch", "action_confirmation", "action_prepare"} for line in lines
+        line["event"] in {"action_dispatch", "action_confirm", "action_prepare"} for line in lines
     )
 
 
@@ -789,6 +808,14 @@ async def test_emergency_stop_sentinel_file_works_without_restart_and_ends_pendi
         with pytest.raises(ValueError, match="cancelled"):
             await _call(app, "confirm_action", {"token": token})
         assert fake.action_invoke_count == 0
+        cancelled_refusal = next(
+            line
+            for line in _lines(tmp_path)
+            if line["event"] == "action_refusal" and line["reason"] == "token_cancelled"
+        )
+        assert cancelled_refusal["tool"] == "home_unlock_door"
+        assert cancelled_refusal["risk"] == "high"
+        assert cancelled_refusal["device"] == DEVICE_ID
 
         # A fresh prepare/confirm works again once the stop is cleared.
         prepared = await _call(app, "home_unlock_door", {"device_id": DEVICE_ID})
@@ -885,3 +912,168 @@ async def test_a_failing_call_start_audit_refuses_the_action(monkeypatch, tmp_pa
         assert fake.action_invoke_count == 0
     finally:
         app.close()
+
+
+# --- review follow-ups ------------------------------------------------------
+
+
+async def test_ordinary_adapter_tool_named_confirm_action_is_not_intercepted(
+    monkeypatch, tmp_path
+):
+    adapter = ConfirmNamedAdapter("confirm", {})
+    monkeypatch.setattr(server_module, "build_adapter", lambda cfg: adapter)
+    app = Legacy2McpApp(_config(tmp_path, None, adapter_id="confirm"))
+    try:
+        assert app._tools["confirm_action"][0] is adapter
+        result = await _call(app, "confirm_action", {"value": "hello"})
+        assert result == {"value": "hello"}
+    finally:
+        app.close()
+
+
+async def test_adapter_with_reserved_actions_id_is_kept_and_closed(monkeypatch, tmp_path):
+    actions = {"unlock_door": ActionPolicyConfig(confirmation="tool_call")}
+    app, fake = _app(monkeypatch, tmp_path, actions, adapter_id="_actions")
+    try:
+        assert app._adapters["_actions"] is fake
+        assert app._tools["confirm_action"][0] is not fake
+
+        prepared = await _call(app, "_actions_unlock_door", {"device_id": DEVICE_ID})
+        assert prepared["status"] == "confirmation_required"
+        result = await _call(app, "confirm_action", {"token": prepared["token"]})
+        assert result["status"] == "completed"
+        assert fake.action_invoke_count == 1
+    finally:
+        app.close()
+    assert fake.closed is True
+
+
+async def test_unknown_check_with_is_filtered_by_caller_role(monkeypatch, tmp_path):
+    adapter_authorization = {
+        "roles": {
+            "operator": ["get_lock_state", "set_thermostat"],
+            "admin": ["*"],
+        }
+    }
+    app, fake = _app(
+        monkeypatch,
+        tmp_path,
+        {"set_thermostat": ActionPolicyConfig()},
+        adapter_authorization=adapter_authorization,
+    )
+    try:
+        fake.next_exception = TimeoutError("device did not answer")
+        operator_result = await _call(
+            app, "home_set_thermostat", {"device_id": DEVICE_ID, "temperature": 22}
+        )
+        assert operator_result["status"] == "unknown"
+        assert operator_result["check_with"] == ["home_get_lock_state"]
+
+        fake.next_exception = TimeoutError("device did not answer")
+        admin_result = await _call(
+            app,
+            "home_set_thermostat",
+            {"device_id": DEVICE_ID, "temperature": 22},
+            identity="stdio:admin",
+            role="admin",
+        )
+        assert admin_result["status"] == "unknown"
+        assert set(admin_result["check_with"]) == {
+            "home_get_lock_state",
+            "home_get_robot_position",
+        }
+    finally:
+        app.close()
+
+
+async def test_elicit_confirmation_refused_if_stop_observed_while_pending(
+    monkeypatch, tmp_path
+):
+    sentinel = tmp_path / "estop"
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def callback(context, params):
+        started.set()
+        await release.wait()
+        return server_mcp_types().ElicitResult(action="accept", content={"confirm": True})
+
+    app, fake = _app(
+        monkeypatch,
+        tmp_path,
+        {"unlock_door": ActionPolicyConfig()},
+        security_actions=ActionsConfig(emergency_stop_file=str(sentinel)),
+    )
+    try:
+        async def body(session):
+            call = asyncio.create_task(
+                session.call_tool("home_unlock_door", {"device_id": DEVICE_ID})
+            )
+            await started.wait()
+            sentinel.write_text("stop", encoding="utf-8")
+            assert app.actions.is_emergency_stopped() is True
+            sentinel.unlink()
+            assert app.actions.is_emergency_stopped() is False
+            release.set()
+            return await call
+
+        result = await _stdio_session(app, body, elicitation_callback=callback)
+        assert result.is_error is True
+        assert "Emergency stop" in result.content[0].text
+        assert fake.action_invoke_count == 0
+        lines = _lines(tmp_path)
+        refusal = next(
+            line
+            for line in lines
+            if line["event"] == "action_refusal" and line["reason"] == "emergency_stop"
+        )
+        assert refusal["tool"] == "home_unlock_door"
+        assert refusal["method"] == "elicitation"
+        assert not any(line["event"] == "action_dispatch" for line in lines)
+    finally:
+        app.close()
+
+
+async def test_cancelled_action_is_audited_as_unknown_and_token_stays_consumed(
+    monkeypatch, tmp_path
+):
+    actions = {"unlock_door": ActionPolicyConfig(confirmation="tool_call")}
+    app, fake = _app(monkeypatch, tmp_path, actions)
+    try:
+        prepared = await _call(app, "home_unlock_door", {"device_id": DEVICE_ID})
+        token = prepared["token"]
+        gate = asyncio.Event()
+        fake.gate = gate
+
+        task = asyncio.create_task(_call(app, "confirm_action", {"token": token}))
+        for _ in range(200):
+            if fake.action_invoke_count == 1:
+                break
+            await asyncio.sleep(0.01)
+        assert fake.action_invoke_count == 1
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        lines = _lines(tmp_path)
+        unknown = next(line for line in lines if line["event"] == "action_unknown")
+        assert "Cancelled" in unknown["error"]
+        assert unknown["tool"] == "home_unlock_door"
+        assert unknown["risk"] == "high"
+        assert unknown["device"] == DEVICE_ID
+        with pytest.raises(ValueError, match="already been used"):
+            await _call(app, "confirm_action", {"token": token})
+        assert fake.action_invoke_count == 1
+    finally:
+        app.close()
+
+
+def test_nul_stop_file_is_rejected_and_malformed_path_is_an_active_stop(tmp_path):
+    with pytest.raises(ValidationError, match="NUL"):
+        ActionsConfig(emergency_stop_file="bad\x00path")
+
+    settings = ActionsConfig(emergency_stop_file=str(tmp_path / "stop"))
+    settings.emergency_stop_file = "bad\x00path"  # bypasses the validator
+    audit = AuditLogger(path=str(tmp_path / "audit.log"), enabled=True)
+    guard = ActionGuard(settings, audit)
+    assert guard.is_emergency_stopped() is True
