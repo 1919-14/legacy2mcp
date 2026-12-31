@@ -646,6 +646,13 @@ def classify_call(
             verb = (_str_const(call.args[0]) or "").lower()
             url = _str_const(call.args[1]) if len(call.args) > 1 else None
             op = "read" if verb in _HTTP_READ_VERBS else ("write" if verb else "unknown")
+        elif last == "request":
+            # `requests.request(method="DELETE", url=...)` carries the verb in a keyword.
+            verb = next((_str_const(kw.value) for kw in call.keywords if kw.arg == "method"), None)
+            verb = (verb or "").lower()
+            keyword_url = next((_str_template(kw.value) for kw in call.keywords if kw.arg == "url"), None)
+            url = keyword_url if keyword_url is not None else url
+            op = "read" if verb in _HTTP_READ_VERBS else ("write" if verb else "unknown")
         else:
             op = "read" if last in _HTTP_READ_VERBS else ("write" if last in HTTP_METHODS else "unknown")
         return effect("http_out", op, url or "")

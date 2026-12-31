@@ -123,3 +123,19 @@ def test_client_kept_on_an_attribute_is_still_a_client(tmp_path):
     ''')
     assert risks(analysis) == {"GET /purge": "high_risk"}
     assert analysis.to_dict()["summary"]["side_effects"] == {"http_out": 1}
+
+
+def test_verb_in_a_keyword_is_read_like_a_positional_one(tmp_path):
+    analysis = analyze(tmp_path, '''
+        from flask import Flask
+        import requests
+
+        app = Flask(__name__)
+
+
+        @app.route("/purge", methods=["GET"])
+        def purge():
+            requests.request(method="DELETE", url="https://api.example.com/orders/1")
+            return "ok"
+    ''')
+    assert risks(analysis) == {"GET /purge": "high_risk"}
