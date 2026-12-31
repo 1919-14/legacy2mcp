@@ -51,6 +51,13 @@ _DJANGO_REGEX_GROUP_RE = re.compile(r"\(\?P<(\w+)>[^)]*\)")
 _DJANGO_ACTION_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
 
 _HTTP_LIBS = ("requests.", "httpx.", "aiohttp.", "urllib.request.", "urllib3.")
+# Client objects that send the same requests as the module-level functions above, so
+# `session.post(...)` is the write that `requests.post(...)` is. A name bound to one of
+# these constructors is an HTTP client; building one sends nothing.
+_HTTP_CLIENTS = {
+    "requests.Session", "httpx.Client", "httpx.AsyncClient", "aiohttp.ClientSession",
+    "urllib3.PoolManager", "urllib3.ProxyManager",
+}
 _HTTP_READ_VERBS = {"get", "head", "options", "urlopen"}
 _PAYMENT_LIBS = (
     "stripe.",
@@ -608,6 +615,7 @@ def classify_call(
     email_vars: frozenset[str] = frozenset(),
     db_vars: frozenset[str] = frozenset(),
     kafka_vars: frozenset[str] = frozenset(),
+    http_vars: frozenset[str] = frozenset(),
 ) -> SideEffect | None:
     """Tag one call site with a side-effect kind, or None if it has none we can see."""
     qualified = imports.qualify(name)
@@ -640,7 +648,10 @@ def classify_call(
     if last in _KAFKA_SEND_CALLS and (segs[0] in kafka_vars or re.search(r"producer|kafka", receiver, re.I)):
         return effect("queue", "write", _literal_arg(call, 0, "topic") or "")
 
-    if qualified.startswith(_HTTP_LIBS):
+    if qualified in _HTTP_CLIENTS:
+        return None  # building a client sends nothing
+    http_client = segs[0] in http_vars or (len(segs) > 1 and segs[-2] in http_vars)
+    if qualified.startswith(_HTTP_LIBS) or http_client:
         if last == "request":
             verb = (_literal_arg(call, 0, "method") or "").lower()
             url = _literal_arg(call, 1, "url")
@@ -717,6 +728,7 @@ class _FunctionVisitor(ast.NodeVisitor):
         email_vars: frozenset[str] = frozenset(),
         db_vars: frozenset[str] = frozenset(),
         kafka_vars: frozenset[str] = frozenset(),
+        http_vars: frozenset[str] = frozenset(),
     ):
         self.imports = imports
         self.redis_vars = redis_vars
@@ -724,6 +736,7 @@ class _FunctionVisitor(ast.NodeVisitor):
         self.email_vars = email_vars
         self.db_vars = db_vars
         self.kafka_vars = kafka_vars
+        self.http_vars = http_vars
         self.calls: set[str] = set()
         self.effects: list[SideEffect] = []
         self.request_methods: set[str] = set()
@@ -746,7 +759,7 @@ class _FunctionVisitor(ast.NodeVisitor):
             if id(node) not in self._chained:
                 effect = classify_call(
                     node, name, self.imports, self.redis_vars, self.es_vars, self.email_vars, self.db_vars,
-                    self.kafka_vars
+                    self.kafka_vars, self.http_vars
                 )
                 if effect:
                     self.effects.append(effect)
@@ -1328,10 +1341,12 @@ class PythonAnalyzer:
         es_vars = self._client_vars(tree, imports, _ES_CLIENTS)
         email_vars = self._client_vars(tree, imports, _EMAIL_CLIENTS)
         kafka_vars = self._client_vars(tree, imports, _KAFKA_CLIENTS)
+        http_vars = self._client_vars(tree, imports, _HTTP_CLIENTS)
         db_vars = self._db_vars(tree, imports)
 
         def add_function(node: ast.FunctionDef | ast.AsyncFunctionDef, qualname: str) -> None:
-            visitor = _FunctionVisitor(imports, redis_vars, es_vars, email_vars, db_vars, kafka_vars)
+            visitor = _FunctionVisitor(
+                imports, redis_vars, es_vars, email_vars, db_vars, kafka_vars, http_vars)
             for stmt in node.body:
                 visitor.visit(stmt)
             http_methods = set(visitor.request_methods)
@@ -1823,9 +1838,10 @@ class PythonAnalyzer:
                 target, value = node.optional_vars, node.context_expr
             else:
                 continue
-            if (isinstance(target, ast.Name) and isinstance(value, ast.Call)
+            if (isinstance(target, (ast.Name, ast.Attribute)) and isinstance(value, ast.Call)
                     and imports.qualify(dotted(value.func) or "") in client_ctors):
-                found.add(target.id)
+                # `cache = redis.Redis()` and `self.cache = redis.Redis()` both name a client.
+                found.add(target.id if isinstance(target, ast.Name) else target.attr)
         return frozenset(found)
 
     @staticmethod
