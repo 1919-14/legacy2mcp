@@ -318,8 +318,13 @@ class Legacy2McpApp:
                 self.audit.log_call_denied(name, reason, identity=identity)
             except OSError as exc:
                 # Nothing ran, so the refusal stands. The error names the audit
-                # path, which the caller must not see.
-                logger.error("Could not write the audit line for a refused tool call: %s", exc)
+                # path, which the caller must not see. AuditWriteError keeps the
+                # raw filesystem error as its cause for this operator-only log.
+                operator_error = exc.__cause__ or exc
+                logger.error(
+                    "Could not write the audit line for a refused tool call: %s",
+                    operator_error,
+                )
             raise ValueError(f"Unknown tool: '{name}'")
 
         adapter, tool_def = self._tools[name]
