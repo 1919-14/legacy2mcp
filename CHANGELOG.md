@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **`analyze` finds a SQL write after a query or `USE` with no semicolon**:
+  `SELECT 1`, then `DELETE FROM orders` on the next line, was reported as a read,
+  so its tool could be selected by default. An `EXEC` after a query is now
+  unknown, not a read. A line break written as `\n` in a JavaScript, Java, Kotlin,
+  Go or Perl string no longer hides the statement after it.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
