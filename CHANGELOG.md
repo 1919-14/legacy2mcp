@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   caller still gets the same `Unknown tool` answer.
 
 ### Fixed
+- **File drop timeouts**: a call now stops waiting for the server at
+  `timeout_seconds`, not before it when the system clock is set forward or an SFTP
+  handshake takes over 15 s, and not long after it when a server goes silent on
+  Windows.
 - **`analyze` finds a SQL write after a query or `USE` with no semicolon**:
   `SELECT 1`, then `DELETE FROM orders` on the next line, was reported as a read,
   so its tool could be selected by default. An `EXEC` after a query is now
