@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 
 import pytest
 from mcp.client.session import ClientSession
@@ -664,8 +665,10 @@ async def test_a_refused_tool_name_cannot_forge_a_second_audit_line(tmp_path):
 
     # read raw: the caller's newline must stay escaped inside the one line
     raw = (tmp_path / "audit.log").read_bytes()
-    assert raw.count(b"\n") == 1 and raw.endswith(b"\n")
-    assert b"\r" not in raw and b"\x00" not in raw
+    end = os.linesep.encode()  # "\r\n" on Windows
+    assert raw.endswith(end)
+    raw = raw.removesuffix(end)
+    assert not any(byte in raw for byte in (b"\n", b"\r", b"\x00"))
     line = json.loads(raw)
     assert (line["event"], line["tool"]) == ("tool_call_denied", name)
 
