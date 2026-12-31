@@ -14,6 +14,7 @@ Each page has the setup guide, every config key and the security notes for one t
 | gRPC | `grpc` | [grpc.md](grpc.md) |
 | HL7 v2 (MLLP) | `hl7` | [hl7.md](hl7.md) |
 | IBM IMS Connect | `ims` | [ims.md](ims.md) |
+| IBM i (XMLSERVICE) | `ibmi` | [ibmi.md](ibmi.md) |
 | ISO 8583 | `iso8583` | [iso8583.md](iso8583.md) |
 | Java RMI | `rmi` | [rmi.md](rmi.md) |
 | JMS | `jms` | [jms.md](jms.md) |

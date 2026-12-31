@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **IBM i XMLSERVICE adapter (`type: ibmi`)** (#104). Exposes explicitly
+  allowlisted typed programs and service-program procedures over the XMLSERVICE
+  CGI endpoint. Calls are write-hidden by default, streamed responses are
+  bounded, and uncertain POST outcomes are never retried.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added

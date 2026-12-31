@@ -19,6 +19,7 @@ from legacy2mcp.adapters.google_sheets.adapter import GoogleSheetsAdapter
 from legacy2mcp.adapters.graphql.adapter import GraphQLAdapter
 from legacy2mcp.adapters.grpc.adapter import GrpcAdapter
 from legacy2mcp.adapters.hl7.adapter import Hl7Adapter
+from legacy2mcp.adapters.ibmi.adapter import IbmiAdapter
 from legacy2mcp.adapters.ims.adapter import ImsAdapter
 from legacy2mcp.adapters.iso8583.adapter import Iso8583Adapter
 from legacy2mcp.adapters.jms.adapter import JmsAdapter
@@ -51,6 +52,7 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "grpc": GrpcAdapter,
     "hl7": Hl7Adapter,
     "ims": ImsAdapter,
+    "ibmi": IbmiAdapter,
     "iso8583": Iso8583Adapter,
     "jms": JmsAdapter,
     "ldap": LdapAdapter,
