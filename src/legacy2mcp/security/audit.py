@@ -39,6 +39,13 @@ UNDECLARED = "[undeclared]"
 MAX_DENIED_NAME = 200
 
 
+class AuditWriteError(OSError):
+    """An audit record could not be appended."""
+
+    def __init__(self) -> None:
+        super().__init__("Audit log write failed.")
+
+
 def redact_arguments(
     arguments: dict[str, Any], input_schema: dict[str, Any], loggable: Collection[str]
 ) -> dict[str, Any]:
@@ -77,9 +84,12 @@ class AuditLogger:
         if not self.enabled:
             return
         line = json.dumps(record, default=str)
-        with self._lock:
-            with open(self.path, "a", encoding="utf-8") as f:
-                f.write(line + "\n")
+        try:
+            with self._lock:
+                with open(self.path, "a", encoding="utf-8") as f:
+                    f.write(line + "\n")
+        except OSError as exc:
+            raise AuditWriteError() from exc
 
     def log_call_start(self, tool_name: str, arguments: dict[str, Any], identity: str = "unknown") -> float:
         started_at = time.time()
