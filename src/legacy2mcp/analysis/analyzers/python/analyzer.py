@@ -50,6 +50,13 @@ _STARLETTE_ROUTERS = {"starlette.applications.Starlette": 1, "starlette.routing.
 _DJANGO_REGEX_GROUP_RE = re.compile(r"\(\?P<(\w+)>[^)]*\)")
 
 _HTTP_LIBS = ("requests.", "httpx.", "aiohttp.", "urllib.request.", "urllib3.")
+# Client objects that send the same requests as the module-level functions above, so
+# `session.post(...)` is the write that `requests.post(...)` is. A name bound to one of
+# these constructors is an HTTP client; building one sends nothing.
+_HTTP_CLIENTS = {
+    "requests.Session", "httpx.Client", "httpx.AsyncClient", "aiohttp.ClientSession",
+    "urllib3.PoolManager", "urllib3.ProxyManager",
+}
 _HTTP_READ_VERBS = {"get", "head", "options", "urlopen"}
 _PAYMENT_LIBS = (
     "stripe.",
@@ -594,6 +601,7 @@ def classify_call(
     email_vars: frozenset[str] = frozenset(),
     db_vars: frozenset[str] = frozenset(),
     kafka_vars: frozenset[str] = frozenset(),
+    http_vars: frozenset[str] = frozenset(),
 ) -> SideEffect | None:
     """Tag one call site with a side-effect kind, or None if it has none we can see."""
     qualified = imports.qualify(name)
@@ -629,7 +637,9 @@ def classify_call(
             topic = next((_str_const(kw.value) for kw in call.keywords if kw.arg == "topic"), None)
         return effect("queue", "write", topic or "")
 
-    if qualified.startswith(_HTTP_LIBS):
+    if qualified in _HTTP_CLIENTS:
+        return None  # building a client sends nothing
+    if qualified.startswith(_HTTP_LIBS) or segs[0] in http_vars:
         url = _str_template(call.args[0]) if call.args else None
         if last == "request" and call.args:
             verb = (_str_const(call.args[0]) or "").lower()
@@ -709,6 +719,7 @@ class _FunctionVisitor(ast.NodeVisitor):
         email_vars: frozenset[str] = frozenset(),
         db_vars: frozenset[str] = frozenset(),
         kafka_vars: frozenset[str] = frozenset(),
+        http_vars: frozenset[str] = frozenset(),
     ):
         self.imports = imports
         self.redis_vars = redis_vars
@@ -716,6 +727,7 @@ class _FunctionVisitor(ast.NodeVisitor):
         self.email_vars = email_vars
         self.db_vars = db_vars
         self.kafka_vars = kafka_vars
+        self.http_vars = http_vars
         self.calls: set[str] = set()
         self.effects: list[SideEffect] = []
         self.request_methods: set[str] = set()
@@ -738,7 +750,7 @@ class _FunctionVisitor(ast.NodeVisitor):
             if id(node) not in self._chained:
                 effect = classify_call(
                     node, name, self.imports, self.redis_vars, self.es_vars, self.email_vars, self.db_vars,
-                    self.kafka_vars
+                    self.kafka_vars, self.http_vars
                 )
                 if effect:
                     self.effects.append(effect)
@@ -1297,10 +1309,12 @@ class PythonAnalyzer:
         es_vars = self._client_vars(tree, imports, _ES_CLIENTS)
         email_vars = self._client_vars(tree, imports, _EMAIL_CLIENTS)
         kafka_vars = self._client_vars(tree, imports, _KAFKA_CLIENTS)
+        http_vars = self._client_vars(tree, imports, _HTTP_CLIENTS)
         db_vars = self._db_vars(tree, imports)
 
         def add_function(node: ast.FunctionDef | ast.AsyncFunctionDef, qualname: str) -> None:
-            visitor = _FunctionVisitor(imports, redis_vars, es_vars, email_vars, db_vars, kafka_vars)
+            visitor = _FunctionVisitor(
+                imports, redis_vars, es_vars, email_vars, db_vars, kafka_vars, http_vars)
             for stmt in node.body:
                 visitor.visit(stmt)
             http_methods = set(visitor.request_methods)
