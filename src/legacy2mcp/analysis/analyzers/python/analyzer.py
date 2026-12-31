@@ -639,7 +639,8 @@ def classify_call(
 
     if qualified in _HTTP_CLIENTS:
         return None  # building a client sends nothing
-    if qualified.startswith(_HTTP_LIBS) or segs[0] in http_vars:
+    http_client = segs[0] in http_vars or (len(segs) > 1 and segs[-2] in http_vars)
+    if qualified.startswith(_HTTP_LIBS) or http_client:
         url = _str_template(call.args[0]) if call.args else None
         if last == "request" and call.args:
             verb = (_str_const(call.args[0]) or "").lower()
@@ -1806,9 +1807,10 @@ class PythonAnalyzer:
                 target, value = node.optional_vars, node.context_expr
             else:
                 continue
-            if (isinstance(target, ast.Name) and isinstance(value, ast.Call)
+            if (isinstance(target, (ast.Name, ast.Attribute)) and isinstance(value, ast.Call)
                     and imports.qualify(dotted(value.func) or "") in client_ctors):
-                found.add(target.id)
+                # `cache = redis.Redis()` and `self.cache = redis.Redis()` both name a client.
+                found.add(target.id if isinstance(target, ast.Name) else target.attr)
         return frozenset(found)
 
     @staticmethod

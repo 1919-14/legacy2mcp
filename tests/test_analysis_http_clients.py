@@ -98,3 +98,28 @@ def test_building_a_client_is_not_an_outbound_call(tmp_path):
     ''')
     assert analysis.to_dict()["summary"]["side_effects"].get("http_out", 0) == 0
     assert risks(analysis) == {"GET /status": "read_only"}
+
+
+def test_client_kept_on_an_attribute_is_still_a_client(tmp_path):
+    analysis = analyze(tmp_path, '''
+        from flask import Flask
+        import requests
+
+        app = Flask(__name__)
+
+
+        class Store:
+            def __init__(self):
+                self.session = requests.Session()
+
+
+        store = Store()
+
+
+        @app.route("/purge", methods=["GET"])
+        def purge():
+            store.session.delete("https://api.example.com/orders/1")
+            return "ok"
+    ''')
+    assert risks(analysis) == {"GET /purge": "high_risk"}
+    assert analysis.to_dict()["summary"]["side_effects"] == {"http_out": 1}
