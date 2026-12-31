@@ -1068,6 +1068,35 @@ async def test_cancelled_action_is_audited_as_unknown_and_token_stays_consumed(
         app.close()
 
 
+async def test_ordinary_write_is_refused_when_stop_latches_during_validation(
+    monkeypatch, tmp_path
+):
+    endpoints = [
+        {"name": "list_orders", "method": "GET", "path": "/orders"},
+        {"name": "create_order", "method": "POST", "path": "/orders", "write": True},
+    ]
+    app = Legacy2McpApp(_config(tmp_path, None, endpoints=endpoints, allow_writes=True))
+    original = app.audit.log_call_start
+
+    def start_then_stop(name, arguments, identity="unknown"):
+        result = original(name, arguments, identity=identity)
+        app.actions.trigger_signal_stop()
+        return result
+
+    monkeypatch.setattr(app.audit, "log_call_start", start_then_stop)
+    try:
+        with pytest.raises(ValueError, match="Emergency stop is active"):
+            await _call(app, "home_create_order", {})
+        denied = [
+            line
+            for line in _lines(tmp_path)
+            if line["event"] == "tool_call_denied" and line.get("reason") == "emergency_stop"
+        ]
+        assert denied
+    finally:
+        app.close()
+
+
 def test_nul_stop_file_is_rejected_and_malformed_path_is_an_active_stop(tmp_path):
     with pytest.raises(ValidationError, match="NUL"):
         ActionsConfig(emergency_stop_file="bad\x00path")

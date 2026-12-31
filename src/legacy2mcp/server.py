@@ -379,6 +379,17 @@ class Legacy2McpApp:
             )
         return types.CallToolResult(content=content)
 
+    def _emergency_stop_denial(self, name: str, identity: str) -> ActionRefused:
+        """Log and describe a write tool refused because the stop is active."""
+        try:
+            self.audit.log_call_denied(name, "emergency_stop", identity=identity)
+        except OSError as exc:
+            logger.error("Could not write the audit line for a refused tool call: %s", exc)
+        return ActionRefused(
+            "emergency_stop",
+            "Emergency stop is active: write actions are disabled; read tools remain usable.",
+        )
+
     async def _dispatch(
         self,
         name: str,
@@ -407,13 +418,7 @@ class Legacy2McpApp:
         # Emergency stop disables every write tool, including non-device ones,
         # immediately and without a restart; read tools stay usable.
         if not is_action and is_mutating_tool(tool_def) and self.actions.is_emergency_stopped():
-            try:
-                self.audit.log_call_denied(name, "emergency_stop", identity=identity)
-            except OSError as exc:
-                logger.error("Could not write the audit line for a refused tool call: %s", exc)
-            raise ValueError(
-                "Emergency stop is active: write actions are disabled; read tools remain usable."
-            )
+            raise ValueError(str(self._emergency_stop_denial(name, identity)))
 
         # A tool that handles sensitive values names the only arguments whose
         # values may be logged; everything else is redacted.
@@ -457,6 +462,11 @@ class Legacy2McpApp:
                     permitted=lambda tool_name: self._permits(tool_name, role),
                 )
             else:
+                # Re-check right before dispatch: a stop may have latched (the
+                # signal handler, or another thread touching the sentinel file)
+                # while the audit start line and validation ran.
+                if is_mutating_tool(tool_def) and self.actions.is_emergency_stopped():
+                    raise self._emergency_stop_denial(name, identity)
                 result = await adapter.invoke(name, arguments)
         except ActionRefused as exc:
             try:
