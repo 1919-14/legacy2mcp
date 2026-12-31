@@ -15,6 +15,9 @@ bearer token the HTTP request carried (see http_auth.py). It is "unknown"
 when no role applies, which is every call when no `authorization` block
 is configured.
 
+A call refused with "Unknown tool" never starts, so it gets a single
+`tool_call_denied` line with the reason and without the arguments.
+
 A tool that handles sensitive values has its arguments passed through
 `redact_arguments` first. The HL7 adapter uses this for patient identifiers
 and whole messages.
@@ -33,6 +36,7 @@ import jsonschema
 
 REDACTED = "[redacted]"
 UNDECLARED = "[undeclared]"
+MAX_DENIED_NAME = 200
 
 
 def redact_arguments(
@@ -89,6 +93,22 @@ class AuditLogger:
             }
         )
         return started_at
+
+    def log_call_denied(self, tool_name: str, reason: str, identity: str = "unknown") -> None:
+        """A call refused before it started. The arguments are left out: a tool
+        that isn't registered has no schema to say which values are sensitive.
+        A long name is cut, since the caller may have made it up."""
+        if len(tool_name) > MAX_DENIED_NAME:
+            tool_name = tool_name[:MAX_DENIED_NAME] + "..."
+        self._write(
+            {
+                "event": "tool_call_denied",
+                "tool": tool_name,
+                "identity": identity,
+                "reason": reason,
+                "timestamp": time.time(),
+            }
+        )
 
     def log_call_success(self, tool_name: str, started_at: float, identity: str = "unknown") -> None:
         now = time.time()

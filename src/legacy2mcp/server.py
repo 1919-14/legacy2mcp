@@ -311,8 +311,15 @@ class Legacy2McpApp:
     ) -> list[types.TextContent]:
         # A tool hidden by the allow/deny patterns was never registered, and
         # one the caller's role may not use fails _permits. Both get the same
-        # answer as a tool that doesn't exist, before anything is logged.
+        # answer as a tool that doesn't exist; only the audit log has the reason.
         if name not in self._tools or not self._permits(name, role):
+            reason = "role" if name in self._tools else "not_served"
+            try:
+                self.audit.log_call_denied(name, reason, identity=identity)
+            except OSError as exc:
+                # Nothing ran, so the refusal stands. The error names the audit
+                # path, which the caller must not see.
+                logger.error("Could not write the audit line for a refused tool call: %s", exc)
             raise ValueError(f"Unknown tool: '{name}'")
 
         adapter, tool_def = self._tools[name]

@@ -7,7 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **A refused tool call now leaves an audit line** (#514). Calling a tool that the
+  caller's role may not use, that the write gate or a pattern hides, or that
+  doesn't exist writes one `tool_call_denied` line with the tool name, the
+  identity and a `reason` (`role` or `not_served`), without the arguments. The
+  caller still gets the same `Unknown tool` answer.
+
 ### Fixed
+- **`init` and `analyze` read FastAPI path converters** (#571). In
+  `/files/{file_path:path}` the parameter was taken for a query parameter, so
+  every call failed. In `init`, `{order_id:int}` and `{ratio:float}` also set
+  the parameter's type.
+- **The REST adapter refuses a path parameter with a `..` segment**, such as
+  `../secret`, not only the value `..` itself. A `{file_path:path}` route would
+  have received it decoded.
 - **Keyword-form SQL in Python calls now rates a `DELETE` as high risk** (#566).
   `cur.execute(sql=...)`, `query=...` and `operation=...` parse the statement
   like positional calls, and keyword-form redis, HTTP and file calls keep their
@@ -79,13 +93,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   the tools called the wrong URL. It now takes the prefixes from `analyze`,
   including ones set in another file. Without the `analyze` extra, or when a
   prefix isn't a plain string, a TODO names each route that may lack one.
-- **`init` and `analyze` read FastAPI path converters** (#571). In
-  `/files/{file_path:path}` the parameter was taken for a query parameter, so
-  every call failed. In `init`, `{order_id:int}` and `{ratio:float}` also set
-  the parameter's type.
-- **The REST adapter refuses a path parameter with a `..` segment**, such as
-  `../secret`, not only the value `..` itself. A `{file_path:path}` route would
-  have received it decoded.
 
 ## [0.16.0] - 2026-12-30
 
