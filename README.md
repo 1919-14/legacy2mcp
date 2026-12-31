@@ -112,7 +112,7 @@ A REST API or SOAP service is one command: `uvx legacy2mcp init <URL>`. Operatio
   <img alt="Fortran" title="Fortran" src="https://cdn.simpleicons.org/fortran" width="32">
   <img alt="PHP" title="PHP" src="https://cdn.simpleicons.org/php" width="32">
 </div>
-<p align="center"><sub>…plus ColdFusion (CFML), VB.NET, VB6/VBA, Oracle PL/SQL, T-SQL (SQL Server), Classic ASP and Progress 4GL.</sub></p>
+<p align="center"><sub>…plus ColdFusion (CFML), VB.NET, VB6/VBA, Delphi, Oracle PL/SQL, T-SQL (SQL Server), Classic ASP and Progress 4GL.</sub></p>
 
 <p align="center"><strong>With your favorite AI client:</strong></p>
 <div class="flex" align="center">
@@ -238,6 +238,7 @@ The full walkthrough is in the [analyze guide](docs/analyze.md) and the [CLI gui
 | **ColdFusion (CFML)** | `.cfm` pages, remote CFC methods, ColdBox, FW/1 |
 | **VB.NET** | ASP.NET MVC / Web API controllers, WebForms code-behind, `Web.config` authorization, ADO.NET, Entity Framework, typed DataSets, `HttpWebRequest`/`WebClient`/`HttpClient`, `SmtpClient`, MSMQ |
 | **VB6 / VBA** | Exported `.bas`, `.cls` and `.frm` files: form and workbook events, macros, ADO, DAO, Access `DoCmd` and saved queries, `FileSystemObject`, Outlook/CDO, `MSXML2`, `Shell`, DLL calls |
+| **Delphi / Object Pascal** | `.pas`, `.dpr` and Lazarus sources with `.dfm`, `.lfm` and `.fmx` forms: form events, actions, `message` methods, WebBroker routes, BDE, ADO, FireDAC, dbExpress, InterBase, Zeos, Indy, `TRESTRequest`, files, registry, `ShellExecute`, DLL calls |
 | **Oracle PL/SQL** | Packages, ORDS REST handlers, Oracle Scheduler, `DBMS_JOB` |
 | **T-SQL (SQL Server)** | Stored procedures, functions, triggers, SQL Server Agent jobs |
 | **Classic ASP** | `.asp` pages and `#include`d modules, ADO, CDO, `MSXML2` |
