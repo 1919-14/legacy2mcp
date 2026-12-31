@@ -118,10 +118,14 @@ def test_execute_on_something_else_is_not_a_database_call(receiver):
     assert _effects(result, "f") == []
 
 
-def test_a_route_that_deletes_through_cur_is_high_risk_and_not_exposed_by_default(tmp_path):
+@pytest.mark.parametrize("execute", [
+    'cur.execute("DELETE FROM orders")',
+    'cur.execute(query="DELETE FROM orders")',
+])
+def test_a_route_that_deletes_through_cur_is_high_risk_and_not_exposed_by_default(tmp_path, execute):
     repo = tmp_path / "repo"
     repo.mkdir()
-    (repo / "app.py").write_text(textwrap.dedent("""
+    (repo / "app.py").write_text(textwrap.dedent(f"""
         import psycopg
         from flask import Flask
 
@@ -131,7 +135,7 @@ def test_a_route_that_deletes_through_cur_is_high_risk_and_not_exposed_by_defaul
         def purge():
             with psycopg.connect("dbname=shop") as conn:
                 with conn.cursor() as cur:
-                    cur.execute("DELETE FROM orders")
+                    {execute}
     """), encoding="utf-8")
     out = tmp_path / "out"
     assert main(["analyze", str(repo), "--no-ai", "--out", str(out)]) in (None, 0)
@@ -861,6 +865,104 @@ def test_non_literal_detail_is_empty_string():
     """)
     func = result.module.functions[0]
     assert [(e.kind, e.detail) for e in func.side_effects] == [("file", ""), ("db", "")]
+
+
+def test_keyword_call_targets_are_side_effects():
+    result = _analyze("svc.py", """
+        import httpx, redis, requests
+
+        def f(conn):
+            r = redis.Redis()
+            r.set("pos_k", "v")
+            r.set(name="kw_k", value="v")
+            r.publish("pos_events", "x")
+            r.publish(channel="kw_events", message="x")
+            requests.get("https://api.example.com/pos-get")
+            requests.get(url="https://api.example.com/kw-get")
+            httpx.get("https://api.example.com/pos-httpx")
+            httpx.get(url="https://api.example.com/kw-httpx")
+            requests.request("GET", "https://api.example.com/pos-req")
+            requests.request(method="GET", url="https://api.example.com/kw-req")
+            httpx.request("GET", "https://api.example.com/pos-hreq")
+            httpx.request(method="GET", url="https://api.example.com/kw-hreq")
+            open("pos.txt", "w")
+            open(file="kw.txt", mode="w")
+            cur = conn.cursor()
+            cur.execute("DELETE FROM pos_t")
+            cur.execute(sql="DELETE FROM sql_t")
+            cur.execute(query="DELETE FROM query_t")
+            cur.execute(operation="DELETE FROM operation_t")
+            cur.callproc("pos_proc")
+            cur.callproc(procname="kw_proc")
+    """)
+    func = result.module.functions[0]
+    assert [(e.kind, e.op, e.detail) for e in func.side_effects] == [
+        ("db", "write", "pos_k"),
+        ("db", "write", "kw_k"),
+        ("queue", "write", "pos_events"),
+        ("queue", "write", "kw_events"),
+        ("http_out", "read", "https://api.example.com/pos-get"),
+        ("http_out", "read", "https://api.example.com/kw-get"),
+        ("http_out", "read", "https://api.example.com/pos-httpx"),
+        ("http_out", "read", "https://api.example.com/kw-httpx"),
+        ("http_out", "read", "https://api.example.com/pos-req"),
+        ("http_out", "read", "https://api.example.com/kw-req"),
+        ("http_out", "read", "https://api.example.com/pos-hreq"),
+        ("http_out", "read", "https://api.example.com/kw-hreq"),
+        ("file", "write", "pos.txt"),
+        ("file", "write", "kw.txt"),
+        ("db", "write", "pos_t"),
+        ("db", "write", "sql_t"),
+        ("db", "write", "query_t"),
+        ("db", "write", "operation_t"),
+        ("db", "unknown", "pos_proc"),
+        ("db", "unknown", "kw_proc"),
+    ]
+    assert [e.verb for e in func.side_effects if e.detail.endswith("_t")] == ["DELETE"] * 4
+
+
+def test_non_literal_sql_keyword_keeps_todays_result():
+    result = _analyze("svc.py", """
+        def f(cur, build_query):
+            cur.execute(sql=build_query())
+    """)
+    func = result.module.functions[0]
+    assert [(e.kind, e.op, e.detail) for e in func.side_effects] == [("db", "unknown", "")]
+
+
+def test_non_literal_http_keyword_keeps_todays_result():
+    result = _analyze("svc.py", """
+        import requests
+
+        def f(base, path):
+            requests.get(url=base + path)
+    """)
+    func = result.module.functions[0]
+    assert [(e.kind, e.op, e.detail) for e in func.side_effects] == [("http_out", "read", "")]
+
+
+def test_positional_argument_wins_over_keyword():
+    result = _analyze("svc.py", """
+        import requests
+        from elasticsearch import Elasticsearch
+
+        es = Elasticsearch()
+
+        def f(conn):
+            # Each call is a TypeError at runtime; positional still decides the detail.
+            requests.get("https://positional.example.com", url="https://keyword.example.com")
+            open("positional.txt", "w", mode="r")
+            cur = conn.cursor()
+            cur.execute("DELETE FROM positional_t", sql="DELETE FROM keyword_t")
+            es.index("positional_index", index="keyword_index", body={})
+    """)
+    func = result.module.functions[0]
+    assert [(e.kind, e.op, e.detail) for e in func.side_effects] == [
+        ("http_out", "read", "https://positional.example.com"),
+        ("file", "write", "positional.txt"),
+        ("db", "write", "positional_t"),
+        ("db", "write", "positional_index"),
+    ]
 
 
 def test_flask_wtf_validate_on_submit_is_a_post_branch():
