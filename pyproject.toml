@@ -53,6 +53,8 @@ dev = [
     # Property-based tests for the parsers.
     "hypothesis>=6.98,<7",
     "flask>=3.0",
+    # `init`'s path converter test calls a real FastAPI app.
+    "fastapi>=0.115,<1",
     "lxml>=5.0",
     "pathspec>=0.12,<2",
     "defusedxml>=0.7.1,<1",

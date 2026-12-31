@@ -38,7 +38,7 @@ from legacy2mcp.analysis.walk import SourceFile
 HTTP_METHODS = ("get", "post", "put", "patch", "delete")
 _SKIP_PARAMS = {"self", "cls", "request", "req", "response", "res"}
 _FLASK_PATH_RE = re.compile(r"<(?:[\w]+:)?(\w+)>")
-# Starlette's `{order_id:int}` path converters
+# Starlette's `{order_id:int}` path converters, which FastAPI takes too
 _STARLETTE_PATH_RE = re.compile(r"\{(\w+):\w+\}")
 _STARLETTE_ROUTE = "starlette.routing.Route"
 _STARLETTE_MOUNT = "starlette.routing.Mount"
@@ -904,7 +904,7 @@ def _view_decorator_methods(func: ast.FunctionDef | ast.AsyncFunctionDef) -> set
 
 
 def normalize_path(raw: str) -> str:
-    path = _FLASK_PATH_RE.sub(r"{\1}", raw)
+    path = _STARLETTE_PATH_RE.sub(r"{\1}", _FLASK_PATH_RE.sub(r"{\1}", raw))
     return path if path.startswith("/") else "/" + path
 
 
