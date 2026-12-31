@@ -908,6 +908,27 @@ def _pdf_config(path: str) -> tuple[dict, list[str]]:
     return config, ["PDF tools are read-only."]
 
 
+def _documents_config(path: str) -> tuple[dict, list[str]]:
+    import glob as _glob
+
+    p = Path(path)
+    if p.is_dir():
+        root = str(p.resolve())
+        include = ["**/*.[dD][oO][cC][xX]", "**/*.[mM][dD]", "**/*.[tT][xX][tT]"]
+        adapter_id = "documents"
+    else:
+        root = str(p.resolve().parent)
+        include = [_glob.escape(p.name)]
+        adapter_id = re.sub(r"[^a-z0-9]+", "_", p.stem.lower()).strip("_") or "documents"
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [
+            {"id": adapter_id, "type": "documents", "config": {"root": root, "include": include}}
+        ],
+    }
+    return config, ["Document tools are read-only."]
+
+
 def _google_sheets_config(spreadsheet_id: str) -> tuple[dict, list[str]]:
     """A read-only `type: google_sheets` config for one spreadsheet. Nothing is
     fetched: reading it needs a service-account key, which only the user can set up."""
@@ -1100,6 +1121,9 @@ def _cmd_init(args: argparse.Namespace) -> None:
         elif kind == "pdf":
             source_label = value
             config, todos = _pdf_config(value)
+        elif kind == "documents":
+            source_label = value
+            config, todos = _documents_config(value)
         elif kind == "spreadsheet":
             source_label = value
             config, todos = _spreadsheet_config(value)

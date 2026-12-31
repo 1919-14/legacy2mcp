@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Documents adapter (`type: documents`)** (#520). A folder of Word
+  (`.docx`), Markdown (`.md`) and text (`.txt`) files, or one file, becomes
+  read-only list/read/search tools. Word headings, tables and lists are kept
+  in document order; only names the list tool returns are readable, paths
+  and symlinks escaping `root` are refused, and binary, hidden and Word
+  lock files are skipped with a note. `legacy2mcp init ./runbooks` detects
+  a folder of documents. Install with `pip install "legacy2mcp[documents]"`.
 - **`analyze` reads saved Access queries** (#70). When VBA code runs a query by
   its name (`DoCmd.OpenQuery "Clear orders"`) and the query is in the repository,
   the flow now shows what it reads or changes instead of "its effects are not
