@@ -208,6 +208,21 @@ def _spreadsheet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, A
 
 CASES: dict[str, Case] = {
     "cassandra": Case(_cassandra, "insert_orders", can_write=False),
+    "com": Case(
+        lambda *_: {
+            "objects": [
+                {
+                    "name": "ledger",
+                    "prog_id": "Acme.Ledger",
+                    "members": [
+                        {"name": "Balance", "kind": "property", "parameters": []},
+                        {"name": "PostInvoice", "kind": "method", "parameters": []},
+                    ],
+                }
+            ]
+        },
+        "ledger_PostInvoice",
+    ),
     "corba": Case(_corba, "set_stock"),
     "db": Case(_db, "insert_orders"),
     "edi": Case(
@@ -257,6 +272,18 @@ CASES: dict[str, Case] = {
     ),
     "grpc": Case(_grpc, "TransferFunds"),
     "hl7": Case(lambda *_: {"host": "127.0.0.1", "port": 1}, "send_message", can_write=False),
+    "ibmi": Case(
+        lambda *_: {
+            "endpoint_url": "https://ibmi.invalid/xmlcgi.pgm",
+            "username_env": "READ_ONLY_TEST_USER",
+            "password_env": "READ_ONLY_TEST_PASSWORD",
+            "programs": [
+                {"name": "get_customer", "library": "DATA", "program": "GETCUST", "read_only": True},
+                {"name": "update_customer", "library": "DATA", "program": "UPDCUST"},
+            ],
+        },
+        "update_customer",
+    ),
     "ims": Case(
         lambda *_: {
             "host": "127.0.0.1",
