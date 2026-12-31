@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **SOAP tools can send XML attributes** (#572). A type's attributes, such as the
+  currency of an amount, are now properties of the tool schema, so an operation
+  with a required one can be called. An attribute that shares its name with an
+  element is `attr__<name>`. Required `fixed` attributes are sent automatically,
+  and `anyAttribute` stays closed. `inspect` and `init` say when an attribute's
+  name can't be a tool argument. See [docs/adapters/soap.md](docs/adapters/soap.md).
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
