@@ -140,6 +140,7 @@ class Session:
             sock.settimeout(self._timeout)
             if self._tls:
                 context = ssl.create_default_context(cafile=self._ca_file)
+                context.minimum_version = ssl.TLSVersion.TLSv1_2  # no TLS 1.0 / 1.1
                 sock = context.wrap_socket(sock, server_hostname=host)
                 sock.settimeout(self._timeout)
             self._socket = sock
