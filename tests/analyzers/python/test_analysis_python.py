@@ -2737,8 +2737,11 @@ def test_kombu_producer_publishes_are_side_effects():
             local.publish({"id": 1}, routing_key="local")
             producer.publish({"id": 1})
             producer.publish({"id": 1}, exchange="orders.exchange")
+            producer.publish({"id": 1}, None, "persistent")
             producer.publish({"id": 1}, routing_key=route)
             producer.publish({"id": 1}, routing_key=route, exchange="fallback.exchange")
+            producer.publish({"id": 1}, route, "persistent", exchange="orders.exchange")
+            producer.publish({"id": 1}, route, 2, exchange="orders.exchange")
     """)
     func = next(f for f in result.module.functions if f.qualname == "publish")
     assert [(e.kind, e.op, e.detail) for e in func.side_effects] == [
@@ -2752,8 +2755,11 @@ def test_kombu_producer_publishes_are_side_effects():
         ("queue", "write", "local"),
         ("queue", "write", ""),
         ("queue", "write", "orders.exchange"),
+        ("queue", "write", ""),  # delivery_mode must not become the detail
         ("queue", "write", ""),  # a non-literal routing key alone has no detail
         ("queue", "write", "fallback.exchange"),  # the literal exchange fills in
+        ("queue", "write", "orders.exchange"),  # exchange is read by keyword
+        ("queue", "write", "orders.exchange"),
     ]
 
 

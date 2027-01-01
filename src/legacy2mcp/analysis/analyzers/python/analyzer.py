@@ -549,6 +549,14 @@ def _literal_arg(
     return None
 
 
+def _keyword_literal(call: ast.Call, *keywords: str) -> str | None:
+    """The first matching string-literal keyword argument, or None."""
+    for kw in call.keywords:
+        if kw.arg in keywords:
+            return _str_const(kw.value)
+    return None
+
+
 def _index_name(call: ast.Call) -> str:
     """The index an Elasticsearch/OpenSearch call targets: the `index=` keyword,
     or the first positional string argument."""
@@ -696,9 +704,10 @@ def classify_call(
         return effect("db", "write", detail or "")
     # kombu producers: the first argument is the body, not the target. The
     # routing key (second positional or `routing_key=`) is the topic analogue,
-    # with the exchange as a fallback when the routing key is not a literal.
+    # with the `exchange=` keyword as a fallback when the routing key is not a
+    # literal (`publish` has many positional parameters before `exchange`).
     if last == "publish" and len(segs) > 1 and segs[-2] in kombu_vars:
-        detail = _literal_arg(call, 1, "routing_key") or _literal_arg(call, 2, "exchange")
+        detail = _literal_arg(call, 1, "routing_key") or _keyword_literal(call, "exchange")
         return effect("queue", "write", detail or "")
     if last in _ES_WRITE | _ES_READ and (
         "elasticsearch" in segs[:-1] or "opensearchpy" in segs[:-1] or segs[0] in es_vars
