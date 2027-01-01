@@ -379,3 +379,14 @@ legacy2mcp inspect --config examples/ims/config.template.yaml
 > **Note:** Not verified against a live IMS Connect instance. Tested offline with
 > IBM-documented `HWSIMSCB`/`CSM`/`RSM` byte vectors and an in-process fake
 > server.
+
+## TN5250 (IBM i screens)
+
+| File | Contents |
+| --- | --- |
+| [`tn5250/config.template.yaml`](tn5250/config.template.yaml) | An allowlisted IBM i screen flow with environment-sourced sign-on values and named output regions |
+
+The built-in TN5250 client uses Python's standard library; no client extra is
+needed. It currently supports 24x80 screens, CCSID 37 (`cp037`) and a limited,
+fail-closed subset of 5250 WTD orders. Read [the adapter guide](../docs/adapters/tn5250.md)
+before connecting it to a host.

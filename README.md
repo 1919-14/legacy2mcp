@@ -94,7 +94,7 @@ A REST API or SOAP service is one command: `uvx legacy2mcp init <URL>`. Operatio
   <img alt="GraphQL" title="GraphQL" src="https://cdn.simpleicons.org/graphql" width="32">
   <img alt="OpenAPI / REST" title="OpenAPI / REST" src="https://cdn.simpleicons.org/openapiinitiative" width="32">
 </div>
-<p align="center"><sub>…plus SOAP/WSDL, IBM MQ, Amazon SQS, JMS, gRPC, ONC RPC, OPC UA, HL7 v2, SWIFT MT, ISO 8583, EDI, TN3270 mainframe screens, SFTP/FTP file drops and plain websites.</sub></p>
+<p align="center"><sub>…plus SOAP/WSDL, IBM MQ, Amazon SQS, JMS, gRPC, ONC RPC, OPC UA, HL7 v2, SWIFT MT, ISO 8583, EDI, IBM i TN5250 and mainframe TN3270 screens, SFTP/FTP file drops and plain websites.</sub></p>
 
 <p align="center"><strong>Understand the code behind them:</strong></p>
 <div class="flex" align="center">

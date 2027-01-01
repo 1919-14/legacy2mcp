@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **TN5250 adapter (`type: tn5250`)** (#123). Allowlisted IBM i screen flows
+  become typed MCP tools with TLS by default, explicit write gating, hidden
+  field protection and environment-sourced credentials. The in-repo client is
+  limited to 24x80 / CCSID 37 and a fail-closed WTD subset: screens with
+  protected or numeric-only fields are refused for now. PUB400 IBM i 7.5 was
+  checked at the sign-on screen only; input and audited flow behavior were
+  tested offline against a loopback host.
+
 - **Mastodon adapter (`type: mastodon`)** (#600). Read-only tools for one
   Mastodon (or Mastodon-API) server: search, account lookup, an account's
   posts, a thread, and the public and hashtag timelines. The server is set in

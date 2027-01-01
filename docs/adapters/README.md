@@ -38,5 +38,6 @@ Each page has the setup guide, every config key and the security notes for one t
 | Word, Markdown and text documents | `documents` | [documents.md](documents.md) |
 | SWIFT MT | `swift_mt` | [swift_mt.md](swift_mt.md) |
 | Email (IMAP) | `email` | [email.md](email.md) |
+| TN5250 (IBM i terminal) | `tn5250` | [tn5250.md](tn5250.md) |
 | TN3270 (IBM mainframe terminal) | `tn3270` | [tn3270.md](tn3270.md) |
 | Windows COM | `com` | [com.md](com.md) |

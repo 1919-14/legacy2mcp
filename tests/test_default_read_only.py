@@ -432,6 +432,17 @@ CASES: dict[str, Case] = {
         },
         "post_payment",
     ),
+    "tn5250": Case(
+        lambda *_: {
+            "host": "127.0.0.1",
+            "port": 1,
+            "flows": [
+                {"name": "get_balance", "read_only": True, "steps": [{"wait": "BALANCE"}]},
+                {"name": "post_payment", "steps": [{"wait": "PAYMENT"}]},
+            ],
+        },
+        "post_payment",
+    ),
 }
 
 
