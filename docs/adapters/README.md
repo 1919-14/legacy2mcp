@@ -31,6 +31,7 @@ Each page has the setup guide, every config key and the security notes for one t
 | SOAP / WSDL | `soap` | [soap.md](soap.md) |
 | Spreadsheets: Excel and CSV | `spreadsheet` | [spreadsheet.md](spreadsheet.md) |
 | PDFs | `pdf` | [pdf.md](pdf.md) |
+| Photoshop files | `psd` | [psd.md](psd.md) |
 | Word, Markdown and text documents | `documents` | [documents.md](documents.md) |
 | SWIFT MT | `swift_mt` | [swift_mt.md](swift_mt.md) |
 | Email (IMAP) | `email` | [email.md](email.md) |
