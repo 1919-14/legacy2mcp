@@ -128,6 +128,7 @@ from legacy2mcp.adapters.ldap.settings import (
     LdapAdapterSettings,
     is_ldap_secret_attribute,
 )
+from legacy2mcp.adapters.mastodon.settings import MastodonAdapterSettings
 from legacy2mcp.adapters.mongodb.settings import (
     _MONGO_FIELD_NAME,
     _MONGO_RANGE_TYPES,
@@ -363,6 +364,7 @@ class AdapterConfig(BaseModel):
         "psd",
         "documents",
         "google_sheets",
+        "mastodon",
         "ims",
         "ibmi",
     ]
@@ -507,6 +509,11 @@ class AdapterConfig(BaseModel):
         if self.type != "google_sheets":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'google_sheets'.")
         return GoogleSheetsAdapterSettings.model_validate(self.config)
+
+    def mastodon_settings(self) -> MastodonAdapterSettings:
+        if self.type != "mastodon":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'mastodon'.")
+        return MastodonAdapterSettings.model_validate(self.config)
 
     def swift_mt_settings(self) -> SwiftMtAdapterSettings:
         if self.type != "swift_mt":

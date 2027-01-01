@@ -21,6 +21,7 @@ Each page has the setup guide, every config key and the security notes for one t
 | JMS | `jms` | [jms.md](jms.md) |
 | JSON Lines and JSON arrays | `jsonl` | [jsonl.md](jsonl.md) |
 | LDAP / Active Directory | `ldap` | [ldap.md](ldap.md) |
+| Mastodon (fediverse) | `mastodon` | [mastodon.md](mastodon.md) |
 | Message queues (RabbitMQ, IBM MQ, Kafka, SQS, MSMQ) | `queue` | [queue.md](queue.md) |
 | MongoDB | `mongodb` | [mongodb.md](mongodb.md) |
 | MQTT | `mqtt` | [mqtt.md](mqtt.md) |

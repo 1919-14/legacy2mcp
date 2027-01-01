@@ -274,7 +274,7 @@ Every connector keeps legacy2mcp's safety model: **read-only by default, an expl
 | System | How it would connect | Status |
 |---|---|---|
 | Bluesky | new adapter | 🧩 [#599](https://github.com/OWASP/legacy2mcp/issues/599) |
-| Mastodon / fediverse | new adapter | 🧩 [#600](https://github.com/OWASP/legacy2mcp/issues/600) |
+| Mastodon / fediverse | mastodon adapter | ✅ |
 | X (Twitter) | guide, official API v2 | 🧩 [#601](https://github.com/OWASP/legacy2mcp/issues/601) |
 | LinkedIn company pages | guide, official API | 🧩 [#602](https://github.com/OWASP/legacy2mcp/issues/602) |
 | Facebook Pages and Instagram insights | guide, official Graph API | 🧩 [#641](https://github.com/OWASP/legacy2mcp/issues/641) |
