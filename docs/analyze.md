@@ -390,6 +390,11 @@ Supabase are recognized by the name of the handle: `db`, `database`, `knex`,
 (`ordersDb`). A Knex instance created in the same file can have any name.
 Knex's `knex.schema` and Supabase's `rpc()` and `storage` are not covered.
 
+A Prisma client is recognized by the name `prisma`, a name that contains it
+(`prismaClient`), `db`, `database`, `tx`, `trx`, or a name that ends in one of
+these (`ctx.db.order.create()`). The client that `prisma.$transaction(async
+(tx) => ...)` passes to its callback can have any name.
+
 PL/SQL analysis is deliberately limited to common static patterns.
 It is not a complete Oracle grammar or a runtime security audit.
 Overloaded and nested routine declarations are not supported.
