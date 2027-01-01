@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **An Excel file with a chart on its own sheet works.** `legacy2mcp init sales.xlsx`
   stopped with an `AttributeError`, because the chart was read like a sheet of cells.
   It is now left out, as in Google Sheets.
+- **CSV files keep leading zeros.** A ZIP code `02134` or an account number
+  `000123` was served as `2134` and `123`. A CSV column with a zero-padded number
+  is now text. A filter with a string compares text there, and one with a number
+  still compares numbers, now also for numbers stored as text in Excel and Google Sheets.
 
 ## [0.18.0] - 2027-01-01
 
@@ -81,10 +85,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   README's images use absolute URLs so they also show on PyPI.
 
 ### Fixed
-- **CSV files keep leading zeros.** A ZIP code `02134` or an account number
-  `000123` was served as `2134` and `123`. A CSV column with a zero-padded number
-  is now text. A filter with a string compares text there, and one with a number
-  still compares numbers, now also for numbers stored as text in Excel and Google Sheets.
 - **A `sqlite:` URL works as the connection string**. `SHOP_DB=sqlite:////tmp/db/shop.db`
   was detected as SQLite and then failed with `OperationalError`, because the URL was
   opened as a file path. `sqlite:////abs.db`, `sqlite:///relative.db` and
