@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   add write access. If a config relied on a grant from a secondary role, give that
   grant to the role in the DSN.
 
+### Fixed
+- **`analyze` classifies kombu producer publishes as queue writes** (#677).
+  `producer.publish(...)` on a `Producer` variable, a `conn.Producer()` factory,
+  or a `producers[...].acquire()` pool now records a `queue` write, with the
+  routing key (or exchange) as the detail. An unrelated `publish` call stays
+  unclassified.
+
 ## [0.18.0] - 2027-01-01
 
 ### Added
@@ -58,11 +65,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   README's images use absolute URLs so they also show on PyPI.
 
 ### Fixed
-- **`analyze` classifies kombu producer publishes as queue writes** (#677).
-  `producer.publish(...)` on a `Producer` variable, a `conn.Producer()` factory,
-  or a `producers[...].acquire()` pool now records a `queue` write, with the
-  routing key (or exchange) as the detail. An unrelated `publish` call stays
-  unclassified.
 - **A `sqlite:` URL works as the connection string**. `SHOP_DB=sqlite:////tmp/db/shop.db`
   was detected as SQLite and then failed with `OperationalError`, because the URL was
   opened as a file path. `sqlite:////abs.db`, `sqlite:///relative.db` and
