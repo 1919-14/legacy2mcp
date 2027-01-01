@@ -13,6 +13,7 @@ from legacy2mcp.adapters.com.adapter import ComAdapter
 from legacy2mcp.adapters.corba.adapter import CorbaAdapter
 from legacy2mcp.adapters.db.adapter import DbAdapter
 from legacy2mcp.adapters.documents.adapter import DocumentsAdapter
+from legacy2mcp.adapters.domino.adapter import DominoAdapter
 from legacy2mcp.adapters.edi.adapter import EdiAdapter
 from legacy2mcp.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from legacy2mcp.adapters.email.adapter import EmailAdapter
@@ -47,6 +48,7 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "com": ComAdapter,
     "db": DbAdapter,
     "documents": DocumentsAdapter,
+    "domino": DominoAdapter,
     "edi": EdiAdapter,
     "email": EmailAdapter,
     "elasticsearch": ElasticsearchAdapter,
