@@ -2710,6 +2710,69 @@ def test_bare_send_without_kafka_context_is_not_a_queue_write():
     assert func.side_effects == []
 
 
+def test_kombu_producer_publishes_are_side_effects():
+    result = _analyze("app.py", """
+        import kombu
+        from kombu import Connection, Producer
+        from kombu.messaging import Producer as MessagingProducer
+        from kombu.pools import producers
+
+        conn = Connection("amqp://guest:guest@localhost//")
+        producer = Producer(conn)
+        messaging = MessagingProducer(conn)
+        via_kombu = kombu.Producer(conn)
+        via_conn = conn.Producer()
+        with producers[conn].acquire(block=True) as pooled:
+            acquired = producers[conn].acquire()
+
+        def publish(route):
+            local = Producer(conn)
+            producer.publish({"id": 1}, routing_key="orders")
+            producer.publish({"id": 1}, "orders.direct")
+            messaging.publish({"id": 1}, "returns")
+            via_kombu.publish({"id": 1}, routing_key="imports")
+            via_conn.publish({"id": 1}, routing_key="shipments")
+            pooled.publish({"id": 1}, routing_key="pooled")
+            acquired.publish({"id": 1}, routing_key="billing")
+            local.publish({"id": 1}, routing_key="local")
+            producer.publish({"id": 1})
+            producer.publish({"id": 1}, exchange="orders.exchange")
+            producer.publish({"id": 1}, None, "persistent")
+            producer.publish({"id": 1}, routing_key=route)
+            producer.publish({"id": 1}, routing_key=route, exchange="fallback.exchange")
+            producer.publish({"id": 1}, route, "persistent", exchange="orders.exchange")
+            producer.publish({"id": 1}, route, 2, exchange="orders.exchange")
+    """)
+    func = next(f for f in result.module.functions if f.qualname == "publish")
+    assert [(e.kind, e.op, e.detail) for e in func.side_effects] == [
+        ("queue", "write", "orders"),
+        ("queue", "write", "orders.direct"),
+        ("queue", "write", "returns"),
+        ("queue", "write", "imports"),
+        ("queue", "write", "shipments"),
+        ("queue", "write", "pooled"),
+        ("queue", "write", "billing"),
+        ("queue", "write", "local"),
+        ("queue", "write", ""),
+        ("queue", "write", "orders.exchange"),
+        ("queue", "write", ""),  # delivery_mode must not become the detail
+        ("queue", "write", ""),  # a non-literal routing key alone has no detail
+        ("queue", "write", "fallback.exchange"),  # the literal exchange fills in
+        ("queue", "write", "orders.exchange"),  # exchange is read by keyword
+        ("queue", "write", "orders.exchange"),
+    ]
+
+
+def test_bare_publish_without_kombu_context_is_not_a_queue_write():
+    result = _analyze("app.py", """
+        def f(thing, producer):
+            thing.publish("event")
+            producer.publish({"id": 1}, routing_key="orders")
+    """)
+    func = next(f for f in result.module.functions if f.qualname == "f")
+    assert func.side_effects == []
+
+
 def test_payment_sdk_calls_are_side_effects():
     result = _analyze("pay.py", """
         import mollie
