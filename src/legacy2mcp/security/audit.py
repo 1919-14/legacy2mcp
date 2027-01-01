@@ -134,3 +134,49 @@ class AuditLogger:
                 "timestamp": now,
             }
         )
+
+    def log_action(
+        self,
+        event: str,
+        *,
+        tool: str,
+        risk: str,
+        identity: str = "unknown",
+        device: str | None = None,
+        method: str | None = None,
+        token_fingerprint: str | None = None,
+        reason: str | None = None,
+        error: str | None = None,
+        arguments: dict[str, Any] | None = None,
+        duration_ms: float | None = None,
+    ) -> None:
+        """One physical-world action audit event (#589).
+
+        `event` is one of `action_prepare`, `action_confirm`, `action_refusal`,
+        `action_dry_run`, `action_dispatch`, `action_success`, `action_error` or
+        `action_unknown`. `token_fingerprint` is a short hash, never the token;
+        `arguments` must already have passed through `redact_arguments` when the
+        tool handles sensitive values.
+        """
+        record: dict[str, Any] = {
+            "event": event,
+            "tool": tool,
+            "risk": risk,
+            "identity": identity,
+            "timestamp": time.time(),
+        }
+        if device is not None:
+            record["device"] = device
+        if method is not None:
+            record["method"] = method
+        if token_fingerprint is not None:
+            record["token_fingerprint"] = token_fingerprint
+        if reason is not None:
+            record["reason"] = reason
+        if error is not None:
+            record["error"] = error
+        if arguments is not None:
+            record["arguments"] = arguments
+        if duration_ms is not None:
+            record["duration_ms"] = duration_ms
+        self._write(record)

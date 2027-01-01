@@ -220,6 +220,67 @@ from legacy2mcp.config_base import (
     has_malformed_operation_name_characters,
     queue_tool_suffix,
 )
+from legacy2mcp.security.actions import RiskLevel
+
+
+class ActionPolicyConfig(BaseModel):
+    """`adapters[].actions.<tool>`: one physical-world action's policy (#589).
+
+    Config owns permission (the action is exposed only if listed here) and may
+    keep or raise the risk the adapter declared on its `ActionSpec`, never
+    lower it. `confirmation` chooses how a `high` action gets a human
+    confirmation: MCP elicitation (the default) or the two-call
+    `confirm_action(token)` flow, which is off unless the operator opts in per
+    action with `confirmation: tool_call`.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    risk: RiskLevel | None = None
+    confirmation: Literal["elicitation", "tool_call"] = "elicitation"
+    confirmation_ttl_seconds: int | None = Field(default=None, ge=1, le=3600)
+    device_arg: str | None = None
+
+    @field_validator("risk")
+    @classmethod
+    def _supported_risk(cls, risk: RiskLevel | None) -> RiskLevel | None:
+        if risk is RiskLevel.READ:
+            raise ValueError("actions.<tool>.risk must be low, high or critical, not read")
+        if risk is RiskLevel.CRITICAL:
+            raise ValueError(
+                "actions.<tool>.risk cannot be critical in v1: critical actions are not "
+                "registered at all"
+            )
+        return risk
+
+    @field_validator("device_arg")
+    @classmethod
+    def _non_empty_device_arg(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("actions.<tool>.device_arg must not be empty")
+        return value
+
+
+class ActionsConfig(BaseModel):
+    """`security.actions`: server-wide physical-world safety settings (#589)."""
+
+    model_config = {"extra": "forbid"}
+
+    dry_run: bool = False
+    emergency_stop: bool = False
+    emergency_stop_file: str | None = None
+    default_confirmation_ttl_seconds: int = Field(default=60, ge=1, le=3600)
+
+    @field_validator("emergency_stop_file")
+    @classmethod
+    def _non_empty_estop_file(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("security.actions.emergency_stop_file must not be empty")
+        if value is not None and "\x00" in value:
+            raise ValueError(
+                "security.actions.emergency_stop_file must not contain NUL characters"
+            )
+        return value
 
 
 class AdapterAuthorizationConfig(BaseModel):
@@ -302,6 +363,20 @@ class AdapterConfig(BaseModel):
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict)
     authorization: AdapterAuthorizationConfig | None = None
+    # Physical-world action allowlist and policy (#589), keyed by the tool's
+    # name without the `<adapter_id>_` prefix. Only meaningful for adapters
+    # that declare an action surface (`BaseAdapter.action_surface`).
+    actions: dict[str, ActionPolicyConfig] | None = None
+
+    @field_validator("actions")
+    @classmethod
+    def _valid_action_keys(
+        cls, actions: dict[str, ActionPolicyConfig] | None
+    ) -> dict[str, ActionPolicyConfig] | None:
+        for key in actions or {}:
+            if not key or not key.strip():
+                raise ValueError("an adapters[].actions key must not be empty")
+        return actions
 
     @model_validator(mode="after")
     def _soap_config_is_valid_at_load(self) -> AdapterConfig:
@@ -489,6 +564,7 @@ class AuditConfig(BaseModel):
 
 class SecurityConfig(BaseModel):
     audit: AuditConfig = Field(default_factory=AuditConfig)
+    actions: ActionsConfig = Field(default_factory=ActionsConfig)
 
 
 class ServerConfig(BaseModel):
@@ -659,6 +735,18 @@ def load_config(path: str) -> Legacy2McpConfig:
     try:
         cfg = Legacy2McpConfig.model_validate(raw)
         config_dir = Path(path).resolve().parent
+        estop_file = cfg.security.actions.emergency_stop_file
+        if estop_file and "\x00" not in estop_file:
+            try:
+                expanded = Path(estop_file).expanduser()
+            except RuntimeError as exc:
+                raise ConfigError(
+                    f"config file '{path}' is invalid: security.actions.emergency_stop_file "
+                    "home directory could not be resolved."
+                ) from exc
+            cfg.security.actions.emergency_stop_file = str(
+                expanded if expanded.is_absolute() else (config_dir / expanded).resolve()
+            )
         for adapter in cfg.adapters:
             if adapter.type in ("soap", "rest") and isinstance(adapter.config, dict):
                 auth_cfg = adapter.config.get("auth")
