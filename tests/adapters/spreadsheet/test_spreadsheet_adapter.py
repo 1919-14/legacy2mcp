@@ -208,6 +208,17 @@ def test_a_chart_on_its_own_sheet_is_left_out(tmp_path):
         _adapter(path, sheets=["Sales chart"]).discover_tools()
 
 
+@pytest.mark.parametrize("sheets", [[], ["Sales chart"]])
+def test_a_workbook_with_only_a_chart_is_a_clear_error(tmp_path, sheets):
+    book = openpyxl.Workbook()
+    book.remove(book.active)
+    book.create_chartsheet("Sales chart").add_chart(BarChart())
+    path = tmp_path / "book.xlsx"
+    book.save(path)
+    with pytest.raises(AdapterError, match=r"^'book.xlsx' has no worksheets to read\.$"):
+        _adapter(path, sheets=sheets).discover_tools()
+
+
 def test_file_size_cap(orders_csv):
     with pytest.raises(AdapterError, match="max_file_bytes"):
         _adapter(orders_csv, max_file_bytes=10).discover_tools()
