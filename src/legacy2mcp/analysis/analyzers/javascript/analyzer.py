@@ -168,12 +168,18 @@ def _line(node) -> int:
     return node.start_point[0] + 1
 
 
+def _fragment(node) -> str:
+    """Part of a string as written. A backslash at the end of a line only continues the string."""
+    text = _text(node)
+    return "" if text in ("\\\n", "\\\r\n") else text
+
+
 def _string_value(node) -> str | None:
     """Literal value of a string / template string without substitutions."""
     if node is None:
         return None
     if node.type == "string":
-        return "".join(_text(c) for c in node.named_children if c.type in ("string_fragment", "escape_sequence"))
+        return "".join(_fragment(c) for c in node.named_children if c.type in ("string_fragment", "escape_sequence"))
     if node.type == "template_string":
         if any(c.type == "template_substitution" for c in node.named_children):
             # `/api/${version}/x` -> "/api/{}/x": still useful for hosts and SQL tables.
@@ -182,9 +188,9 @@ def _string_value(node) -> str | None:
                 if c.type == "template_substitution":
                     out.append("{}")
                 elif c.type in ("string_fragment", "escape_sequence"):
-                    out.append(_text(c))
+                    out.append(_fragment(c))
             return "".join(out)
-        return "".join(_text(c) for c in node.named_children if c.type in ("string_fragment", "escape_sequence"))
+        return "".join(_fragment(c) for c in node.named_children if c.type in ("string_fragment", "escape_sequence"))
     return None
 
 

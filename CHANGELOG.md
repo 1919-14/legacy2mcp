@@ -65,6 +65,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   README's images use absolute URLs so they also show on PyPI.
 
 ### Fixed
+- **`analyze` reads SQL in Ruby strings with their line breaks**. Escapes were dropped, so
+  `"SELECT 1; -- old\nDELETE FROM orders"` was a read and `"DELETE FROM orders\nWHERE ..."`
+  deleted from `ordersWHERE`. SQL in heredocs (`<<~SQL`, `<<~SQL.squish`) and in parts
+  (`"a" \ "b"`) was never read. In `execute(build("SELECT 1"))` the query is now unknown,
+  not a read. In JavaScript and Perl, a backslash at the end of a line no longer hides
+  the statement after it.
 - **A `sqlite:` URL works as the connection string**. `SHOP_DB=sqlite:////tmp/db/shop.db`
   was detected as SQLite and then failed with `OperationalError`, because the URL was
   opened as a file path. `sqlite:////abs.db`, `sqlite:///relative.db` and
