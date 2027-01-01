@@ -36,6 +36,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   and symlinks escaping `root` are refused, and binary, hidden and Word
   lock files are skipped with a note. `legacy2mcp init ./runbooks` detects
   a folder of documents. Install with `pip install "legacy2mcp[documents]"`.
+- **`analyze` reads Delphi and Free Pascal** (#71): units, programs and form files
+  (`.dfm`, `.lfm`, `.fmx`, text or binary). Form events, `message` methods and
+  WebBroker actions become flows, and SQL is followed from the form file and through
+  the code. A stored procedure, SQL that can't be followed or a call into a missing
+  unit is reported for review. DataSnap and RAD Server are not covered yet.
+
 - **`analyze` reads saved Access queries** (#70). When VBA code runs a query by
   its name (`DoCmd.OpenQuery "Clear orders"`) and the query is in the repository,
   the flow now shows what it reads or changes instead of "its effects are not

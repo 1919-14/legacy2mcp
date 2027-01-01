@@ -1,6 +1,6 @@
 # `legacy2mcp analyze`, `report` and `generate`
 
-Point legacy2mcp at a local Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby, Perl, PHP, Fortran, C++, ColdFusion, Classic ASP, VB.NET, VB6/VBA, Oracle PL/SQL, T-SQL (SQL Server) or Progress 4GL / OpenEdge ABL codebase and it
+Point legacy2mcp at a local Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby, Perl, PHP, Fortran, C++, ColdFusion, Classic ASP, VB.NET, VB6/VBA, Delphi / Object Pascal, Oracle PL/SQL, T-SQL (SQL Server) or Progress 4GL / OpenEdge ABL codebase and it
 tells you what the code does, which business flows exist, how risky each one
 is, which MCP tools to build and in what order. It can then generate the MCP
 server for the flows you approve.
@@ -171,7 +171,7 @@ fails the test.
 | `process` | `unknown` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
 | `unresolved` | `read` | read-only | never recorded: an unresolved call is always `unknown` |
 | `unresolved` | `write` | low-risk write | never recorded: an unresolved call is always `unknown` |
-| `unresolved` | `unknown` | low-risk write | a call, include or unparsed code whose effects aren't known (PHP and VB6/VBA only) |
+| `unresolved` | `unknown` | low-risk write | a call, include or unparsed code whose effects aren't known (PHP, VB6/VBA and Delphi only) |
 
 **Running another program** is a `process` effect in every analyzer: Python
 `subprocess`, `os.system`/`os.popen`/`os.exec*`/`os.spawn*` and asyncio
@@ -179,6 +179,7 @@ subprocesses; Node `child_process`, `execa` and `shelljs.exec`; Java and Kotlin
 `Runtime.exec` and `ProcessBuilder.start`; Go `exec.Command`/`CommandContext`,
 `syscall.Exec` and `os.StartProcess`; VB.NET `Process.Start` and `Shell()`;
 VB6/VBA `Shell`, `WScript.Shell` `Run`/`Exec` and DLL functions;
+Delphi `ShellExecute`, `WinExec`, `CreateProcess`, `TProcess` and DLL functions;
 C/C++ `system`/`popen`/`exec*`; Fortran `execute_command_line`; T-SQL
 `xp_cmdshell`; PHP `exec`, `system`, `shell_exec`, `passthru`, `popen`,
 `proc_open`, `pcntl_exec` and backticks. A command made only of string literals
@@ -381,7 +382,7 @@ This is static analysis. Calls through dynamic dispatch, dependency
 injection containers, reflection, or variables whose type isn't visible
 locally aren't followed, so "read-only" means "no write was found". Treat
 the report as a map to review, not a proof. Python, JS/TS, Java, Kotlin, Scala, Elixir, Ruby, PHP, Perl, C++, Fortran,
-ColdFusion, Classic ASP, VB.NET, VB6/VBA, PL/SQL and T-SQL are currently supported;
+ColdFusion, Classic ASP, VB.NET, VB6/VBA, Delphi, PL/SQL and T-SQL are currently supported;
 other languages are on the [roadmap](roadmap.md).
 
 In JavaScript and TypeScript, queries built with Drizzle, Knex, Kysely and
@@ -973,6 +974,60 @@ reading a property (`x.Status = 5`, `n = x.NextNumber`), a function without
 brackets (`n = NextNumber` looks like a variable), and in a UserForm or an Access
 form, whose files don't list the controls, a method that controls have too
 (`Store.Clear`). Other methods of third-party controls are reported as unresolved.
+
+Delphi and Free Pascal/Lazarus are read from units and programs (`.pas`, `.pp`,
+`.dpr`, `.lpr`) and form files (`.dfm`, `.lfm`, `.fmx`), as text or in the binary
+format. Nothing is compiled or run and no parser package is needed. Code on both
+sides of an `{$IFDEF}` is read. Form files can be up to 20 MB, because they hold
+the pictures on the form. Puppet manifests (`.pp`) and Oracle forms (`.fmx`) are
+skipped.
+
+**Entry points.** The form file decides: a property whose value names a method of
+the form's class or of a parent class is an event, and that method is a
+`message_handler`. So are methods that code sets as an event
+(`Button1.OnClick := Save`) and `message` methods. The name `Button1Click` or a
+`Sender` parameter alone means nothing. Inherited forms and frames use the
+components and events of their parent's form file. If a control has an `Action`
+and an `OnClick`, both are followed. A program (`.dpr`, `.lpr`) is a
+`cli_command`: its main block and the `initialization` of the units it uses, not
+what the user does later. WebBroker actions are `http_route`, from the form file
+and from code (`PathInfo`, `MethodType`, `OnAction`, `Producer`); one without a
+single clear method isn't offered as a runnable tool. `generate` doesn't turn
+handlers into tools. The caption of a button is shown next to its handler as a
+label; it has no influence on the risk. One that looks like a password, a connection
+string or a URL is left out. An entry point without any effect is
+counted in the scan notes, not listed, and so is code with an effect that no
+entry point leads to.
+
+**Effects.** SQL comes from the form file, `SQL.Text`, `SQL.Add`, `CommandText` or
+the call itself (`ExecSQL('...')`), in BDE, ADO, FireDAC, dbExpress, InterBase,
+Zeos, UniDAC and similar libraries. It is followed through variables, branches,
+loops, `with` blocks, parameters and other routines; the worst text it can be
+decides. On a dataset, `Edit`, `Append`, `Insert`, `Post`, `ApplyUpdates` and an
+assigned field are writes and `Delete` is a high-risk write; `List.Delete(0)` on a
+list is not. The object's type decides, not the name of the method. Events that a
+call leads to (`AfterPost`, `OnShow`, a constructor, a thread's `Execute`) are
+followed. Also: `TIdHTTP`, `TNetHTTPClient`, `THTTPSend` and `TRESTRequest` by
+method, `TIdSMTP`, FTP, sockets, files, INI files, the registry, programs that are
+started and DLL functions.
+
+**What can't be seen is reported for review.** SQL that can't be followed, a macro in
+SQL (`&Where`, `!Filter`), a stored procedure, a function in a query that isn't a
+common built-in one (`audit.log(id)` is the application's own) or a `dbo.` function of SQL Server, a call to something that isn't in the project, an
+`{$I file}`, `asm` and code that can't be parsed are reported as effects to review.
+As in the other languages, SQL that starts as a `SELECT` is a read when only the
+text joined after it isn't known (`'SELECT * FROM t WHERE ' + Filter`). If several
+units or classes have the same name and nothing says which one is meant, all of them
+are followed.
+
+**Not followed.** DataSnap and RAD Server methods, C++Builder code (its form files
+are counted in the notes), the content of `{$I}` files, printing, and controls that change
+data without any code, such as `TDBNavigator` (counted too). Connection strings,
+passwords and the path of a URL are not put in the report. Some things look
+harmless and are not reported when what they belong to isn't in the project:
+reading a property (`x.Status`), a function without brackets whose name
+doesn't say that it acts (`n := NextNumber` looks like a variable), and freeing an
+object through a `TObject` when nothing shows what it really is.
 
 Classic ASP analysis scans `<% ... %>` VBScript blocks with a dependency-free
 tokenizer; `<script runat="server">` blocks and JScript pages are not parsed.
