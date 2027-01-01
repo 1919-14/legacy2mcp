@@ -1,6 +1,6 @@
 # Command-line guide
 
-Everything the `legacy2mcp` command can do beyond the quick start in the [README](../README.md). For whole-codebase analysis, see [analyze.md](analyze.md).
+Everything the `legacy2mcp` command can do beyond the quick start in the [README](../README.md). For whole-codebase analysis, see [analyze.md](analyze.md); for testing tools against a model, see [eval.md](eval.md).
 
 ## Install
 
@@ -415,6 +415,10 @@ legacy2mcp inspect --config config.yaml > tools.json
 
 # Show only one exact tool name
 legacy2mcp inspect --config config.yaml --tool legacy_get_order
+
+# Check that a model picks the right tool for your questions -- replays recorded
+# answers, never runs a tool (see eval.md)
+legacy2mcp eval --config config.yaml --cases cases.yaml
 
 # Start the MCP server (stdio)
 legacy2mcp run --config config.yaml

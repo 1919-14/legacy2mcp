@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **`legacy2mcp eval`** (#587). Checks that a model picks the right generated tool
+  and arguments for the questions in a `cases.yaml`, without ever running a tool.
+  Replays recorded answers by default, so CI needs no API key; `--live` and
+  `--record` ask an Anthropic model. A recording fails once a tool's name,
+  description or schema changes. Starter cases for `examples/spreadsheet` and
+  `examples/rest`. See [docs/eval.md](docs/eval.md).
+
 - **`analyze` reads Delphi and Free Pascal** (#71): units, programs and form files
   (`.dfm`, `.lfm`, `.fmx`, text or binary). Form events, `message` methods and
   WebBroker actions become flows, and SQL is followed from the form file and through
