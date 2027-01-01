@@ -30,6 +30,7 @@ Every connector keeps legacy2mcp's safety model: **read-only by default, an expl
 | System | How it would connect | Status |
 |---|---|---|
 | Excel (.xlsx, .xlsm) and CSV/TSV | spreadsheet adapter | ✅ |
+| JSON Lines, NDJSON and JSON arrays | jsonl adapter | ✅ |
 | PDF | pdf adapter | ✅ |
 | HAR, OpenAPI, Postman, WSDL files | init detects them | ✅ |
 | EDI X12 and EDIFACT files | edi adapter | ✅ |
@@ -39,7 +40,6 @@ Every connector keeps legacy2mcp's safety model: **read-only by default, an expl
 | Word, Markdown and text folders | documents adapter | 🧩 [#520](https://github.com/OWASP/legacy2mcp/issues/520) |
 | Jupyter notebooks (.ipynb) | new adapter, never executed | 🧩 [#583](https://github.com/OWASP/legacy2mcp/issues/583) |
 | Parquet, Arrow and Feather | new adapter (pyarrow) | 🧩 [#584](https://github.com/OWASP/legacy2mcp/issues/584) |
-| JSON Lines, NDJSON and JSON arrays | new adapter | 🧩 [#585](https://github.com/OWASP/legacy2mcp/issues/585) |
 | COBOL copybook + EBCDIC data files | new adapter | 🧩 [#586](https://github.com/OWASP/legacy2mcp/issues/586) |
 | Photoshop .psd / .psb | new adapter (psd-tools), no rendering | 🧩 [#632](https://github.com/OWASP/legacy2mcp/issues/632) |
 | Apple Health export.zip | new adapter | 🧩 [#594](https://github.com/OWASP/legacy2mcp/issues/594) |

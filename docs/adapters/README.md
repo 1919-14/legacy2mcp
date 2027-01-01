@@ -19,6 +19,7 @@ Each page has the setup guide, every config key and the security notes for one t
 | ISO 8583 | `iso8583` | [iso8583.md](iso8583.md) |
 | Java RMI | `rmi` | [rmi.md](rmi.md) |
 | JMS | `jms` | [jms.md](jms.md) |
+| JSON Lines and JSON arrays | `jsonl` | [jsonl.md](jsonl.md) |
 | LDAP / Active Directory | `ldap` | [ldap.md](ldap.md) |
 | Message queues (RabbitMQ, IBM MQ, Kafka, SQS, MSMQ) | `queue` | [queue.md](queue.md) |
 | MongoDB | `mongodb` | [mongodb.md](mongodb.md) |

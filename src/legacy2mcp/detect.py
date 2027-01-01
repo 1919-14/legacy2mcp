@@ -14,7 +14,7 @@ What it looks at, in order:
 2. A path on disk: a folder is scanned as source code; a file is
    recognised by its extension and content (WSDL, OpenAPI/Swagger,
    Postman collection, HAR capture, contract.yaml/.html, saved HTML,
-   Excel/CSV spreadsheet).
+   Excel/CSV spreadsheet, JSON Lines).
 3. A git repo URL (github.com, gitlab.com, bitbucket.org, `.git`, `git@`).
 4. A Google Sheets URL, recognised by its address alone; nothing is fetched.
 5. Any other http(s) URL, probed with plain GETs (10 s timeout, size-capped):
@@ -271,6 +271,9 @@ def _from_path(path: Path) -> Detection:
             )
         return Detection("local_path", shown, "it's a folder; its source code will be scanned", "Source code folder")
     suffix = path.suffix.lower()
+    # By extension alone, before any content check: its rows may well contain WSDL or HTML text.
+    if suffix in (".jsonl", ".ndjson"):
+        return Detection("jsonl", str(path.resolve()), "it becomes a read-only rows tool", "JSON Lines file")
     try:
         raw = path.read_bytes()[:MAX_PROBE_BYTES]
     except OSError as exc:
@@ -309,6 +312,12 @@ def _from_path(path: Path) -> Detection:
     if suffix == ".har":
         return Detection("har", shown, "it's a HAR capture of browser traffic", "Recorded HTTP traffic (HAR)")
 
+    if suffix == ".json" and text.lstrip("\ufeff \t\r\n").startswith("["):
+        raise DetectError(
+            f"'{shown}' is a JSON array, which `init` doesn't set up by itself. If it holds an array of objects, "
+            f"write a config with `type: jsonl` and `path: {shown}` (see docs/adapters/jsonl.md)."
+        )
+
     data: Any = None
     if suffix in (".json", ".yaml", ".yml", "") or text.lstrip()[:1] in ("{", "["):
         try:
@@ -337,7 +346,7 @@ def _from_path(path: Path) -> Detection:
 
     raise DetectError(
         f"'{shown}' is a file, but not one this recognises (WSDL, OpenAPI/Swagger, Postman collection, "
-        f"HAR, contract.yaml, a saved HTML page, an Excel/CSV spreadsheet, or a Word/Markdown/text document). Point at the folder it lives in to scan the source instead."
+        f"HAR, contract.yaml, a saved HTML page, an Excel/CSV spreadsheet, a .jsonl/.ndjson file, or a Word/Markdown/text document). Point at the folder it lives in to scan the source instead."
     )
 
 

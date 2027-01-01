@@ -183,7 +183,8 @@ def matches(value: Any, op: str, wanted: Any) -> bool:
             a, b = Decimal(value), wanted
     elif isinstance(value, (int, float)):
         try:
-            a, b = value, float(wanted)
+            whole = isinstance(wanted, int) or (isinstance(wanted, str) and _INT_RE.match(wanted))
+            a, b = value, int(wanted) if whole else float(wanted)  # float() would round a 64-bit id
         except (TypeError, ValueError):
             a, b = str(value), str(wanted)
     else:

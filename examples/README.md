@@ -167,6 +167,16 @@ export PARTNER_SFTP_KNOWN_HOSTS=$HOME/.ssh/known_hosts
 legacy2mcp inspect --config examples/file_drop/config.template.yaml
 ```
 
+## JSON Lines
+
+| File | What it shows |
+|------|---------------|
+| [`jsonl/config.template.yaml`](jsonl/config.template.yaml) | A read-only server over the bundled `tickets.jsonl`, with nested fields and the row and byte limits. Needs no network |
+
+```bash
+legacy2mcp inspect --config examples/jsonl/config.template.yaml
+```
+
 ## Google Sheets
 
 | File | What it shows |

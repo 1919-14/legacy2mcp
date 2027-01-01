@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **JSON Lines adapter (`type: jsonl`)** (#585). `legacy2mcp init export.jsonl`
+  turns a `.jsonl` or `.ndjson` file into two read-only tools: `<id>_describe` and
+  `<id>_rows`, with the spreadsheet adapter's filters. Nested fields are dotted
+  paths (`customer.country`), and a dot inside a key is written `\.`. A `.json` file
+  holding an array of objects works through config. Bad lines are skipped and
+  counted, and rows and bytes per call are capped. See
+  [docs/adapters/jsonl.md](docs/adapters/jsonl.md).
+
 - **HCL Notes / Domino adapter, read-only** (#102): a new `type: domino`
   lists allowlisted views and reads allowlisted forms through the HCL Domino
   REST API, as one service user. It refuses to start if the token belongs to
@@ -73,6 +81,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   blocks the backend call and keeps the generic audit-write error. If a backend
   call succeeded but its success audit record could not be written, the caller is
   told the call ran and not to retry it.
+- **Filters on large whole numbers are exact** in the spreadsheet and Google Sheets
+  adapters. A number over 2^53, such as a 64-bit id, was rounded before it was
+  compared, so `eq` missed its row.
 
 ## [0.18.0] - 2027-01-01
 
