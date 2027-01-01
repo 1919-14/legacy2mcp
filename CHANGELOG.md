@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `000123` was served as `2134` and `123`. A CSV column with a zero-padded number
   is now text. A filter with a string compares text there, and one with a number
   still compares numbers, now also for numbers stored as text in Excel and Google Sheets.
+- **`analyze`: an unresolved HTTP route is no longer read-only** (#279): extends
+  #272 to methods such as GET. These routes are marked with unverified risk and
+  excluded from default generation. An explicitly selected unresolved GET requires
+  review and write opt-in. After upgrading, re-run `analyze` before `generate`:
+  `generate` trusts the saved proposals, so such a route in an older analysis is
+  still generated as a read tool.
 
 ## [0.18.0] - 2027-01-01
 
@@ -120,12 +126,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `cur.execute(sql=...)`, `query=...` and `operation=...` parse the statement
   like positional calls, and keyword-form redis, HTTP and file calls keep their
   target detail.
-- **`analyze`: an unresolved HTTP route is no longer read-only** (#279): extends
-  #272 to methods such as GET. These routes are marked with unverified risk and
-  excluded from default generation. An explicitly selected unresolved GET requires
-  review and write opt-in. After upgrading, re-run `analyze` before `generate`:
-  `generate` trusts the saved proposals, so such a route in an older analysis is
-  still generated as a read tool.
 
 ## [0.17.0] - 2026-12-30
 
