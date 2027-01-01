@@ -772,9 +772,14 @@ def test_django_viewset_inherited_mixin_keeps_unresolved_write_as_write(tmp_path
     assert flows["POST"].steps == []
     assert flows["POST"].risk == "low_risk_write"
     assert flows["GET"].steps == []
-    assert flows["GET"].risk == "read_only"
+    assert flows["GET"].risk == "low_risk_write"
+    assert any(
+        r.text == "route handler is unresolved; effects and risk are unverified"
+        for r in flows["GET"].reasons
+    )
     tools = {t.method: t for t in analysis.tools}
     assert tools["POST"].safe is False and tools["POST"].include is False
+    assert tools["GET"].safe is False and tools["GET"].include is False
 
 
 def test_django_viewset_typo_action_is_kept_unresolved(tmp_path):

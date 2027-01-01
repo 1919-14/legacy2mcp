@@ -120,6 +120,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `cur.execute(sql=...)`, `query=...` and `operation=...` parse the statement
   like positional calls, and keyword-form redis, HTTP and file calls keep their
   target detail.
+- **`analyze`: an unresolved HTTP route is no longer read-only** (#279): extends
+  #272 to methods such as GET. These routes are marked with unverified risk and
+  excluded from default generation. An explicitly selected unresolved GET requires
+  review and write opt-in. After upgrading, re-run `analyze` before `generate`:
+  `generate` trusts the saved proposals, so such a route in an older analysis is
+  still generated as a read tool.
 
 ## [0.17.0] - 2026-12-30
 

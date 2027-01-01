@@ -123,6 +123,11 @@ so a GET flow doesn't inherit its POST branch's writes.
    token changes, dangerous process commands, HTTP DELETE). Each reason carries its `file:line`. A write
    with no visible authentication middleware or token check is flagged;
    sign-in, sign-up and password-reset routes are public by design and not flagged.
+   If the analyzer cannot resolve an HTTP route's handler, it has not assessed
+   the handler's effects. It rates DELETE as high risk and every other method
+   as low-risk write, including GET. The report explains that the risk is
+   unverified. These proposals are excluded by default even when the route is
+   exposable.
 6. **AI enrichment** (optional, see below).
 7. **Orchestration blueprint**: a coordinator, one specialist agent per
    business domain (at most 8), an operations agent for background flows, and an approval
@@ -187,10 +192,12 @@ is a low-risk write. Any other argument (request input, a variable, a
 concatenation or a `ProcessBuilder`, whose command is set elsewhere) makes it
 high-risk.
 
-The entry point itself adds two rules. An HTTP `DELETE` is a high-risk write,
+The entry point itself adds rules. An HTTP `DELETE` is a high-risk write,
 and a `POST`/`PUT`/`PATCH` whose handler shows no write is a low-risk write
 with a "verify" reason. A read-only flow whose handler name suggests a write
-gets the same low-risk reason.
+gets the same low-risk reason. An HTTP route whose handler cannot be resolved
+is never read-only: `DELETE` is a high-risk write and every other method,
+including `GET`, is a low-risk write with unverified risk.
 
 A flow cut at the depth or step limit is never read-only, because nothing past
 the limit was checked. If no write was found before the cut, it is a low-risk
@@ -271,17 +278,28 @@ It selects tools from `--flows` (flow ids or tool names), the report's
 the existing REST adapter (HTTP routes) and db adapter (stored procedures),
 so every tool gets JSON-Schema validation and audit logging.
 Selected write tools are in the config but stay hidden until
-`allow_write_operations: true` (`--allow-writes`). The config's `# TODO`
-header lists what static analysis couldn't settle: structured request
-bodies to spell out field by field, form-encoded endpoints, header or cookie
-inputs the REST endpoint can't send (left out), missing auth, the base URL,
-and the human approval your MCP client should require for high-risk tools
-(legacy2mcp audit-logs every call but doesn't pause for approval). Check the
-result with `legacy2mcp inspect --config config.yaml`.
+`allow_write_operations: true` (`--allow-writes`). If you explicitly select
+an exposable route with an unresolved handler, the generated endpoint is
+marked `write: true` and `needs_review: true`, even for GET, as long as the
+analysis is fresh; a selection does not re-derive the risk of an older
+analysis (next paragraph). It stays hidden unless write operations are
+enabled. The config's `# TODO` header lists what static analysis couldn't
+settle: structured request bodies to spell out field by field, form-encoded
+endpoints, header or cookie inputs the REST endpoint can't send (left out),
+missing auth, the base URL, and the human approval your MCP client should
+require for high-risk tools (legacy2mcp audit-logs every call but doesn't
+pause for approval). Check the result
+with `legacy2mcp inspect --config config.yaml`.
 
 When you generate from a fresh analysis, tool descriptions omit userinfo from
 recorded absolute outbound URLs. Regenerate the analysis first if it was saved
-by an older version that recorded those credentials.
+by an older version that recorded those credentials. An analysis saved by a
+version that still rated unresolved routes as read-only keeps those read-only
+proposals, and `generate` trusts the saved proposals, so re-run `analyze`
+before `generate` after upgrading. A `selections.json` exported from an older
+report can still name such a route: `generate` matches selections by flow id
+or tool name and does not re-check why a route was selected, so review a
+pre-upgrade selection file before passing it to `generate`.
 
 ### `generate --scaffold`: a wrapper for functions with no entry point
 
@@ -380,7 +398,8 @@ never contains an absolute local path. Top-level sections: `summary`, `scan`,
 
 This is static analysis. Calls through dynamic dispatch, dependency
 injection containers, reflection, or variables whose type isn't visible
-locally aren't followed, so "read-only" means "no write was found". Treat
+locally aren't followed, so "read-only" means "no write was found". A route
+whose handler cannot be resolved is not marked read-only. Treat
 the report as a map to review, not a proof. Python, JS/TS, Java, Kotlin, Scala, Elixir, Ruby, PHP, Perl, C++, Fortran,
 ColdFusion, Classic ASP, VB.NET, VB6/VBA, Delphi, PL/SQL and T-SQL are currently supported;
 other languages are on the [roadmap](roadmap.md).
@@ -503,13 +522,10 @@ such as `GET /<LEGACY_ORDERS>`, paths with an optional or tailcard segment
 and `QUERY` routes, and `handle { }` routes whose method is missing or is
 not an `HttpMethod.X` constant (shown as `ANY`). A route mounted under optional authentication
 only is reported as not authenticated, because the handler runs without
-credentials. A route whose handler cannot be resolved is still listed with
-the risk read-only — the risk is reported as read-only because handler
-effects were not assessed — and can still be proposed as a tool: when the
-handler reference is passed as the route's argument (`get("/x", ::h)`) the
-proposal carries a note, while a `::handler` reference inside the route
-body that cannot be resolved leaves the flow with no handler step and no
-note.
+credentials. An unresolved `::handler` passed as the route argument, such as
+`get("/x", ::h)`, leaves the route listed with an empty trace and an
+unresolved-handler note. An unresolved reference inside a recognized route
+body does not by itself make the entry handler unresolved.
 
 Inputs are the direct visible uses in a handler, not full body or form
 schemas: `call.parameters["x"]` counts as a path parameter only when the
@@ -562,8 +578,8 @@ after its class, or the class is the first type in the file. A file that
 declares several controllers resolves only the first. Two files declaring the
 same package and class name — a monorepo of sample apps — are ambiguous, and
 the handler is reported as unresolved rather than guessed at, so a route can
-show as read-only with "handler could not be resolved" when the class exists
-elsewhere under the same name.
+show "handler could not be resolved" when the class exists elsewhere under
+the same name; its risk is then reported as unverified, not read-only.
 
 **Auth.** Play's action builder is read from the expression the method
 returns: `Action`, `SecuredAction`, `AuthenticatedAction`, `UserAwareAction`
@@ -768,7 +784,8 @@ Side effects inside a `before_action` filter are not traced into the actions it
 wraps. A login filter with `if:` or `unless:` doesn't count as
 protection, because it may not run. `resource :person` finds `PeopleController`
 with Rails' default inflections, not with ones the app adds. As everywhere else, "read-only" means no write was
-found.
+found. A route whose handler cannot be resolved is never read-only: it is rated
+as a write whose risk is unverified.
 
 Perl has limits of its own. A route is only reported where the framework
 names it, so a PSGI/Plack application (`$app = sub { my $env = shift }`,
