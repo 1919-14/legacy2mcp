@@ -55,7 +55,7 @@ A result also says how many rows matched (`total_matching`), and gives a `next_o
 ### How a sheet is read
 
 - **Header:** the first non-empty row. A blank header cell becomes `column_N`, and a repeated name gets `_2`, `_3`, ….
-- **Empty rows** are skipped. An empty sheet is listed by `describe` but gets no rows tool.
+- **Empty rows** are skipped. An empty sheet is listed by `describe` but gets no rows tool. A chart on its own sheet is left out.
 - **Excel values:** dates become ISO strings, and whole numbers come back as integers.
 - **CSV values:** typed by their column's inferred type. The delimiter is sniffed (`,` `;` tab `|`), and `.tsv` always uses tabs.
 - **Formula cells** return the value Excel last saved in the file. They are **never evaluated**, so a workbook saved by a program that doesn't store results gives `null` there.

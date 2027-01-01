@@ -10,6 +10,7 @@ from pathlib import Path
 
 import openpyxl  # a core dependency
 import pytest
+from openpyxl.chart import BarChart, Reference
 from pydantic import ValidationError
 
 from legacy2mcp.adapters.base import AdapterError
@@ -185,6 +186,26 @@ def test_damaged_workbook_is_a_clear_error(tmp_path):
     p.write_bytes(b"not a zip")
     with pytest.raises(AdapterError, match="could not be opened as an Excel workbook"):
         _adapter(p).discover_tools()
+
+
+def test_a_chart_on_its_own_sheet_is_left_out(tmp_path):
+    book = openpyxl.Workbook()
+    sales = book.active
+    sales.title = "Sales"
+    for row in (["Region", "Total"], ["North", 10], ["South", 20]):
+        sales.append(row)
+    chart = BarChart()
+    chart.add_data(Reference(sales, min_col=2, min_row=1, max_row=3), titles_from_data=True)
+    book.create_chartsheet("Sales chart", 0).add_chart(chart)  # before the data, as Excel puts it
+    path = tmp_path / "book.xlsx"
+    book.save(path)
+
+    a = _adapter(path)
+    assert [t.name for t in a.discover_tools()] == ["sales_describe", "sales_sales_rows"]
+    assert [s["name"] for s in _call(a, "sales_describe")["sheets"]] == ["Sales"]
+    assert _call(a, "sales_sales_rows")["total_matching"] == 2
+    with pytest.raises(AdapterError, match=r"'Sales chart' not found in 'book.xlsx'. It has: 'Sales'\."):
+        _adapter(path, sheets=["Sales chart"]).discover_tools()
 
 
 def test_file_size_cap(orders_csv):
