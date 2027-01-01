@@ -9,14 +9,19 @@ from __future__ import annotations
 
 from legacy2mcp.adapters.base import BaseAdapter
 from legacy2mcp.adapters.cassandra.adapter import CassandraAdapter
+from legacy2mcp.adapters.com.adapter import ComAdapter
+from legacy2mcp.adapters.corba.adapter import CorbaAdapter
 from legacy2mcp.adapters.db.adapter import DbAdapter
+from legacy2mcp.adapters.documents.adapter import DocumentsAdapter
 from legacy2mcp.adapters.edi.adapter import EdiAdapter
 from legacy2mcp.adapters.elasticsearch.adapter import ElasticsearchAdapter
+from legacy2mcp.adapters.email.adapter import EmailAdapter
 from legacy2mcp.adapters.file_drop.adapter import FileDropAdapter
 from legacy2mcp.adapters.google_sheets.adapter import GoogleSheetsAdapter
 from legacy2mcp.adapters.graphql.adapter import GraphQLAdapter
 from legacy2mcp.adapters.grpc.adapter import GrpcAdapter
 from legacy2mcp.adapters.hl7.adapter import Hl7Adapter
+from legacy2mcp.adapters.ibmi.adapter import IbmiAdapter
 from legacy2mcp.adapters.ims.adapter import ImsAdapter
 from legacy2mcp.adapters.iso8583.adapter import Iso8583Adapter
 from legacy2mcp.adapters.jms.adapter import JmsAdapter
@@ -38,8 +43,12 @@ from legacy2mcp.adapters.tn3270.adapter import Tn3270Adapter
 
 ADAPTERS: dict[str, type[BaseAdapter]] = {
     "cassandra": CassandraAdapter,
+    "corba": CorbaAdapter,
+    "com": ComAdapter,
     "db": DbAdapter,
+    "documents": DocumentsAdapter,
     "edi": EdiAdapter,
+    "email": EmailAdapter,
     "elasticsearch": ElasticsearchAdapter,
     "file_drop": FileDropAdapter,
     "google_sheets": GoogleSheetsAdapter,
@@ -47,6 +56,7 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "grpc": GrpcAdapter,
     "hl7": Hl7Adapter,
     "ims": ImsAdapter,
+    "ibmi": IbmiAdapter,
     "iso8583": Iso8583Adapter,
     "jms": JmsAdapter,
     "ldap": LdapAdapter,

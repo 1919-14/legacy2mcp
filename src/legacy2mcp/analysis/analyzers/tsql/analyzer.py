@@ -272,6 +272,9 @@ class _Scan:
         elif word == "into":
             if index + 1 not in self._targets:
                 self._write(word, index, _read_name(tokens, index + 1)[0])
+        elif word == "next" and (_word(tokens, index + 1), _word(tokens, index + 2)) == ("value", "for"):
+            name = _read_name(tokens, index + 3)[0]
+            self._add("db", "write", "NEXT VALUE FOR", index, name, verb="next value")
         elif word in _SOURCE_WORDS:
             if word == "from" and (self._cursor_from or previous == "distinct"):
                 self._cursor_from = False
@@ -673,7 +676,7 @@ class TSQLAnalyzer:
             module.functions.append(_routine_function(routine))
             is_trigger = routine.kind == "trigger"
             entry_points.append(EntryPoint(
-                kind="message_handler" if is_trigger else "cli_command",
+                kind="message_handler" if is_trigger else "stored_procedure",
                 framework="tsql",
                 handler=f"{source.rel}::{routine.name}",
                 file=source.rel,

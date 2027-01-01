@@ -2,7 +2,7 @@
 Per-database dialect plumbing for the DB adapter.
 
 Three things differ across Postgres / SQL Server / Oracle / SQLite /
-MySQL and are isolated here so db_adapter.py stays dialect-agnostic:
+MySQL / Snowflake and are isolated here so db_adapter.py stays dialect-agnostic:
   1. Connecting (driver-specific; imported lazily so installing
      legacy2mcp doesn't require any of the DB-API drivers).
   2. Introspecting a schema's tables and a table's columns (different
@@ -10,8 +10,8 @@ MySQL and are isolated here so db_adapter.py stays dialect-agnostic:
   3. Executing SQL written with our own dialect-neutral `:name`
      placeholder convention and a dict of params -- each dialect
      translates that to whatever its driver actually accepts
-     (psycopg and PyMySQL: %(name)s with a dict; oracledb and sqlite3:
-     :name with a dict natively; pyodbc: positional `?` with an ordered
+     (psycopg, PyMySQL and the Snowflake connector: %(name)s with a
+     dict; oracledb and sqlite3: :name with a dict natively; pyodbc: positional `?` with an ordered
      list, since ODBC has no named-parameter support).
 
 db_adapter.py builds all SQL (SELECT/INSERT for allowlisted tables,
@@ -28,6 +28,7 @@ call in `call_procedure()`. Postgres, SQL Server and Oracle implement it so far.
 from __future__ import annotations
 
 import contextlib
+import math
 import re
 import unicodedata
 from abc import ABC, abstractmethod
@@ -36,6 +37,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 from legacy2mcp.adapters.base import AdapterError
 
@@ -49,6 +51,8 @@ def _compile_param_pattern(
     bracket_idents: bool = False,
     double_bracket_arrays: bool = False,
     hash_comments: bool = False,
+    slash_comments: bool = False,
+    double_quoted_idents: bool = False,
 ) -> re.Pattern[str]:
     """Build a lexer regex skipping dialect-appropriate SQL literals, identifiers,
     comments, and `::cast` tokens while capturing `:name` bind parameters."""
@@ -57,7 +61,8 @@ def _compile_param_pattern(
         parts.append(r"(?<![A-Za-z0-9_])[Ee]'(?:\\[\s\S]|''|[^'\\])*'")
     if backslash_escapes:
         parts.append(r"'(?:\\[\s\S]|''|[^'\\])*'")
-        parts.append(r'"(?:\\[\s\S]|""|[^"\\])*"')
+        # In Snowflake a backslash escapes only in a string, not in a "quoted" identifier.
+        parts.append(r'"(?:""|[^"])*"' if double_quoted_idents else r'"(?:\\[\s\S]|""|[^"\\])*"')
     else:
         parts.append(r"'(?:''|[^'])*'")
         parts.append(r'"(?:""|[^"])*"')
@@ -72,6 +77,8 @@ def _compile_param_pattern(
     parts.append(r"--[^\r\n]*")
     if hash_comments:
         parts.append(r"#[^\r\n]*")
+    if slash_comments:
+        parts.append(r"//[^\r\n]*")
     parts.append(r"/\*[\s\S]*?\*/")
     parts.append(r"::[A-Za-z_][A-Za-z0-9_]*")
     parts.append(r":(?P<param>[A-Za-z_][A-Za-z0-9_]*)")
@@ -82,6 +89,9 @@ _PARAM_TOKEN_OR_SKIP = _compile_param_pattern()
 _POSTGRES_PARAM_PATTERN = _compile_param_pattern(dollar_quotes=True, escape_strings=True)
 # Assumes default MySQL/MariaDB SQL mode (backslash escapes enabled, ANSI_QUOTES off).
 _MYSQL_PARAM_PATTERN = _compile_param_pattern(backslash_escapes=True, backticks=True, hash_comments=True)
+_SNOWFLAKE_PARAM_PATTERN = _compile_param_pattern(
+    backslash_escapes=True, double_quoted_idents=True, dollar_quotes=True, slash_comments=True
+)
 _BRACKET_PARAM_PATTERN = _compile_param_pattern(bracket_idents=True)
 _SQLANYWHERE_PARAM_PATTERN = _compile_param_pattern(bracket_idents=True, double_bracket_arrays=True, backticks=True)
 
@@ -1629,7 +1639,7 @@ class SqliteDialect(DbDialect):
         # as_uri() percent-encodes the path, so a `#` or `?` in a file name
         # isn't read as the start of the URI's fragment or query.
         mode = "rw" if self.allow_writes else "ro"
-        uri = f"{Path(dsn).resolve().as_uri()}?mode={mode}"
+        uri = f"{Path(sqlite_path(dsn)).resolve().as_uri()}?mode={mode}"
         # For sqlite3 the timeout is how long to wait on a file another
         # process has locked. The connection only works on the thread that
         # opened it, which is fine while DbAdapter calls the dialect on the
@@ -1838,6 +1848,206 @@ def _mysql_connect_args(dsn: str) -> dict[str, Any]:
         kwargs["ssl_verify_cert"] = True
         kwargs.setdefault("ssl_verify_identity", True)
     return kwargs
+
+
+class SnowflakeDialect(DbDialect):
+    """Snowflake through snowflake-connector-python. The DSN is a URL,
+    `snowflake://user:password@account/database/schema?warehouse=WH&role=ROLE`
+    (the schema is optional), and "schema" means a schema of the DSN's
+    database: left out, it is the DSN's, or the session's current schema.
+    Snowflake stores an unquoted name in upper case, so the catalog has
+    `SALES`, not `sales`.
+
+    Snowflake has no read-only session like MySQL's, so read-only comes from
+    the role: give the adapter a role with only USAGE on the warehouse,
+    database and schema and SELECT on the tables, and name it in the DSN.
+    Each statement commits on its own (autocommit), and every query carries
+    the tag `legacy2mcp`, so a DBA can find them in QUERY_HISTORY."""
+
+    name = "snowflake"
+    _param_pattern = _SNOWFLAKE_PARAM_PATTERN
+
+    def connect(self, dsn: str, timeout_seconds: float) -> Any:
+        import snowflake.connector
+
+        return snowflake.connector.connect(
+            **_snowflake_connect_args(dsn),
+            login_timeout=max(1, math.ceil(timeout_seconds)),
+            paramstyle="pyformat",
+            autocommit=True,
+            session_parameters={"QUERY_TAG": _SNOWFLAKE_QUERY_TAG},
+        )
+
+    def is_closed(self, conn: Any) -> bool:
+        # An idle session's token runs out after a few hours. The driver marks the
+        # connection expired when a query meets that, but doesn't close it.
+        return bool(conn.is_closed() or conn.expired)
+
+    def list_tables(self, conn: Any, db_schema: str | None) -> list[str]:
+        sql = (
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE table_schema = COALESCE(%(schema)s, CURRENT_SCHEMA()) AND table_type = 'BASE TABLE' "
+            "ORDER BY table_name"
+        )
+        with conn.cursor() as cur:
+            cur.execute(sql, {"schema": db_schema})
+            return [r[0] for r in cur.fetchall()]
+
+    def introspect_columns(self, conn: Any, table: str, db_schema: str | None) -> list[ColumnInfo]:
+        # An identity (AUTOINCREMENT) column is filled in by the server, so it
+        # counts as having a default.
+        sql = (
+            "SELECT column_name, data_type, is_nullable, column_default, is_identity "
+            "FROM information_schema.columns "
+            "WHERE table_schema = COALESCE(%(schema)s, CURRENT_SCHEMA()) AND table_name = %(table)s "
+            "ORDER BY ordinal_position"
+        )
+        with conn.cursor() as cur:
+            cur.execute(sql, {"schema": db_schema, "table": table})
+            rows = cur.fetchall()
+        return [
+            ColumnInfo(
+                name=name,
+                sql_type=data_type,
+                nullable=is_nullable == "YES",
+                has_default=default is not None or is_identity == "YES",
+            )
+            for name, data_type, is_nullable, default, is_identity in rows
+        ]
+
+    def introspect_stored_procedures(self, conn: Any, db_schema: str | None) -> list[ProcedureInfo]:
+        # Snowflake has no per-parameter view like information_schema.parameters:
+        # a routine's arguments come as one string, `(ORDER_ID NUMBER, NOTE VARCHAR)`,
+        # and they are all IN. A name can be overloaded with different arguments;
+        # it is listed once, with the first signature.
+        sql = (
+            "SELECT procedure_name, 'PROCEDURE', argument_signature FROM information_schema.procedures "
+            "WHERE procedure_schema = COALESCE(%(schema)s, CURRENT_SCHEMA()) "
+            "UNION ALL "
+            "SELECT function_name, 'FUNCTION', argument_signature FROM information_schema.functions "
+            "WHERE function_schema = COALESCE(%(schema)s, CURRENT_SCHEMA()) "
+            "ORDER BY 1, 3"
+        )
+        with conn.cursor() as cur:
+            cur.execute(sql, {"schema": db_schema})
+            rows = cur.fetchall()
+        procedures: dict[str, ProcedureInfo] = {}
+        for name, routine_type, signature in rows:
+            if name not in procedures:
+                procedures[name] = ProcedureInfo(
+                    name=name,
+                    kind="function" if routine_type == "FUNCTION" else "procedure",
+                    params=_snowflake_signature_params(signature),
+                )
+        return list(procedures.values())
+
+    def limit_select(self, sql: str, row_limit: int) -> str:
+        return _select_with_suffix(sql, "LIMIT {n}", row_limit)
+
+    def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        # The connector fills placeholders in with Python's % operator, and only
+        # when there are parameters, so a literal `%` (a LIKE pattern) is doubled
+        # only then.
+        if params:
+            sql = _replace_named_params(sql.replace("%", "%%"), lambda name: f"%({name})s", self._param_pattern)
+        with conn.cursor() as cur:
+            cur.execute(sql, params or None)
+            return self._rows_from_cursor(cur)
+
+
+# Set on the session, so QUERY_HISTORY shows which queries came from here.
+_SNOWFLAKE_QUERY_TAG = "legacy2mcp"
+
+# The DSN's query string may set these, and nothing else: a typo is an error
+# instead of a silently ignored setting.
+_SNOWFLAKE_DSN_OPTIONS = ("warehouse", "role", "authenticator", "private_key_file", "private_key_file_pwd_env")
+
+
+def _snowflake_connect_args(dsn: str) -> dict[str, Any]:
+    """snowflake-connector-python takes keyword arguments, not a connection
+    string, so the DSN is a URL:
+    `snowflake://user:password@account/database/schema?warehouse=WH&role=ROLE`.
+    The account is the account identifier (`myorg-myaccount`, or a locator
+    such as `xy12345.us-east-1`), and the schema is optional. For key-pair
+    authentication, leave the password out and give `private_key_file`, the
+    path of the private key; if the key is encrypted, `private_key_file_pwd_env`
+    names the environment variable that holds its passphrase, so the
+    passphrase is never part of the DSN. User, password, database and schema
+    are percent-decoded. Error messages never quote the DSN: it holds the
+    password."""
+    import os
+    from urllib.parse import parse_qsl, unquote, urlsplit
+
+    url = urlsplit(dsn)
+    if url.scheme != "snowflake":
+        raise ValueError("A Snowflake DSN is a URL starting with snowflake://.")
+    try:
+        has_port = url.port is not None
+    except ValueError:
+        has_port = True
+    if has_port:
+        raise ValueError("A Snowflake DSN takes no port: snowflake://user@account/database.")
+    path = [unquote(part) for part in url.path.split("/") if part]
+    if not url.hostname or not url.username or not 1 <= len(path) <= 2:
+        raise ValueError(
+            "A Snowflake DSN names a user, an account and a database: snowflake://user@account/database[/schema]."
+        )
+    kwargs: dict[str, Any] = {"account": url.hostname, "user": unquote(url.username), "database": path[0]}
+    if len(path) == 2:
+        kwargs["schema"] = path[1]
+    if url.password:
+        kwargs["password"] = unquote(url.password)
+    for key, value in parse_qsl(url.query, keep_blank_values=True):
+        if key not in _SNOWFLAKE_DSN_OPTIONS:
+            raise ValueError(
+                f"Unknown option '{key}' in the Snowflake DSN; it takes {', '.join(_SNOWFLAKE_DSN_OPTIONS)}."
+            )
+        if key == "private_key_file_pwd_env":
+            passphrase = os.environ.get(value)
+            if passphrase is None:
+                raise ValueError(
+                    f"private_key_file_pwd_env in the Snowflake DSN names '{value}', which is not set."
+                )
+            kwargs["private_key_file_pwd"] = passphrase
+        else:
+            kwargs[key] = value
+    if "private_key_file" in kwargs:
+        if "password" in kwargs:
+            raise ValueError("A Snowflake DSN takes a password or a private_key_file, not both.")
+        kwargs.setdefault("authenticator", "SNOWFLAKE_JWT")
+    elif "private_key_file_pwd" in kwargs:
+        raise ValueError("private_key_file_pwd_env in the Snowflake DSN needs private_key_file as well.")
+    return kwargs
+
+
+def _snowflake_signature_params(signature: str | None) -> list[ProcedureParamInfo]:
+    """Snowflake's ARGUMENT_SIGNATURE, `(ORDER_ID NUMBER, "note" VARCHAR)`, as
+    IN parameters. A type can hold commas of its own (`VECTOR(FLOAT, 3)`), so
+    the list is split only at commas outside parentheses and quotes."""
+    text = (signature or "").strip()
+    if text.startswith("(") and text.endswith(")"):
+        text = text[1:-1]
+    parts: list[str] = []
+    depth, start, quoted = 0, 0, False
+    for i, ch in enumerate(text):
+        if ch == '"':
+            quoted = not quoted
+        elif not quoted and ch == "(":
+            depth += 1
+        elif not quoted and ch == ")":
+            depth -= 1
+        elif not quoted and ch == "," and depth == 0:
+            parts.append(text[start:i])
+            start = i + 1
+    parts.append(text[start:])
+    params = []
+    for part in (p.strip() for p in parts):
+        if not part:
+            continue
+        m = re.match(r'"((?:[^"]|"")*)"\s*(.*)$', part) or re.match(r"(\S+)\s*(.*)$", part)
+        name, sql_type = m.group(1).replace('""', '"'), m.group(2)
+        params.append(ProcedureParamInfo(name=name, sql_type=sql_type.strip(), mode="IN"))
+    return params
 
 
 def _sqlanywhere_connect_args(dsn: str) -> dict[str, str]:
@@ -2275,10 +2485,31 @@ _DIALECTS: dict[str, type[DbDialect]] = {
     "oracle": OracleDialect,
     "sqlite": SqliteDialect,
     "mysql": MySqlDialect,
+    "snowflake": SnowflakeDialect,
     "openedge": OpenEdgeDialect,
     "sybase": SybaseAseDialect,
     "informix": InformixDialect,
 }
+
+
+def sqlite_path(dsn: str) -> str:
+    """The file a SQLite DSN names. A plain path is used as is; a URL in the
+    usual SQLAlchemy shape is accepted too: `sqlite:////abs/shop.db` (absolute),
+    `sqlite:///shop.db` (relative) or `sqlite:shop.db`. A query string is
+    dropped -- the dialect sets the open mode itself -- and a host is refused,
+    since SQLite only opens local files."""
+    if not dsn.lower().startswith("sqlite:"):
+        return dsn
+    rest = dsn[len("sqlite:"):].split("?", 1)[0].split("#", 1)[0]
+    if rest.startswith("//"):
+        host, _, path = rest[2:].partition("/")
+        if host:
+            raise ValueError("A sqlite:// URL can't name a host; SQLite opens local files only.")
+        rest = path  # "sqlite:///shop.db" -> "shop.db", "sqlite:////tmp/shop.db" -> "/tmp/shop.db"
+    path = unquote(rest)
+    if not path:
+        raise ValueError("The sqlite: URL names no file.")
+    return path
 
 
 def build_dialect(name: str, allow_writes: bool = False) -> DbDialect:

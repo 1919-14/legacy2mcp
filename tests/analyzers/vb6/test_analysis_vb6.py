@@ -52,12 +52,23 @@ def _main(tmp_path, body, declarations="", helpers=""):
 @pytest.mark.parametrize("filename,source", [
     ("Receipt.cls", "public class Receipt { public void listOrders() {} }"),
     ("receipt.cls", r"\ProvidesClass{receipt}"),
-    ("receipt.cls", "CLASS Receipt:\nEND CLASS."),
     ("receipt.bas", 'CLS\nPRINT "Receipt"\nEND'),
 ])
 def test_other_languages_are_skipped(tmp_path, filename, source):
     result = _scan(tmp_path, **{filename: source, "ok.bas": _module(f"Sub Main()\n{SELECT}\nEnd Sub")})
     assert [m.path for m in result.modules] == ["ok.bas"]
+    assert _flow(result).risk == READ
+
+
+def test_openedge_abl_class_is_routed_to_abl_not_vb6(tmp_path):
+    result = _scan(
+        tmp_path,
+        **{
+            "receipt.cls": "CLASS Receipt:\nEND CLASS.",
+            "ok.bas": _module(f"Sub Main()\n{SELECT}\nEnd Sub"),
+        },
+    )
+    assert {m.path: m.language for m in result.modules} == {"ok.bas": "vb6", "receipt.cls": "abl"}
     assert _flow(result).risk == READ
 
 
@@ -455,13 +466,16 @@ def test_orders_project(tmp_path):
     shutil.copytree(ORDERS, tmp_path, dirs_exist_ok=True)
     result = _scan(tmp_path)
     assert {m.path for m in result.modules if m.language == "vb6"} == {
-        "frmOrder.frm", "clsOrder.cls", "modMain.bas", "modPayments.bas",
+        "frmOrder.frm", "clsOrder.cls", "modMain.bas", "modPayments.bas", "modClosing.bas",
+        "queries/qryArchiveOrders.bas", "queries/qryClearVoided.sql", "queries/qryOpenOrders.bas",
     }
     assert _flow(result, "frmOrder.Form_Load", "message_handler").risk == READ
     assert _flow(result, "frmOrder.cmdSave_Click", "message_handler").risk == LOW
     assert _flow(result, "modPayments.ReconcilePayments").risk == HIGH
     assert _flow(result, "modPayments.RefreshLedger").risk in (LOW, HIGH)
     assert _flow(result, "modMain.Main").risk in (LOW, HIGH)
+    assert _flow(result, "modClosing.CloseMonth").risk == HIGH
+    assert _flow(result, "modClosing.ShowOpenOrders").risk == READ
     assert "frmOrder.lstOrders_Click" not in {f.entry_name for f in result.flows}
 
 

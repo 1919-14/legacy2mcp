@@ -41,6 +41,8 @@ from legacy2mcp.adapters.cassandra.settings import (
     CassandraAdapterSettings,
     CassandraTableSettings,
 )
+from legacy2mcp.adapters.com.settings import ComAdapterSettings
+from legacy2mcp.adapters.corba.settings import CorbaAdapterSettings
 from legacy2mcp.adapters.db.settings import (
     PROCEDURE_NAME_PATTERN,
     DbAdapterSettings,
@@ -49,6 +51,7 @@ from legacy2mcp.adapters.db.settings import (
     DbQuerySettings,
     DbTableSettings,
 )
+from legacy2mcp.adapters.documents.settings import DocumentsAdapterSettings
 from legacy2mcp.adapters.edi.settings import (
     EdiAdapterSettings,
     EdiFolderSettings,
@@ -57,6 +60,7 @@ from legacy2mcp.adapters.elasticsearch.settings import (
     ElasticsearchAdapterSettings,
     SearchIndexSettings,
 )
+from legacy2mcp.adapters.email.settings import EmailAdapterSettings
 from legacy2mcp.adapters.file_drop.settings import (
     ISO8583_DEFAULT_SENSITIVE_FIELDS,
     FileDropAdapterSettings,
@@ -95,6 +99,7 @@ from legacy2mcp.adapters.hl7.settings import (
     hl7_unsafe_character,
     is_hl7_segment_name,
 )
+from legacy2mcp.adapters.ibmi.settings import IbmiAdapterSettings
 from legacy2mcp.adapters.ims.settings import (
     _IMS_FIELD_NAME,
     _IMS_ID,
@@ -267,14 +272,15 @@ class AdapterConfig(BaseModel):
         "queue",
         "sap_rfc",
         "rmi",
+        "corba",
+        "com",
         "graphql",
         "elasticsearch",
         "redis",
         "cassandra",
         "jms",
-
-
         "edi",
+        "email",
         "mongodb",
         "ldap",
         "mqtt",
@@ -288,8 +294,10 @@ class AdapterConfig(BaseModel):
         "file_drop",
         "spreadsheet",
         "pdf",
+        "documents",
         "google_sheets",
         "ims",
+        "ibmi",
     ]
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict)
@@ -307,7 +315,21 @@ class AdapterConfig(BaseModel):
             SoapAdapterSettings.model_validate(self.config)
         if self.type == "rmi":
             self.rmi_settings()
+        if self.type == "corba":
+            self.corba_settings()
+        if self.type == "com":
+            self.com_settings()
         return self
+
+    def corba_settings(self) -> CorbaAdapterSettings:
+        if self.type != "corba":
+            raise ValueError(f"Adapter '{self.id}' is not CORBA.")
+        return CorbaAdapterSettings.model_validate(self.config)
+
+    def com_settings(self) -> ComAdapterSettings:
+        if self.type != "com":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'com'.")
+        return ComAdapterSettings.model_validate(self.config)
 
     def rmi_settings(self) -> RmiAdapterSettings:
         if self.type != "rmi":
@@ -370,6 +392,11 @@ class AdapterConfig(BaseModel):
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'edi'.")
         return EdiAdapterSettings.model_validate(self.config)
 
+    def email_settings(self) -> EmailAdapterSettings:
+        if self.type != "email":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'email'.")
+        return EmailAdapterSettings.model_validate(self.config)
+
     def spreadsheet_settings(self) -> SpreadsheetAdapterSettings:
         if self.type != "spreadsheet":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'spreadsheet'.")
@@ -379,6 +406,11 @@ class AdapterConfig(BaseModel):
         if self.type != "pdf":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'pdf'.")
         return PdfAdapterSettings.model_validate(self.config)
+
+    def documents_settings(self) -> DocumentsAdapterSettings:
+        if self.type != "documents":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'documents'.")
+        return DocumentsAdapterSettings.model_validate(self.config)
 
     def google_sheets_settings(self) -> GoogleSheetsAdapterSettings:
         if self.type != "google_sheets":
@@ -443,6 +475,11 @@ class AdapterConfig(BaseModel):
         if self.type != "ims":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'ims'.")
         return ImsAdapterSettings.model_validate(self.config)
+
+    def ibmi_settings(self) -> IbmiAdapterSettings:
+        if self.type != "ibmi":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'ibmi'.")
+        return IbmiAdapterSettings.model_validate(self.config)
 
 
 class AuditConfig(BaseModel):

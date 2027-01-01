@@ -8,6 +8,154 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Documents adapter (`type: documents`)** (#520). A folder of Word
+  (`.docx`), Markdown (`.md`) and text (`.txt`) files, or one file, becomes
+  read-only list/read/search tools. Word headings, tables and lists are kept
+  in document order; only names the list tool returns are readable, paths
+  and symlinks escaping `root` are refused, and binary, hidden and Word
+  lock files are skipped with a note. `legacy2mcp init ./runbooks` detects
+  a folder of documents. Install with `pip install "legacy2mcp[documents]"`.
+- **`analyze` reads saved Access queries** (#70). When VBA code runs a query by
+  its name (`DoCmd.OpenQuery "Clear orders"`) and the query is in the repository,
+  the flow now shows what it reads or changes instead of "its effects are not
+  visible here". Reads `SaveAsText` exports and `queries/*.sql`. A query that
+  isn't there, or that code gives SQL that can't be read, stays an effect to review.
+
+- **Windows COM adapter (`type: com`)** (#120). One typed tool per allowlisted
+  method or property of a local COM object, with parameter types from its type
+  library. Methods and properties with parameters are writes unless marked
+  `read_only: true`, and a property read can't run a method. The objects live in
+  a helper process that is stopped when a call hangs, and it can use a 32-bit
+  Python for 32-bit components.
+
+- **IBM i XMLSERVICE adapter (`type: ibmi`)** (#104). Exposes explicitly
+  allowlisted typed programs and service-program procedures over the XMLSERVICE
+  CGI endpoint. Calls are write-hidden by default, streamed responses are
+  bounded, and uncertain POST outcomes are never retried.
+
+- **A refused tool call now leaves an audit line** (#514). Calling a tool that the
+  caller's role may not use, that the write gate or a pattern hides, or that
+  doesn't exist writes one `tool_call_denied` line with the tool name, the
+  identity and a `reason` (`role` or `not_served`), without the arguments. The
+  caller still gets the same `Unknown tool` answer.
+
+### Changed
+- **`init` lists the tools it serves for any config that can connect as-is**, not only
+  for spreadsheets. `legacy2mcp init MY_DB` (an env var holding a connection string)
+  now ends with the read-only tools and "paste the client config", so one command does
+  the job; `inspect` stays for the full schemas. If the tools can't be listed, `init`
+  points at `inspect` as before.
+- **The README leads with databases**: what the agent can't do, and a "Try it now"
+  that needs only uv and Python. Each row of that table now has a test, and the
+  README's images use absolute URLs so they also show on PyPI.
+
+### Fixed
+- **A `sqlite:` URL works as the connection string**. `SHOP_DB=sqlite:////tmp/db/shop.db`
+  was detected as SQLite and then failed with `OperationalError`, because the URL was
+  opened as a file path. `sqlite:////abs.db`, `sqlite:///relative.db` and
+  `sqlite:file.db` are accepted; a URL that names a host or no file is refused.
+- **`analyze` reports a query that moves a sequence as a write**: `NEXT VALUE FOR`,
+  Oracle's `NEXTVAL`, PostgreSQL's `nextval()` and `setval()`, and Firebird's `GEN_ID()`
+  were reported as reads, also in PL/SQL and T-SQL routines, so their tools could be
+  selected by default. `currval` and `GEN_ID(name, 0)`, which only look at the value,
+  are still reads.
+- **SOAP tools can send XML attributes** (#572). A type's attributes, such as the
+  currency of an amount, are now properties of the tool schema, so an operation
+  with a required one can be called. An attribute that shares its name with an
+  element is `attr__<name>`. Required `fixed` attributes are sent automatically,
+  and `anyAttribute` stays closed. `inspect` and `init` say when an attribute's
+  name can't be a tool argument. See [docs/adapters/soap.md](docs/adapters/soap.md).
+- **File drop timeouts**: a call now stops waiting for the server at
+  `timeout_seconds`, not before it when the system clock is set forward or an SFTP
+  handshake takes over 15 s, and not long after it when a server goes silent on
+  Windows.
+- **`analyze` finds a SQL write after a query or `USE` with no semicolon**:
+  `SELECT 1`, then `DELETE FROM orders` on the next line, was reported as a read,
+  so its tool could be selected by default. An `EXEC` after a query is now
+  unknown, not a read. A line break written as `\n` in a JavaScript, Java, Kotlin,
+  Go or Perl string no longer hides the statement after it.
+- **`init` and `analyze` read FastAPI path converters** (#571). In
+  `/files/{file_path:path}` the parameter was taken for a query parameter, so
+  every call failed. In `init`, `{order_id:int}` and `{ratio:float}` also set
+  the parameter's type.
+- **The REST adapter refuses a path parameter with a `..` segment**, such as
+  `../secret`, not only the value `..` itself. A `{file_path:path}` route would
+  have received it decoded.
+- **Keyword-form SQL in Python calls now rates a `DELETE` as high risk** (#566).
+  `cur.execute(sql=...)`, `query=...` and `operation=...` parse the statement
+  like positional calls, and keyword-form redis, HTTP and file calls keep their
+  target detail.
+
+## [0.17.0] - 2026-12-30
+
+### Added
+- **IMAP email adapter (`type: email`)** (#521, #557). Search and read messages
+  in allowlisted folders, read-only: UID search and fetch on a read-only
+  `SELECT`, so nothing is marked as read, moved or deleted. Search values are
+  quoted or sent as literals, never spliced into IMAP syntax; folder names are
+  encoded as modified UTF-7. Results and bodies are capped, and attachments are
+  listed but never downloaded. Plain `imap://` needs `allow_insecure: true`.
+- **CORBA adapter (`type: corba`)** (#118, #548). One typed tool per allowlisted
+  IDL operation, with closed schemas generated from the IDL. The ORB runs in an
+  isolated omniORBpy helper process; a timed-out call kills it and is never
+  retried. Every operation declares `write`, and writes stay hidden unless
+  `allow_write_operations: true`. Tested against a loopback omniORBpy servant
+  with a direct IOR; Naming Service resolution is not yet verified.
+- **`generate --scaffold python`: a wrapper for functions with no entry point**
+  (#524). For code with nothing callable (a library, a calculator class), it
+  writes `legacy2mcp_wrapper.py`, a FastAPI app with one route per function you
+  pick (`/pricing.calc/Calculator.add`). Run it on localhost and
+  `legacy2mcp init http://127.0.0.1:8000` makes the config. A route is a GET
+  only when the function is provably pure; any side effect, however deep, or a
+  call that can't be resolved makes it a POST, so it stays behind
+  `allow_write_operations`. legacy2mcp never runs the wrapper, which has no
+  authentication. See [docs/analyze.md](docs/analyze.md).
+- **`generate` turns stored procedures into tools** (#523, #563). Selected T-SQL
+  and PL/SQL procedures and functions become a `type: db` adapter, one per
+  dialect. Only read-only ones are selected by default, and writes stay hidden
+  unless `--allow-writes`. Set `LEGACY2MCP_DB_DSN` before running the server.
+  Packaged Oracle routines are skipped with a TODO.
+- **Progress 4GL / OpenEdge ABL analyzer** (#85, #531). `legacy2mcp analyze`
+  reads `.p`, `.w`, `.cls` and `.i` files, checking content for extensions other
+  languages share (VB6 `.cls`, Prolog/MATLAB/CWEB `.p`/`.w`, C/SWIG `.i`). PASOE
+  `WebHandler` methods become HTTP entry points (placeholder paths, not
+  exposable until URI mappings are configured), and standalone `.p`/`.w`
+  procedures become batch entry points. Effects cover `FOR EACH`/`FIND` reads
+  vs `CREATE`/`ASSIGN`/`DELETE`/`BUFFER-COPY` writes on persistent tables,
+  `OUTPUT TO`/`OUTPUT THROUGH`, `OpenEdge.Net.HTTP` and `smtpmail.p`. Built in,
+  so no parser package is required.
+- **Snowflake dialect for the database adapter** (#94): `dialect: snowflake`
+  exposes a Snowflake database through the same table allowlist and named
+  queries, and works with `init --db-dialect` and `discover --stored-procs`.
+  The DSN is a `snowflake://user:password@account/database/schema` URL, with
+  password or key-pair sign-in. Snowflake has no read-only session, so
+  read-only access comes from the role: docs/adapters/db.md has the grants.
+  Queries carry the query tag `legacy2mcp` for auditing. Needs
+  `pip install "legacy2mcp[db-snowflake]"`.
+
+### Changed
+- **Excel to MCP is one command: `uvx legacy2mcp init sales.xlsx`** (#580). openpyxl
+  is now a core dependency, so Excel files work without
+  `pip install "legacy2mcp[spreadsheet]"`. That extra still installs, for
+  older instructions. `init` on a spreadsheet now lists the read-only tools it
+  made and points straight at the client config, so `inspect` is optional. It
+  no longer adds a TODO about the file path, because the path it writes is
+  already absolute.
+
+### Fixed
+- **The MCP client config `init` prints for an Excel file now works** (#580). It runs
+  `uvx legacy2mcp run`, which installed legacy2mcp without openpyxl, so the
+  server couldn't open the `.xlsx` it had just been set up for. CSV files were
+  unaffected.
+- **`init` puts FastAPI router and Flask blueprint prefixes in the endpoint
+  paths** (#569). A repo scan wrote only the path in the route's decorator, so
+  the tools called the wrong URL. It now takes the prefixes from `analyze`,
+  including ones set in another file. Without the `analyze` extra, or when a
+  prefix isn't a plain string, a TODO names each route that may lack one.
+
+## [0.16.0] - 2026-12-30
+
+### Added
 - **PDF adapter (`type: pdf`)** (#518, #536). A folder of PDFs, or one file,
   becomes read-only tools to list the documents, read a range of pages and
   search the text. Documents are named from the list, never by path; encrypted
@@ -59,6 +207,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **z/OS Connect guide** (#128): `docs/connecting/zos-connect.md` covers reaching
   CICS and IMS programs through their OpenAPI 2 or 3 documents, authentication, and
   reviewing `POST` inquiries. Tested with synthetic documents, not a live server.
+- **GraphQL adapter: `schema_sdl` for enum and input object variables** (#553).
+  Declare inline GraphQL `enum` and `input` definitions under
+  `adapters[].config.schema_sdl` to compile them into strict JSON Schema
+  (`enum` values, `additionalProperties: false`, and `required` for non-null
+  fields without defaults) without requiring introspection. Non-`enum`/`input`
+  definitions, duplicates, scalar collisions, missing types, recursive input
+  cycles, and oversized/over-deep expansions are rejected at config load.
 
 ### Fixed
 - **Named parameters in `db` queries respect each dialect's quoting** (#555,
@@ -101,13 +256,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `__tablename__` gets Flask-SQLAlchemy's default table name (`OrderItem` is
   `order_item`). A Flask app with these models now gets a `db` config, as the same
   app written with plain `Column` already did.
-- **GraphQL adapter: `schema_sdl` for enum and input object variables** (#553).
-  Declare inline GraphQL `enum` and `input` definitions under
-  `adapters[].config.schema_sdl` to compile them into strict JSON Schema
-  (`enum` values, `additionalProperties: false`, and `required` for non-null
-  fields without defaults) without requiring introspection. Non-`enum`/`input`
-  definitions, duplicates, scalar collisions, missing types, recursive input
-  cycles, and oversized/over-deep expansions are rejected at config load.
 - **`analyze` sees raw SQL in more JavaScript and TypeScript libraries.** A
   `DELETE` run through `db.exec()` (better-sqlite3, sqlite3), `sequelize.query()`,
   TypeORM's `dataSource.query()`, `knex.raw()`, pg-promise's `db.none()`, a

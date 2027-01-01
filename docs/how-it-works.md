@@ -60,13 +60,13 @@ it ever reaches your backend — not after.
 | Area | Covered |
 |---|---|
 | **Type mapping** | `string` / `int` / `long` / `decimal` / `boolean` / `date` / `dateTime` / `base64Binary` / … → JSON Schema types + formats |
-| **Structure** | nested complex types, repeated elements → arrays, restricted simple types → their base type, `xsd:enumeration` → `enum`, `xsd:list` → arrays, `xsd:union` → `anyOf`, recursion depth-limited |
+| **Structure** | nested complex types, XML attributes → properties, repeated elements → arrays, restricted simple types → their base type, `xsd:enumeration` → `enum`, `xsd:list` → arrays, `xsd:union` → `anyOf`, recursion depth-limited |
 | **Discovery** | every service → port → binding → operation; duplicate tool names rejected at startup |
 | **Invocation** | argument validation, `zeep` call, response serialized to plain JSON, single-field responses re-wrapped to a named result |
 | **Errors** | SOAP faults and transport errors caught and returned as clean messages — no stack traces to the caller |
 | **Auth** | HTTP basic (username + `*_env` password); bearer token (`*_env`); anonymous |
 | **Transport** | `stdio` (the transport Claude Desktop and most agent frameworks spawn) |
-| **DB dialects** | Postgres, SQL Server, Oracle, SQLite, MySQL/MariaDB — table allowlist (`select`/`insert`) with live schema introspection, plus named parameterized queries |
+| **DB dialects** | Postgres, SQL Server, Oracle, SQLite, MySQL/MariaDB, Snowflake — table allowlist (`select`/`insert`) with live schema introspection, plus named parameterized queries |
 | **REST** | explicit endpoint allowlist (method + path + typed params) from config or `legacy2mcp init` — no live schema to introspect, so nothing here is verified until you run it |
 | **Discover sources** | Postman collections, local OpenAPI/Swagger files, a live DB's stored-procedure catalog, HAR traffic captures, declarative queue descriptions, and websites (`--webpage-url`, crawled for forms/content) → a reviewable `contract.yaml` (confidence, enums, error codes) → `legacy2mcp init --from-contract` or straight into `init --webpage-url`/`demo` |
 | **`describe_capabilities`** | every generated server exposes this meta-tool for free — an agent can ask what the server can do before calling anything |

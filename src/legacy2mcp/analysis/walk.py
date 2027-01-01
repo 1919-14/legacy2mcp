@@ -13,13 +13,20 @@ from __future__ import annotations
 
 import codecs
 import os
+import re
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from legacy2mcp.analysis.abl_detection import (
+    abl_include_targets,
+    is_abl_cls_text,
+    is_abl_include_text,
+    is_abl_procedure_text,
+)
 from legacy2mcp.analysis.asp_detection import include_targets, is_asp_include_text
 from legacy2mcp.analysis.sql_detection import sql_language
-from legacy2mcp.analysis.vb6_detection import looks_like_vb
+from legacy2mcp.analysis.vb6_detection import is_saved_query, looks_like_vb
 
 try:
     import pathspec
@@ -65,10 +72,16 @@ LANGUAGE_BY_EXT = {
     ".for": "fortran",
     ".php": "php",
     ".vb": "vbnet",
-    # Only files that hold VB6 or VBA code (vb6_detection.py): other languages use these too.
+    # Only files that hold VB6/VBA or OpenEdge ABL code (vb6_detection.py, abl_detection.py):
+    # other languages use these extensions too.
     ".bas": "vb6",
-    ".cls": "vb6",
+    ".cls": "cls",  # vb6 or abl, by content
     ".frm": "vb6",
+    ".qdef": "vb6",
+    ".qry": "vb6",
+    ".p": "abl",
+    ".w": "abl",
+    ".i": "abl",
 }
 
 # Files with no extension that are still source: Play's route table lives at
@@ -92,7 +105,7 @@ MAX_FILE_BYTES = 1_000_000
 # UTF-8: a ColdFusion page or component authored on a Windows box is usually
 # Windows-1252, and read as UTF-8 its accented text comes out as replacement
 # characters, which hides the path or table it was written in.
-WINDOWS_1252_LANGUAGES = {"cfml", "tsql", "vb6", "vbnet"}
+WINDOWS_1252_LANGUAGES = {"cfml", "tsql", "vb6", "vbnet", "abl"}
 
 
 def _decode_source_text(raw: bytes, language: str) -> str:
@@ -226,6 +239,75 @@ def _filter_asp_includes(
     return kept, unreadable
 
 
+def _filter_abl_includes(
+    files: list[SourceFile],
+    inc_candidates: list[SourceFile],
+) -> tuple[list[SourceFile], int]:
+    """Return `.i` files that look like OpenEdge ABL or are included from ABL files."""
+    kept: list[SourceFile] = []
+    pending: dict[str, list[tuple[SourceFile, str]]] = {}
+    queue: deque[tuple[str, str]] = deque()
+    unreadable = 0
+
+    for source in inc_candidates:
+        try:
+            text = source.path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            unreadable += 1
+            continue
+        if is_abl_include_text(text):
+            kept.append(source)
+            queue.append((source.rel, text))
+        else:
+            pending.setdefault(source.rel.lower(), []).append((source, text))
+
+    if not pending:
+        return kept, unreadable
+
+    for source in files:
+        if source.language != "abl":
+            continue
+        try:
+            text = source.path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        queue.append((source.rel, text))
+
+    while queue:
+        caller_rel, caller_text = queue.popleft()
+        for target_rel in abl_include_targets(caller_text, caller_rel):
+            for inc_source, inc_text in pending.pop(target_rel.lower(), ()):
+                kept.append(inc_source)
+                queue.append((inc_source.rel, inc_text))
+
+    return kept, unreadable
+
+
+_ROUTINE = re.compile(r"\b(?:create|alter)\s+(?:or\s+(?:replace|alter)\s+)?(?:\w+\s+)?(?:proc|procedure|function|trigger|package)\b", re.I)
+
+
+def _sql_file_language(path: Path) -> str | None:
+    return sql_language(read_source_text(path, "sql"))
+
+
+def _is_access_query(source: SourceFile, files: list[SourceFile]) -> bool:
+    """Whether `app/queries/Clear.sql` belongs to the VBA code in `app/`. The same query as Access
+    itself saved it (`Clear.bas`) comes first, as in the tools that write both. SQL that only a server
+    has is a query if the export tool's `Clear.json` says so, but a procedure stays one."""
+    if _sql_file_language(source.path) is not None:
+        notes = source.path.with_suffix(".json")
+        if _ROUTINE.search(read_source_text(source.path, "sql")) or not notes.is_file():
+            return False
+        if '"clsDbQuery"' not in read_source_text(notes, "sql"):
+            return False
+    stem = source.rel[:-len(".sql")].lower()
+    app = source.rel.rpartition("/")[0].rpartition("/")[0]
+    code = [f.rel for f in files if f.language == "vb6" and f.path.suffix.lower() != ".sql"]
+    if any(rel.rpartition(".")[0].lower() == stem for rel in code):
+        return False
+    return any(not app or rel.startswith(app + "/") for rel in code)
+
+
 def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = False) -> WalkResult:
     _require_pathspec()
     root = root.resolve()
@@ -272,7 +354,10 @@ def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = Fal
         return None
 
     inc_candidates: list[SourceFile] = []
+    abl_inc_candidates: list[SourceFile] = []
+    query_candidates: list[SourceFile] = []  # `queries/*.sql`: saved Access queries if VBA code is next to them
     vb6_excluded: list[str] = []  # may be another language's files, so counted only in a VB project
+    cls_excluded: list[str] = []  # shared between VB6 and ABL, counted only when either is present
 
     for dirpath, dirnames, filenames in os.walk(root):
         current = Path(dirpath)
@@ -316,36 +401,82 @@ def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = Fal
             if reason and language == "vb6":
                 vb6_excluded.append(reason)
                 continue
+            if reason and language == "cls":
+                cls_excluded.append(reason)
+                continue
             if reason:
                 bump(reason)
                 continue
-            if language == "vb6":
+            suffix = full.suffix.lower()
+            if suffix == ".cls":
                 try:
-                    if not looks_like_vb(read_source_text(full, language)):
-                        continue  # an Apex, LaTeX or OpenEdge .cls, a QBasic .bas
+                    # Both vb6 and abl are in WINDOWS_1252_LANGUAGES, so one read serves both checks.
+                    text = read_source_text(full, "vb6")
+                except OSError:
+                    cls_excluded.append("unreadable")
+                    continue
+                if looks_like_vb(text):
+                    language = "vb6"
+                elif is_abl_cls_text(text):
+                    language = "abl"
+                else:
+                    continue  # an Apex, LaTeX or unrecognized .cls
+            elif language == "vb6":
+                try:
+                    text = read_source_text(full, language)
+                    if not is_saved_query(text) and (suffix in (".qdef", ".qry") or not looks_like_vb(text)):
+                        continue  # a QBasic or FreeBASIC .bas
                 except OSError:
                     vb6_excluded.append("unreadable")
                     continue
-            if full.suffix.lower() == ".sql":
+            elif suffix == ".sql":
+                if rel_dir.rpartition("/")[2].lower() == "queries":
+                    query_candidates.append(SourceFile(path=full, rel=rel, language=language))
+                    continue
+                try:
+                    language = _sql_file_language(full)
+                except OSError:
+                    bump("unreadable")
+                    continue
+                if language is None:
+                    bump("sql_dialect")
+                    continue
+            elif suffix == ".inc":
+                inc_candidates.append(SourceFile(path=full, rel=rel, language=language))
+                continue
+            elif suffix == ".i":
+                abl_inc_candidates.append(SourceFile(path=full, rel=rel, language=language))
+                continue
+            elif suffix in (".p", ".w"):
                 try:
                     text = read_source_text(full, language)
                 except OSError:
                     bump("unreadable")
                     continue
-
-                language = sql_language(text)
-                if language is None:
-                    bump("sql_dialect")
+                if not is_abl_procedure_text(text):
+                    bump("abl_detection")
                     continue
-
-            if full.suffix.lower() == ".inc":
-                inc_candidates.append(SourceFile(path=full, rel=rel, language=language))
-                continue
 
             result.files.append(SourceFile(path=full, rel=rel, language=language))
 
-    if any(source.language == "vb6" for source in result.files):
+    for source in query_candidates:
+        try:
+            language = "vb6" if _is_access_query(source, result.files) else _sql_file_language(source.path)
+        except OSError:
+            bump("unreadable")
+            continue
+        if language is None:
+            bump("sql_dialect")
+            continue
+        result.files.append(SourceFile(path=source.path, rel=source.rel, language=language))
+
+    has_vb6 = any(source.language == "vb6" for source in result.files)
+    has_abl = any(source.language == "abl" for source in result.files)
+    if has_vb6:
         for reason in vb6_excluded:
+            bump(reason)
+    if has_vb6 or has_abl:
+        for reason in cls_excluded:
             bump(reason)
 
     if inc_candidates:
@@ -354,6 +485,13 @@ def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = Fal
         if unreadable_inc:
             prev_unreadable = result.excluded.get("unreadable", 0)
             result.excluded["unreadable"] = prev_unreadable + unreadable_inc
+
+    if abl_inc_candidates:
+        kept_abl_inc, unreadable_abl_inc = _filter_abl_includes(result.files, abl_inc_candidates)
+        result.files.extend(kept_abl_inc)
+        if unreadable_abl_inc:
+            prev_unreadable = result.excluded.get("unreadable", 0)
+            result.excluded["unreadable"] = prev_unreadable + unreadable_abl_inc
 
     result.files.sort(key=lambda s: s.rel)
     result.ignore_files.sort()

@@ -61,8 +61,8 @@ GO
 
     assert result.module.parse_error is None
     assert [(e.kind, e.framework, e.name, e.handler, e.line) for e in result.entry_points] == [
-        ("cli_command", "tsql", "sales.Close Order", "payroll.sql::sales.Close Order", 2),
-        ("cli_command", "tsql", "dbo.fn_Total", "payroll.sql::dbo.fn_Total", 8),
+        ("stored_procedure", "tsql", "sales.Close Order", "payroll.sql::sales.Close Order", 2),
+        ("stored_procedure", "tsql", "dbo.fn_Total", "payroll.sql::dbo.fn_Total", 8),
         ("message_handler", "tsql", "trigger dbo.trg_Orders on dbo.Orders", "payroll.sql::dbo.trg_Orders", 10),
     ]
     assert [(p.name, p.type, p.required) for p in result.entry_points[0].params] == [
@@ -105,6 +105,10 @@ def test_the_last_definition_in_a_file_wins():
     ("INSERT INTO $(Db).dbo.Orders VALUES (1)", [("insert", "$(Db).dbo.Orders")]),
     ("SELECT * INTO dbo.Backup1 FROM dbo.Orders", [("into", "dbo.Backup1")]),
     ("DELETE FROM a OUTPUT deleted.id INTO dbo.Archive", [("delete", "a"), ("into", "dbo.Archive")]),
+    ("SELECT NEXT VALUE FOR dbo.OrderSeq", [("next value", "dbo.OrderSeq")]),
+    ("DECLARE @id INT = next value for [dbo].[Order Seq]", [("next value", "dbo.Order Seq")]),
+    ("SET @id = NEXT /* one */ VALUE FOR OrderSeq", [("next value", "OrderSeq")]),
+    ("INSERT INTO Orders VALUES (NEXT VALUE FOR OrderSeq)", [("insert", "Orders"), ("next value", "OrderSeq")]),
     ("TRUNCATE TABLE dbo.Staging", [("truncate", "dbo.Staging")]),
     ("DROP TABLE IF EXISTS dbo.Staging", [("drop", "dbo.Staging")]),
     ("CREATE UNIQUE INDEX ix ON dbo.Orders (id)", [("create", "dbo.Orders")]),
@@ -130,6 +134,8 @@ def test_writes(statement, expected):
     "DECLARE c CURSOR FOR SELECT id FROM t FOR UPDATE",
     "-- DELETE FROM t\n/* outer /* DELETE FROM t */ DELETE FROM t */ PRINT 'DELETE FROM t'",
     "SELECT [delete], \"update\" FROM t",
+    "SELECT next, value FROM t",
+    "PRINT 'NEXT VALUE FOR OrderSeq' -- NEXT VALUE FOR OrderSeq",
 ])
 def test_not_a_write(statement):
     assert writes(statement) == []
@@ -147,6 +153,13 @@ WHEN NOT MATCHED BY SOURCE THEN DELETE;""")
         ("write", "delete", "dbo.Rates", 5),
     ]
     assert rules.classify_effect(function.side_effects[-1])[0] == rules.HIGH
+
+
+def test_a_procedure_that_hands_out_a_number_is_not_read_only(tmp_path):
+    flows = flows_of(tmp_path, {"a.sql": "CREATE PROCEDURE dbo.NextId AS\nSELECT NEXT VALUE FOR dbo.OrderSeq\nGO\n"})
+    flow = flows["dbo.NextId"]
+    assert flow.risk == rules.LOW
+    assert [(r.text, r.where) for r in flow.reasons] == [("writes dbo.OrderSeq", "a.sql:2")]
 
 
 @pytest.mark.parametrize("statement, tables", [
@@ -387,8 +400,9 @@ def test_payroll_fixture_flows():
         "job Nightly payroll / Run payroll": rules.HIGH,
     }
     assert "functions/fn_NetPay.sql::dbo.fn_NetPay" in flows["dbo.usp_GetPayslip"].functions
-    # Stored procedures are reported, not proposed as tools.
-    assert analysis.tools == []
+    # Stored procedures are proposed as tools; only read-only ones are ticked.
+    assert len(analysis.tools) == 8
+    assert {t.name for t in analysis.tools if t.include} == {"dbo_fn_net_pay", "dbo_usp_get_payslip"}
 
 
 def test_every_payroll_reason_points_at_the_line_that_causes_it():

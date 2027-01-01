@@ -18,7 +18,7 @@ from __future__ import annotations
 import ast
 import builtins
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from legacy2mcp._url_userinfo import strip_url_userinfo
@@ -31,7 +31,11 @@ _SKIP_DIR_NAMES = {
 _HTTP_METHOD_ATTRS = {"get", "post", "put", "patch", "delete"}
 _SKIP_PARAM_NAMES = {"self", "request", "req", "response", "res", "db", "session"}
 _FLASK_TYPED_PATH_RE = re.compile(r"<(?:\w+:)?(\w+)>")
-_BRACE_PATH_RE = re.compile(r"\{(\w+)\}")
+_BRACE_PATH_RE = re.compile(r"\{(\w+)(?::\w+)?\}")
+
+_APP_FACTORIES = {"FastAPI", "Flask"}
+_ROUTE_GROUPS = {"APIRouter", "Blueprint"}
+_PREFIX_CALLS = {"include_router", "register_blueprint", "mount"}
 
 _SIMPLE_TYPE_MAP = {"int": "integer", "float": "number", "bool": "boolean", "str": "string"}
 
@@ -45,6 +49,7 @@ _DB_DRIVER_DIALECT = {
     "pymysql": "mysql",
     "MySQLdb": "mysql",
     "mysql": "mysql",  # mysql.connector
+    "snowflake": "snowflake",  # snowflake.connector
 }
 
 # The backend part of a SQLAlchemy URL scheme ("postgresql" in "postgresql+psycopg2://").
@@ -56,6 +61,7 @@ _DB_URL_DIALECT = {
     "sqlite": "sqlite",
     "mysql": "mysql",
     "mariadb": "mysql",
+    "snowflake": "snowflake",
 }
 _ENGINE_FACTORIES = {"create_engine", "create_async_engine"}
 
@@ -82,6 +88,11 @@ class RouteFinding:
     description: str
     params: list[RouteParam] = field(default_factory=list)
     file: str = ""
+    line: int = 0  # of the handler's `def`
+    # Declared on a router or blueprint (or on something that may be one), not on
+    # an app created in the same file.
+    grouped: bool = False
+    prefix_todo: str = ""  # why `path` may lack a prefix, for a review TODO
 
 
 @dataclass
@@ -152,16 +163,16 @@ def _call_name(node: ast.AST) -> str | None:
 
 
 def _normalize_path(raw: str) -> tuple[str, list[str]]:
-    """Flask '<int:id>' / '<id>' and FastAPI '{id}' -> uniform '{id}' placeholders."""
+    """Flask '<int:id>' / '<id>' and FastAPI '{id:int}' / '{id}' -> uniform '{id}' placeholders."""
     names = _FLASK_TYPED_PATH_RE.findall(raw) or _BRACE_PATH_RE.findall(raw)
     normalized = _FLASK_TYPED_PATH_RE.sub(lambda m: "{" + m.group(1) + "}", raw)
-    return normalized, names
+    return _BRACE_PATH_RE.sub(r"{\1}", normalized), names
 
 
 def _path_param_type(raw_path: str, name: str) -> str:
-    match = re.search(rf"<(\w+):{re.escape(name)}>", raw_path)
+    match = re.search(rf"<(\w+):{re.escape(name)}>|\{{{re.escape(name)}:(\w+)\}}", raw_path)
     if match:
-        return _SIMPLE_TYPE_MAP.get(match.group(1), "string")
+        return _SIMPLE_TYPE_MAP.get(match.group(1) or match.group(2), "string")
     return "string"
 
 
@@ -290,6 +301,14 @@ def _decorator_route(dec: ast.AST) -> tuple[str, list[str]] | None:
 
 def _scan_routes(tree: ast.Module, file_label: str) -> list[RouteFinding]:
     findings: list[RouteFinding] = []
+    apps = {
+        target.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+        and (_call_name(node.value.func) or "").rsplit(".", 1)[-1] in _APP_FACTORIES
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
     for node in ast.walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
@@ -298,6 +317,7 @@ def _scan_routes(tree: ast.Module, file_label: str) -> list[RouteFinding]:
             if matched is None:
                 continue
             methods, raw_path = matched
+            owner = _call_name(dec.func.value) if isinstance(dec, ast.Call) and isinstance(dec.func, ast.Attribute) else None
             normalized_path, path_names = _normalize_path(raw_path)
             params = _route_params(tree, node, path_names, raw_path)
             description = (ast.get_docstring(node) or "").strip().splitlines()[0] if ast.get_docstring(node) else ""
@@ -312,9 +332,65 @@ def _scan_routes(tree: ast.Module, file_label: str) -> list[RouteFinding]:
                         description=description,
                         params=params,
                         file=file_label,
+                        line=node.lineno,
+                        grouped=owner not in apps,
                     )
                 )
     return findings
+
+
+def _scan_prefixes(tree: ast.Module) -> tuple[bool, bool]:
+    """Whether the file puts routes under a prefix, and whether one of its prefixes
+    isn't a plain string (`prefix=settings.API`), so that it can't be read."""
+    found = unreadable = False
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = (_call_name(node.func) or "").rsplit(".", 1)[-1]
+        prefix = next((kw.value for kw in node.keywords if kw.arg in {"prefix", "url_prefix"}), None)
+        if name in _PREFIX_CALLS or (name in _ROUTE_GROUPS and prefix is not None):
+            found = True
+            unreadable = unreadable or not (prefix is None or isinstance(prefix, ast.Constant))
+    return found, unreadable
+
+
+def _add_route_prefixes(root: Path, routes: list[RouteFinding], unreadable: bool) -> list[RouteFinding]:
+    """Put the prefix of the blueprint or router in front of each route. It can come
+    from another file and a route can be served at more than one, so this takes what
+    `analyze` works out. A route that may still lack its prefix gets a `prefix_todo`."""
+    from legacy2mcp.analysis.analyzers.python import PythonAnalyzer
+    from legacy2mcp.analysis.pipeline import run_analysis
+    from legacy2mcp.analysis.walk import WalkError
+
+    todo = "it may be missing a router or blueprint prefix that couldn't be read from the code."
+    try:
+        entry_points = run_analysis(root, analyzers=[PythonAnalyzer()]).entry_points
+    except WalkError:  # the analyze extra isn't installed
+        entry_points = []
+        todo = (
+            "it may be missing a router or blueprint prefix; install legacy2mcp[analyze] "
+            "and re-run `init` to resolve it."
+        )
+
+    served: dict[tuple[str, int, str], list[str]] = {}
+    for entry in entry_points:
+        if entry.method and entry.path:
+            served.setdefault((entry.file, entry.line, entry.method), []).append(entry.path)
+
+    prefixed: dict[int, list[RouteFinding]] = {}
+    # Longest first: a handler can have both "/{id}" and "/", and every path ends like "/".
+    for route in sorted(routes, key=lambda r: -len(r.path)):
+        paths = served.get((Path(route.file).as_posix(), route.line, route.method), [])
+        matching = [path for path in paths if path.endswith(route.path)]
+        for path in matching:
+            paths.remove(path)
+        # `@router.get("")` is served at the prefix itself, without a slash after it.
+        prefixes = [path[: len(path) - len(route.path)] if route.path else path.rstrip("/") for path in matching]
+        note = todo if route.grouped and (unreadable or not matching) else ""
+        prefixed[id(route)] = [
+            replace(route, path=prefix + route.path, prefix_todo=note) for prefix in prefixes or [""]
+        ]
+    return [new for route in routes for new in prefixed[id(route)]]
 
 
 def _scan_soap(tree: ast.Module, file_label: str) -> SoapFinding | None:
@@ -447,6 +523,7 @@ def scan_repo(root: Path) -> ScanResult:
     url_dialect: str | None = None
     url_dialect_file: str | None = None
     server_dialects: dict[str, str] = {}
+    has_prefixes = unreadable_prefix = False
 
     for path in _iter_python_files(root):
         tree = _parse(path)
@@ -455,6 +532,8 @@ def scan_repo(root: Path) -> ScanResult:
         file_label = str(path.relative_to(root))
 
         result.routes.extend(_scan_routes(tree, file_label))
+        found, unreadable = _scan_prefixes(tree)
+        has_prefixes, unreadable_prefix = has_prefixes or found, unreadable_prefix or unreadable
 
         if result.soap is None:
             result.soap = _scan_soap(tree, file_label)
@@ -470,6 +549,9 @@ def scan_repo(root: Path) -> ScanResult:
             if found and found != "sqlite":
                 server_dialects.setdefault(found, file_label)
         db_tables.extend(tables)
+
+    if result.routes and has_prefixes:
+        result.routes = _add_route_prefixes(root, result.routes, unreadable_prefix)
 
     # A create_engine() URL names the database the app connects to, so it wins
     # over a driver import, except that a sqlite URL doesn't replace a server driver.

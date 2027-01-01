@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import socket
+import threading
 from pathlib import Path
 
 import pytest
+import uvicorn
 
+from legacy2mcp.adapters.rest.adapter import RestAdapter
+from legacy2mcp.config import RestAdapterSettings
 from legacy2mcp.discovery.classify import build_config
 from legacy2mcp.discovery.scan import scan_repo
 
@@ -121,6 +126,184 @@ def test_scan_fastapi_routes(tmp_path):
     assert "price" in create_params
 
 
+def _routes(tmp_path, **files):
+    for name, source in files.items():
+        (tmp_path / f"{name}.py").write_text(source)
+    return sorted(f"{r.method} {r.path}" for r in scan_repo(tmp_path).routes)
+
+
+def test_scan_adds_fastapi_router_prefixes_from_other_files(tmp_path):
+    routes = _routes(
+        tmp_path,
+        users="""
+from fastapi import APIRouter
+router = APIRouter(prefix="/users")
+
+@router.get("")
+def list_users(): ...
+
+@router.get("/{user_id}")
+def get_user(user_id: int): ...
+
+@router.get("/{user_id}/files/{name:path}")
+def get_file(user_id: int, name: str): ...
+""",
+        main="""
+from fastapi import FastAPI
+from users import router
+app = FastAPI()
+app.include_router(router, prefix="/api")
+
+@app.get("/health")
+def health(): ...
+""",
+    )
+    assert routes == [
+        "GET /api/users",
+        "GET /api/users/{user_id}",
+        "GET /api/users/{user_id}/files/{name}",
+        "GET /health",
+    ]
+
+
+def test_scan_adds_flask_blueprint_prefixes(tmp_path):
+    routes = _routes(
+        tmp_path,
+        app="""
+from flask import Blueprint, Flask
+orders = Blueprint("orders", __name__, url_prefix="/orders")
+items = Blueprint("items", __name__)
+
+@orders.route("/")
+@orders.route("/<int:page>")
+def list_orders(page=1): ...
+
+@items.get("/items")
+def list_items(): ...
+
+app = Flask(__name__)
+app.register_blueprint(orders)
+app.register_blueprint(items, url_prefix="/v1")
+app.register_blueprint(items, url_prefix="/v2", name="items_v2")
+""",
+    )
+    assert routes == ["GET /orders/", "GET /orders/{page}", "GET /v1/items", "GET /v2/items"]
+
+
+_BILLING = Path(__file__).parent / "fixtures" / "analyze" / "fastapi_billing"
+
+
+def _path_todos(root):
+    config, todos = build_config(scan_repo(root))
+    paths = [e["path"] for e in config["adapters"][0]["config"]["endpoints"]]
+    return paths, [t for t in todos if t.startswith("Check the path of endpoint")]
+
+
+def test_init_config_of_the_billing_fixture_has_the_router_prefix():
+    paths, todos = _path_todos(_BILLING)
+    assert sorted(paths) == [
+        "/health",
+        "/invoices/",
+        "/invoices/",
+        "/invoices/{invoice_id}",
+        "/invoices/{invoice_id}/refund",
+    ]
+    assert todos == []
+
+
+def test_init_without_the_analyze_extra_names_each_route_that_may_lack_a_prefix(monkeypatch):
+    monkeypatch.setattr("legacy2mcp.analysis.walk.pathspec", None)
+    paths, todos = _path_todos(_BILLING)
+    assert "/{invoice_id}" in paths
+    # Not `health`: it's declared on the app itself.
+    assert sorted(t.split("'")[1] for t in todos) == [
+        "create_invoice",
+        "read_invoice",
+        "refund_invoice",
+        "search_invoices",
+    ]
+    assert all("install legacy2mcp[analyze] and re-run `init`" in t for t in todos)
+
+
+def test_init_without_the_analyze_extra_has_no_todo_when_the_repo_has_no_prefixes(tmp_path, monkeypatch):
+    monkeypatch.setattr("legacy2mcp.analysis.walk.pathspec", None)
+    (tmp_path / "app.py").write_text(FLASK_APP)
+    assert _path_todos(tmp_path)[1] == []
+
+
+def test_init_names_a_route_whose_prefix_is_not_a_plain_string(tmp_path):
+    (tmp_path / "users.py").write_text("""
+from fastapi import APIRouter
+router = APIRouter()
+
+@router.get("/users")
+def list_users(): ...
+""")
+    (tmp_path / "main.py").write_text("""
+from fastapi import FastAPI
+from settings import settings
+from users import router
+app = FastAPI()
+app.include_router(router, prefix=settings.API)
+
+@app.get("/health")
+def health(): ...
+""")
+    _, [todo] = _path_todos(tmp_path)
+    assert "'list_users'" in todo and "couldn't be read" in todo
+
+
+CONVERTER_APP = """
+from fastapi import FastAPI
+app = FastAPI()
+
+@app.get("/files/{file_path:path}")
+def read_file(file_path: str):
+    return {"file_path": file_path}
+
+@app.get("/orders/{order_id:int}/{ratio:float}/{ref:uuid}")
+def read_order(order_id: int, ratio: float, ref: str):
+    return {"order_id": order_id}
+"""
+
+
+def test_scan_reads_starlette_path_converters(tmp_path):
+    (tmp_path / "app.py").write_text(CONVERTER_APP)
+    read_file, read_order = scan_repo(tmp_path).routes
+    assert read_file.path == "/files/{file_path}"
+    assert [(p.name, p.location, p.type) for p in read_file.params] == [("file_path", "path", "string")]
+    assert read_order.path == "/orders/{order_id}/{ratio}/{ref}"
+    assert [(p.name, p.location, p.type) for p in read_order.params] == [
+        ("order_id", "path", "integer"),
+        ("ratio", "path", "number"),
+        ("ref", "path", "string"),
+    ]
+
+
+@pytest.fixture
+def converter_app_url():
+    namespace: dict = {}
+    exec(CONVERTER_APP, namespace)
+    sock = socket.create_server(("127.0.0.1", 0))
+    server = uvicorn.Server(uvicorn.Config(namespace["app"], log_level="error"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{sock.getsockname()[1]}"
+    server.should_exit = True
+    thread.join(timeout=10)
+
+
+async def test_init_config_calls_a_fastapi_path_converter_route(tmp_path, converter_app_url):
+    (tmp_path / "app.py").write_text(CONVERTER_APP)
+    config, _ = build_config(scan_repo(tmp_path))
+    settings = {**config["adapters"][0]["config"], "base_url": converter_app_url}
+    adapter = RestAdapter("legacy", RestAdapterSettings.model_validate(settings))
+    adapter.discover_tools()
+    # The adapter sends "/" as %2F. The server decodes it before FastAPI matches the route.
+    for value in ("a.txt", "docs/2024/a b.txt", "docs/", "50%2F.txt"):
+        assert await adapter.invoke("legacy_read_file", {"file_path": value}) == {"file_path": value}
+
+
 def test_scan_sqlalchemy_model(tmp_path):
     (tmp_path / "models.py").write_text(SQLALCHEMY_MODEL)
     result = scan_repo(tmp_path)
@@ -203,6 +386,16 @@ def test_scan_takes_the_mysql_dialect_from_a_driver_import(tmp_path, driver_impo
     assert config["adapters"][0]["config"]["dialect"] == "mysql"
 
 
+@pytest.mark.parametrize("driver_import", ["import snowflake.connector", "from snowflake.connector import connect"])
+def test_scan_takes_the_snowflake_dialect_from_a_driver_import(tmp_path, driver_import):
+    (tmp_path / "models.py").write_text(SQLALCHEMY_MODEL.replace("import psycopg2", driver_import))
+    result = scan_repo(tmp_path)
+
+    assert result.db.dialect == "snowflake"
+    config, _ = build_config(result)
+    assert config["adapters"][0]["config"]["dialect"] == "snowflake"
+
+
 def test_scan_takes_the_sqlite_dialect_from_a_sqlite3_import(tmp_path):
     (tmp_path / "models.py").write_text(SQLALCHEMY_MODEL.replace("import psycopg2", "import sqlite3"))
     result = scan_repo(tmp_path)
@@ -263,6 +456,7 @@ MODELS_WITHOUT_DRIVER = SQLALCHEMY_MODEL.replace("import psycopg2\n", "")
         ('create_engine("oracle+oracledb://app@db:1521/?service_name=orders")', "oracle"),
         ('create_engine("mysql+pymysql://app@db/orders")', "mysql"),
         ('create_engine("mariadb+mariadbconnector://app@db/orders")', "mysql"),
+        ('create_engine("snowflake://app@myorg-legacy/orders/public")', "snowflake"),
     ],
 )
 def test_scan_takes_the_dialect_from_a_create_engine_url(tmp_path, engine_call, dialect):

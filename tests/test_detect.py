@@ -134,6 +134,7 @@ def test_github_profile_page_is_not_a_repo():
         ("postgresql://u:p@h/db", "db", "postgres"),
         ("postgresql+psycopg://u:p@h/db", "db", "postgres"),
         ("mysql://u:p@h/db", "db", "mysql"),
+        ("snowflake://u:p@acct/db", "db", "snowflake"),
         ("mssql://u:p@h/db", "db", "mssql"),
         ("Driver={ODBC Driver 18 for SQL Server};Server=h;", "db", "mssql"),
         ("oracle://u:p@h/xe", "db", "oracle"),
@@ -204,7 +205,7 @@ def test_files_are_recognised_by_content(tmp_path, name, body, kind):
 
 
 def test_unknown_file_is_an_error(tmp_path):
-    f = tmp_path / "notes.txt"
+    f = tmp_path / "notes.xyz"
     f.write_text("hello", encoding="utf-8")
     with pytest.raises(detect.DetectError, match="not one this recognises"):
         detect.detect(str(f))
