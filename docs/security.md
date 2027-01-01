@@ -98,6 +98,12 @@ Moved to [Java RMI](adapters/rmi.md#java-rmi).
 
 Moved to [SAP RFC / BAPI](adapters/sap_rfc.md#sap-rfc--bapi-adapter).
 
+## HCL Domino adapter
+
+Calls Domino as one service user, so everyone using the MCP server sees what
+that user sees. See [HCL Notes / Domino](adapters/domino.md#hcl-domino-adapter)
+for how to set that user up and what counts as a write.
+
 ## REST adapter + `legacy2mcp init`
 
 Moved to [REST APIs](adapters/rest.md#rest-adapter--legacy2mcp-init).

@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **HCL Notes / Domino adapter, read-only** (#102): a new `type: domino`
+  lists allowlisted views and reads allowlisted forms through the HCL Domino
+  REST API, as one service user. It refuses to start if the token belongs to
+  anyone but `expected_user`, checks that a document has the form the tool is
+  for, and never marks documents read or runs form formulas. No write tools, no
+  new dependency. Not yet tested against a live Domino server: it follows HCL's
+  `openapi.basis.json` 1.3.7.
 - **Documents adapter (`type: documents`)** (#520). A folder of Word
   (`.docx`), Markdown (`.md`) and text (`.txt`) files, or one file, becomes
   read-only list/read/search tools. Word headings, tables and lists are kept
