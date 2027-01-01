@@ -148,6 +148,31 @@ def test_a_number_filter_doesnt_round_a_long_id(tmp_path):
     assert [r["id"] for r in out["rows"]] == ["09007199254740993"]
 
 
+@pytest.mark.parametrize("digits", ["9" * 5000, "0" + "9" * 5000])  # more than int() reads
+@pytest.mark.parametrize(
+    ("sign", "op", "value", "expected"),
+    [
+        ("", "gt", 5, True),
+        ("", "lt", 5, False),
+        ("", "gte", 1e308, True),
+        ("", "eq", 5, False),
+        ("", "ne", 5, True),
+        ("", "eq", float("inf"), False),
+        ("", "gt", float("nan"), False),
+        ("-", "lt", -5, True),
+        ("-", "gt", -5, False),
+    ],
+)
+def test_a_number_filter_compares_a_very_long_number(digits, sign, op, value, expected):
+    assert matches(sign + digits, op, value) is expected
+
+
+def test_a_number_filter_reads_past_thousands_of_zeros():
+    text = "0" * 5000 + "9007199254740993"
+    assert matches(text, "eq", 9007199254740993)
+    assert not matches(text, "eq", 9007199254740992)
+
+
 def test_a_number_filter_is_fast_on_a_long_cell_that_is_almost_a_number():
     started = time.perf_counter()
     assert not matches("1" * 50_000 + "x", "eq", 5)

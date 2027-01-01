@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from legacy2mcp.adapters.base import AdapterError
@@ -179,7 +180,7 @@ def matches(value: Any, op: str, wanted: Any) -> bool:
         try:
             a, b = int(value) if _INT_RE.match(value) else float(value), wanted
         except ValueError:  # more digits than int() reads
-            a, b = value, str(wanted)
+            a, b = Decimal(value), wanted
     elif isinstance(value, (int, float)):
         try:
             a, b = value, float(wanted)
@@ -200,7 +201,7 @@ def matches(value: Any, op: str, wanted: Any) -> bool:
             return a < b
         if op == "lte":
             return a <= b
-    except TypeError:
+    except (TypeError, InvalidOperation):  # InvalidOperation: a Decimal against NaN
         return False
     return False
 
