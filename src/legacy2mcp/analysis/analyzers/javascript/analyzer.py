@@ -86,7 +86,12 @@ _EMAIL_PACKAGES = ("nodemailer", "@sendgrid/mail", "resend", "postmark", "mailgu
 _EMAIL_CALLS = {"sendMail", "sendEmail", "sendmail", "sendTemplate", "sendTransacEmail"}
 _QUEUE_CALLS = {"sendToQueue", "sendMessage", "publishMessage", "enqueue"}
 _PRISMA_READ = {"findMany", "findUnique", "findUniqueOrThrow", "findFirst", "findFirstOrThrow", "count", "aggregate", "groupBy"}
-_PRISMA_WRITE = {"create", "createMany", "update", "updateMany", "upsert", "delete", "deleteMany"}
+_PRISMA_WRITE = {
+    "create", "createMany", "createManyAndReturn", "update", "updateMany", "updateManyAndReturn",
+    "upsert", "delete", "deleteMany",
+}
+# Names a Prisma client goes by besides `prisma`: ctx.db.order.create(), tx.order.delete()
+_PRISMA_HANDLE_RE = re.compile(r"\w*[pP]risma\w*|db|database|tx|trx|\w+(?:Db|DB|Database|Tx|Trx)")
 _ORM_READ = {"find", "findOne", "findById", "findAll", "findByPk", "findAndCountAll", "countDocuments", "aggregate", "findOneBy", "findBy"}
 _ORM_WRITE = {
     "create", "insertMany", "updateOne", "updateMany", "deleteOne", "deleteMany", "findByIdAndUpdate",
@@ -374,6 +379,40 @@ def _table_arg(args: list | None) -> str:
     return text.split()[0] if text.strip() else ""
 
 
+def _is_transaction_client(call, name: str) -> bool:
+    """True when `name` is the client a surrounding prisma.$transaction(async (name) => ...) passes in."""
+    node = call.parent
+    while node is not None:
+        if node.type in _FUNCTION_TYPES and node.parent is not None and node.parent.type == "arguments":
+            outer = node.parent.parent
+            fn = outer.child_by_field_name("function") if outer is not None else None
+            if (_dotted(fn) or "").endswith(".$transaction"):
+                param = node.child_by_field_name("parameter")  # tx => ...
+                params = node.child_by_field_name("parameters")
+                if param is None and params is not None and params.named_children:
+                    param = params.named_children[0]
+                    param = param.child_by_field_name("pattern") or param  # (tx: Prisma.TransactionClient)
+                if _text(param) == name:
+                    return True
+        node = node.parent
+    return False
+
+
+def _prisma_model(call, name: str, args: list) -> str | None:
+    """`order` in tx.order.delete({ where }), for a client that isn't called `prisma`."""
+    parts = name.split(".")
+    if len(parts) < 3 or parts[-1] not in _PRISMA_READ | _PRISMA_WRITE:
+        return None
+    handle, model = parts[-3], parts[-2]
+    if not model.isidentifier():  # db.collection("orders").deleteMany()
+        return None
+    if _is_transaction_client(call, handle):
+        return model
+    # Prisma takes an object, maybe in a variable, so db.cache.delete("key") is something else
+    takes_object = not args or args[0].type in ("object", "identifier")
+    return model if takes_object and _PRISMA_HANDLE_RE.fullmatch(handle) else None
+
+
 def _query_builder_effect(call, qualified: str) -> tuple[str, str, str] | None:
     """(op, table, verb) of a query built with Drizzle, Knex, Kysely or Supabase. The write can
     be anywhere in the chain: knex("orders").del().where({ id })."""
@@ -462,6 +501,9 @@ def classify_js_call(call, name: str, qualified: str) -> SideEffect | None:
         if last in _PRISMA_READ or last in _PRISMA_WRITE:
             model = segs[-2] if len(segs) >= 2 else ""
             return effect("db", "read" if last in _PRISMA_READ else "write", model)
+    model = _prisma_model(call, name, args)
+    if model:
+        return effect("db", "read" if last in _PRISMA_READ else "write", model)
     if last in _PRISMA_RAW:  # also on the `tx` of a transaction
         sql = first if tagged is None else tagged
         parsed = sql_effect(sql) if sql else None
