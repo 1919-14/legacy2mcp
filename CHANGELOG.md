@@ -50,6 +50,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **The README leads with databases**: what the agent can't do, and a "Try it now"
   that needs only uv and Python. Each row of that table now has a test, and the
   README's images use absolute URLs so they also show on PyPI.
+- **Snowflake sessions ignore secondary roles** (#94): the database adapter runs
+  `USE SECONDARY ROLES NONE` right after connecting, so a login's other roles can't
+  add write access. If a config relied on a grant from a secondary role, give that
+  grant to the role in the DSN.
 
 ### Fixed
 - **A `sqlite:` URL works as the connection string**. `SHOP_DB=sqlite:////tmp/db/shop.db`
