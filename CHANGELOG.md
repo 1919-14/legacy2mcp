@@ -113,6 +113,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `cur.execute(sql=...)`, `query=...` and `operation=...` parse the statement
   like positional calls, and keyword-form redis, HTTP and file calls keep their
   target detail.
+- **An Excel file with a chart on its own sheet works.** `legacy2mcp init sales.xlsx`
+  stopped with an `AttributeError`, because the chart was read like a sheet of cells.
+  It is now left out, as in Google Sheets.
 
 ## [0.17.0] - 2026-12-30
 
