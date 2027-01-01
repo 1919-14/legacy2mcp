@@ -100,6 +100,20 @@ def _db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     }
 
 
+def _domino(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    answers = {"/userinfo": {"sub": "CN=Reader/O=Example"}, "/lists": [{"title": "Orders"}]}
+    monkeypatch.setattr(
+        "legacy2mcp.adapters.domino.adapter.DominoAdapter._get",
+        lambda self, path, *args, **kwargs: answers[path],
+    )
+    return {
+        "base_url": "https://domino.invalid/api/v1",
+        "auth": {"type": "bearer", "token_env": "READ_ONLY_TEST_TOKEN"},
+        "expected_user": "CN=Reader/O=Example",
+        "scopes": [{"name": "demo", "views": [{"name": "Orders"}]}],
+    }
+
+
 def _elasticsearch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     mapping = {"products": {"mappings": {"properties": {"name": {"type": "text"}}}}}
     client = SimpleNamespace(
@@ -309,6 +323,7 @@ CASES: dict[str, Case] = {
         lambda *_: {"url_env": "READ_ONLY_TEST_URL", "destinations": [{"name": "orders"}]},
         "send_orders",
     ),
+    "domino": Case(_domino, "demo_create_order", can_write=False),
     "ldap": Case(
         lambda *_: {
             "url_env": "READ_ONLY_TEST_URL",

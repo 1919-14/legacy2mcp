@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **HCL Notes / Domino adapter, read-only** (#102): a new `type: domino`
+  lists allowlisted views and reads allowlisted forms through the HCL Domino
+  REST API, as one service user. It refuses to start if the token belongs to
+  anyone but `expected_user`, checks that a document has the form the tool is
+  for, and never marks documents read or runs form formulas. No write tools, no
+  new dependency. Not yet tested against a live Domino server: it follows HCL's
+  `openapi.basis.json` 1.3.7.
+
 - **Photoshop adapter (`type: psd`)** (#632). A folder of `.psd`/`.psb` files
   becomes read-only list, layer-tree, text and text-search tools, so an agent
   can answer "which banners still say 2025" without opening Photoshop. No tool

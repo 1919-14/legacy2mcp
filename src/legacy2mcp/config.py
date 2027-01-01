@@ -52,6 +52,7 @@ from legacy2mcp.adapters.db.settings import (
     DbTableSettings,
 )
 from legacy2mcp.adapters.documents.settings import DocumentsAdapterSettings
+from legacy2mcp.adapters.domino.settings import DominoAdapterSettings
 from legacy2mcp.adapters.edi.settings import (
     EdiAdapterSettings,
     EdiFolderSettings,
@@ -345,6 +346,7 @@ class AdapterConfig(BaseModel):
         "email",
         "mongodb",
         "ldap",
+        "domino",
         "mqtt",
         "hl7",
         "grpc",
@@ -518,6 +520,11 @@ class AdapterConfig(BaseModel):
         if self.type != "ldap":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'ldap'.")
         return LdapAdapterSettings.model_validate(self.config)
+
+    def domino_settings(self) -> DominoAdapterSettings:
+        if self.type != "domino":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'domino'.")
+        return DominoAdapterSettings.model_validate(self.config)
 
     def mqtt_settings(self) -> MqttAdapterSettings:
         if self.type != "mqtt":
