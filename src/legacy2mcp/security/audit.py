@@ -37,6 +37,15 @@ import jsonschema
 REDACTED = "[redacted]"
 UNDECLARED = "[undeclared]"
 MAX_DENIED_NAME = 200
+AUDIT_WRITE_ERROR = "Audit log write failed."
+CALL_RAN_AUDIT_ERROR = "The call ran but couldn't be audit-logged; don't retry it."
+
+
+class AuditWriteError(OSError):
+    """An audit record could not be appended."""
+
+    def __init__(self, message: str = AUDIT_WRITE_ERROR) -> None:
+        super().__init__(message)
 
 
 def redact_arguments(
@@ -77,9 +86,12 @@ class AuditLogger:
         if not self.enabled:
             return
         line = json.dumps(record, default=str)
-        with self._lock:
-            with open(self.path, "a", encoding="utf-8") as f:
-                f.write(line + "\n")
+        try:
+            with self._lock:
+                with open(self.path, "a", encoding="utf-8") as f:
+                    f.write(line + "\n")
+        except OSError as exc:
+            raise AuditWriteError() from exc
 
     def log_call_start(self, tool_name: str, arguments: dict[str, Any], identity: str = "unknown") -> float:
         started_at = time.time()
@@ -112,15 +124,18 @@ class AuditLogger:
 
     def log_call_success(self, tool_name: str, started_at: float, identity: str = "unknown") -> None:
         now = time.time()
-        self._write(
-            {
-                "event": "tool_call_success",
-                "tool": tool_name,
-                "identity": identity,
-                "duration_ms": round((now - started_at) * 1000, 2),
-                "timestamp": now,
-            }
-        )
+        try:
+            self._write(
+                {
+                    "event": "tool_call_success",
+                    "tool": tool_name,
+                    "identity": identity,
+                    "duration_ms": round((now - started_at) * 1000, 2),
+                    "timestamp": now,
+                }
+            )
+        except AuditWriteError as exc:
+            raise AuditWriteError(CALL_RAN_AUDIT_ERROR) from exc
 
     def log_call_error(self, tool_name: str, started_at: float, error: str, identity: str = "unknown") -> None:
         now = time.time()

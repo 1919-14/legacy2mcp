@@ -61,6 +61,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   review and write opt-in. After upgrading, re-run `analyze` before `generate`:
   `generate` trusts the saved proposals, so such a route in an older analysis is
   still generated as a read tool.
+- **Audit write failures now return MCP errors** (#484, #674). A start-log failure
+  blocks the backend call and keeps the generic audit-write error. If a backend
+  call succeeded but its success audit record could not be written, the caller is
+  told the call ran and not to retry it.
 
 ## [0.18.0] - 2027-01-01
 

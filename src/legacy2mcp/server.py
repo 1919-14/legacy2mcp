@@ -38,7 +38,7 @@ from legacy2mcp.security.actions import (
     ActionRefused,
     is_mutating_tool,
 )
-from legacy2mcp.security.audit import AuditLogger, redact_arguments
+from legacy2mcp.security.audit import AuditLogger, AuditWriteError, redact_arguments
 from legacy2mcp.security.authorization import ToolPolicy, short_tool_name
 from legacy2mcp.security.validation import ValidationError, validate_arguments
 
@@ -408,8 +408,13 @@ class Legacy2McpApp:
                 self.audit.log_call_denied(name, reason, identity=identity)
             except OSError as exc:
                 # Nothing ran, so the refusal stands. The error names the audit
-                # path, which the caller must not see.
-                logger.error("Could not write the audit line for a refused tool call: %s", exc)
+                # path, which the caller must not see. AuditWriteError keeps the
+                # raw filesystem error as its cause for this operator-only log.
+                operator_error = exc.__cause__ or exc
+                logger.error(
+                    "Could not write the audit line for a refused tool call: %s",
+                    operator_error,
+                )
             raise ValueError(f"Unknown tool: '{name}'")
 
         adapter, tool_def = self._tools[name]
@@ -478,19 +483,33 @@ class Legacy2McpApp:
             # A schema message quotes the offending value, so a redacting tool
             # logs only that validation failed.
             logged = "Arguments failed schema validation." if loggable is not None else str(exc)
-            self.audit.log_call_error(name, started_at, logged, identity=identity)
+            try:
+                self.audit.log_call_error(name, started_at, logged, identity=identity)
+            except AuditWriteError:
+                raise ValueError(
+                    f"{exc} (This call couldn't be audit-logged.)"
+                ) from exc
             raise ValueError(str(exc)) from exc
         except AdapterError as exc:
-            self.audit.log_call_error(
-                name, started_at, exc.audit_message or str(exc), identity=identity
-            )
+            try:
+                self.audit.log_call_error(
+                    name, started_at, exc.audit_message or str(exc), identity=identity
+                )
+            except AuditWriteError:
+                raise ValueError(
+                    f"{exc} (This call couldn't be audit-logged.)"
+                ) from exc
             raise ValueError(str(exc)) from exc
         except Exception as exc:  # defensive catch-all
             # Any text could quote a value here, so a redacting tool logs only the type.
             detail = type(exc).__name__ if loggable is not None else str(exc)
-            self.audit.log_call_error(
-                name, started_at, f"Unexpected error: {detail}", identity=identity
-            )
+            try:
+                self.audit.log_call_error(
+                    name, started_at, f"Unexpected error: {detail}", identity=identity
+                )
+            except AuditWriteError as audit_exc:
+                exc.args = (f"{exc} (This call couldn't be audit-logged.)",)
+                raise exc from audit_exc
             raise
 
         self.audit.log_call_success(name, started_at, identity=identity)
