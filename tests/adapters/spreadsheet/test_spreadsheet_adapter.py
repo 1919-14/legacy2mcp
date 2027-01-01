@@ -6,6 +6,7 @@ import asyncio
 import datetime as dt
 import json
 import os
+import time
 from pathlib import Path
 
 import openpyxl  # a core dependency
@@ -16,6 +17,7 @@ from legacy2mcp.adapters.base import AdapterError
 from legacy2mcp.adapters.spreadsheet.adapter import SpreadsheetAdapter
 from legacy2mcp.config import Legacy2McpConfig, SpreadsheetAdapterSettings
 from legacy2mcp.server import Legacy2McpApp
+from legacy2mcp.tabular import matches
 
 ORDERS_CSV = """order_id,customer,amount,paid,ordered_on
 1001,Acme Corp,250.50,true,2026-11-02
@@ -103,6 +105,90 @@ def test_filters(orders_csv, filters, ids):
     out = _call(_adapter(orders_csv), "sales_orders_rows", {"filters": filters})
     assert [r["order_id"] for r in out["rows"]] == ids
     assert out["total_matching"] == len(ids)
+
+
+def test_csv_ids_keep_their_leading_zeros(tmp_path):
+    p = tmp_path / "customers.csv"
+    p.write_text("name,zip,account\nAnn,02134,000123\nBob,10001,4567\n", encoding="utf-8")
+    a = _adapter(p)
+    types = {c["name"]: c["type"] for c in _call(a, "sales_describe")["sheets"][0]["columns"]}
+    assert types == {"name": "string", "zip": "string", "account": "string"}
+    assert _call(a, "sales_customers_rows")["rows"] == [
+        {"name": "Ann", "zip": "02134", "account": "000123"},
+        {"name": "Bob", "zip": "10001", "account": "4567"},  # one padded value makes the column text
+    ]
+    found = _call(a, "sales_customers_rows", {"filters": [{"column": "zip", "op": "contains", "value": "021"}]})
+    assert [r["name"] for r in found["rows"]] == ["Ann"]
+
+
+@pytest.mark.parametrize(
+    ("op", "value", "found"),
+    [
+        ("gt", 100, ["1200", "250"]),  # a number compares as a number
+        ("lte", 99.0, ["99", "007"]),
+        ("eq", 7, ["007"]),
+        ("ne", 7, ["1200", "99", "250"]),
+        ("eq", "007", ["007"]),  # text compares as text
+        ("eq", "7", []),
+        ("contains", 0, ["1200", "250", "007"]),
+        ("eq", True, []),
+    ],
+)
+def test_number_filters_still_work_on_a_padded_column(tmp_path, op, value, found):
+    p = tmp_path / "stock.csv"
+    p.write_text("qty\n1200\n99\n250\n007\n", encoding="utf-8")
+    out = _call(_adapter(p), "sales_stock_rows", {"filters": [{"column": "qty", "op": op, "value": value}]})
+    assert [r["qty"] for r in out["rows"]] == found
+
+
+def test_a_number_filter_doesnt_round_a_long_id(tmp_path):
+    p = tmp_path / "ids.csv"
+    p.write_text("id\n09007199254740992\n09007199254740993\n" + "0" + "9" * 5000 + "\n", encoding="utf-8")
+    out = _call(_adapter(p), "sales_ids_rows", {"filters": [{"column": "id", "op": "eq", "value": 9007199254740993}]})
+    assert [r["id"] for r in out["rows"]] == ["09007199254740993"]
+
+
+def test_a_number_filter_is_fast_on_a_long_cell_that_is_almost_a_number():
+    started = time.perf_counter()
+    assert not matches("1" * 50_000 + "x", "eq", 5)
+    assert time.perf_counter() - started < 5  # was about a minute
+
+
+def test_describe_says_which_columns_keep_leading_zeros(tmp_path, orders_csv):
+    p = tmp_path / "customers.csv"
+    # 12A makes the code column text anyway, so the note leaves it out.
+    p.write_text("name,zip,qty,code\nAnn,02134,1,05\nBob,10001,2.5,12A\n", encoding="utf-8")
+    assert _call(_adapter(p), "sales_describe")["sheets"][0]["notes"] == [
+        "Read as text to keep leading zeros: zip. Filter with a string to compare text, or with a number to "
+        "compare numbers."
+    ]
+    assert "notes" not in _call(_adapter(orders_csv), "sales_describe")["sheets"][0]
+
+
+@pytest.mark.parametrize(
+    ("text", "kind", "value"),
+    [
+        ("0", "integer", 0),
+        ("-0", "integer", 0),
+        ("+5", "integer", 5),
+        ("100", "integer", 100),
+        ("0.5", "number", 0.5),
+        ("-0.25", "number", -0.25),
+        ("0e3", "number", 0.0),
+        ("0999-01-02", "date", "0999-01-02"),
+        ("00", "string", "00"),
+        ("-007", "string", "-007"),
+        ("007.50", "string", "007.50"),
+        ("00e5", "string", "00e5"),
+    ],
+)
+def test_only_padded_csv_numbers_are_text(tmp_path, text, kind, value):
+    p = tmp_path / "one.csv"
+    p.write_text(f"name,v\nx,{text}\n", encoding="utf-8")
+    a = _adapter(p)
+    assert _call(a, "sales_describe")["sheets"][0]["columns"][1] == {"name": "v", "type": kind}
+    got = _call(a, "sales_one_rows")["rows"][0]["v"]
+    assert got == value and type(got) is type(value)
 
 
 def test_paging_and_column_selection(orders_csv):
