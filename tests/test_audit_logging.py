@@ -15,6 +15,7 @@ when a registered adapter has no case here.
 
 from __future__ import annotations
 
+import copy
 import json
 import shutil
 import sqlite3
@@ -520,6 +521,50 @@ def _build_documents(
     )
 
 
+def _build_domino(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stack: ExitStack
+) -> AuditFixture:
+    from tests import mock_domino_service
+    from tests.live_server import serve_app
+
+    password = "AUDIT-DOMINO-PASSWORD-SECRET"
+    monkeypatch.setenv("AUDIT_DOMINO_PASSWORD", password)
+    fake_app = mock_domino_service.create_app(
+        {"MCP Reader/Example": password},
+    )
+    port = stack.enter_context(serve_app(fake_app, 0))
+
+    def before_failure(app: Legacy2McpApp) -> None:
+        fake_app.config["FAIL"]["/api/v1/lists/Customers"] = (
+            500,
+            '{"message": "synthetic failure"}',
+            {"Content-Type": "application/json"},
+        )
+
+    return AuditFixture(
+        adapter_id="crm",
+        adapter_type="domino",
+        config={
+            "base_url": f"http://127.0.0.1:{port}/api/v1",
+            "auth": {
+                "type": "login",
+                "username": "MCP Reader/Example",
+                "password_env": "AUDIT_DOMINO_PASSWORD",
+            },
+            "expected_user": "CN=MCP Reader/O=Example",
+            "allow_insecure_credentials": True,
+            "timeout_seconds": 10,
+            "scopes": [{"name": "demo", "views": [{"name": "Customers", "max_count": 2}]}],
+        },
+        tool="crm_demo_list_customers",
+        success_args={"start": 0, "count": 1, "key": "Ada Example"},
+        invalid_args={"start": -1},
+        failure_args={"count": 1},
+        not_logged=(password, "Ada Example"),
+        before_failure=before_failure,
+    )
+
+
 def _build_edi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stack: ExitStack) -> AuditFixture:
     inbound = tmp_path / "inbound"
     inbound.mkdir()
@@ -1001,6 +1046,29 @@ def _build_jms(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stack: ExitStack
     )
 
 
+def _build_jsonl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stack: ExitStack) -> AuditFixture:
+    path = tmp_path / "orders.jsonl"
+    path.write_text(
+        json.dumps({"id": 1, "item": "bolt", "note": "AUDIT-JSONL-CONTENT"}) + "\n",
+        encoding="utf-8",
+    )
+
+    def before_failure(app: Legacy2McpApp) -> None:
+        path.unlink()
+
+    return AuditFixture(
+        adapter_id="orders",
+        adapter_type="jsonl",
+        config={"path": str(path)},
+        tool="orders_rows",
+        success_args={"filters": [{"column": "id", "op": "eq", "value": 1}]},
+        invalid_args={"filters": [{"column": "nope", "op": "eq", "value": 1}]},
+        failure_args={"limit": 1},
+        not_logged=("AUDIT-JSONL-CONTENT",),
+        before_failure=before_failure,
+    )
+
+
 def _build_ldap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stack: ExitStack) -> AuditFixture:
     password = "AUDIT-LDAP-PASSWORD-SECRET"
     monkeypatch.setenv("AUDIT_LDAP_URL", "ldaps://dc1.corp.example:636")
@@ -1030,6 +1098,39 @@ def _build_ldap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stack: ExitStac
         before_failure=lambda app: setattr(
             connection, "error", RuntimeError(f"ldap://admin:{password}@dc1.corp.example")
         ),
+    )
+
+
+def _build_mastodon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stack: ExitStack
+) -> AuditFixture:
+    from legacy2mcp.adapters.mastodon import adapter as mastodon_adapter
+    from tests.adapters.mastodon.test_mastodon_adapter import FakeMastodon
+    from tests.live_server import serve_app
+
+    token = "AUDIT-MASTODON-TOKEN-SECRET"
+    monkeypatch.setenv("AUDIT_MASTODON_TOKEN", token)
+    fake = FakeMastodon()
+    port = stack.enter_context(serve_app(fake.app, 0))
+    monkeypatch.setattr(
+        mastodon_adapter,
+        "_api_origin",
+        lambda instance: f"http://127.0.0.1:{port}",
+    )
+    return AuditFixture(
+        adapter_id="masto",
+        adapter_type="mastodon",
+        config={
+            "instance": "https://social.example.invalid",
+            "token_env": "AUDIT_MASTODON_TOKEN",
+            "timeout_seconds": 5,
+        },
+        tool="masto_search",
+        success_args={"query": "alice"},
+        invalid_args={"query": ""},
+        failure_args={"query": "alice"},
+        not_logged=(token,),
+        before_failure=lambda app: setattr(fake, "status", 500),
     )
 
 
@@ -1181,6 +1282,30 @@ def _build_pdf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stack: ExitStack
         success_args={"document": "text.pdf", "from_page": 1, "to_page": 1},
         invalid_args={"document": "text.pdf", "from_page": 0},
         failure_args={"document": "missing.pdf", "from_page": 1},
+    )
+
+
+def _build_psd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stack: ExitStack) -> AuditFixture:
+    from PIL import Image
+    from psd_tools import PSDImage
+
+    psd = PSDImage.new("RGB", (400, 300))
+    background = psd.create_pixel_layer(
+        Image.new("RGB", (400, 300), (240, 240, 240)), name="Background"
+    )
+    psd.create_group([background], name="Layout")
+    psd.create_pixel_layer(
+        Image.new("RGB", (120, 60), (10, 120, 200)), name="Banner", top=20, left=30
+    )
+    psd.save(tmp_path / "campaign.psd")
+    return AuditFixture(
+        adapter_id="assets",
+        adapter_type="psd",
+        config={"root": str(tmp_path)},
+        tool="assets_layers",
+        success_args={"path": "campaign.psd"},
+        invalid_args={"path": "campaign.psd", "unknown": 1},
+        failure_args={"path": "missing.psd"},
     )
 
 
@@ -1526,12 +1651,53 @@ def _build_tn3270(
     )
 
 
+def _build_tn5250(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stack: ExitStack
+) -> AuditFixture:
+    from legacy2mcp.adapters.tn5250 import adapter as tn5250_adapter
+    from legacy2mcp.adapters.tn5250.client import ClientError, ClientErrorReason
+    from tests.adapters.tn5250.test_tn5250_adapter import FLOW, FakeClient
+
+    user, password = "ALICE01", "pw-77XQ"
+    account = "98765432"
+    monkeypatch.setenv("IBMI_USER", user)
+    monkeypatch.setenv("IBMI_PASSWORD", password)
+    failing = {"value": False}
+
+    class FlakyClient(FakeClient):
+        def wait_ready(self, text: str | None, deadline: float, settle: float) -> None:
+            if failing["value"]:
+                raise ClientError(ClientErrorReason.CONNECTION_FAILED)
+            super().wait_ready(text, deadline, settle)
+
+    monkeypatch.setattr(tn5250_adapter, "_new_client", lambda settings, ca_file: FlakyClient())
+    return AuditFixture(
+        adapter_id="ibmi",
+        adapter_type="tn5250",
+        config={
+            "host": "pub400.example.test",
+            "port": 992,
+            "tls": True,
+            "timeout_seconds": 5,
+            "settle_ms": 50,
+            "flows": [copy.deepcopy(FLOW)],
+        },
+        tool="ibmi_lookup",
+        success_args={"account": account},
+        invalid_args={"account": "12\n"},
+        failure_args={"account": account},
+        not_logged=(user, password, account),
+        before_failure=lambda app: failing.__setitem__("value", True),
+    )
+
+
 CASES = [
     AuditCase("cassandra", _build_cassandra),
     AuditCase("com", _build_com),
     AuditCase("corba", _build_corba),
     AuditCase("db", _build_db),
     AuditCase("documents", _build_documents),
+    AuditCase("domino", _build_domino, ("flask",)),
     AuditCase("edi", _build_edi),
     AuditCase("elasticsearch", _build_elasticsearch),
     AuditCase("email", _build_email),
@@ -1544,12 +1710,15 @@ CASES = [
     AuditCase("ims", _build_ims),
     AuditCase("iso8583", _build_iso8583, ("iso8583",)),
     AuditCase("jms", _build_jms),
+    AuditCase("jsonl", _build_jsonl),
     AuditCase("ldap", _build_ldap),
+    AuditCase("mastodon", _build_mastodon, ("flask",)),
     AuditCase("mongodb", _build_mongodb, ("mongomock",)),
     AuditCase("mqtt", _build_mqtt, ("paho.mqtt.client",)),
     AuditCase("oncrpc", _build_oncrpc),
     AuditCase("opcua", _build_opcua, ("asyncua",)),
     AuditCase("pdf", _build_pdf, ("pypdf",)),
+    AuditCase("psd", _build_psd, ("psd_tools",)),
     AuditCase("queue", _build_queue),
     AuditCase("redis", _build_redis, ("fakeredis",)),
     AuditCase("rest", _build_rest, ("flask",)),
@@ -1559,6 +1728,7 @@ CASES = [
     AuditCase("spreadsheet", _build_spreadsheet),
     AuditCase("swift_mt", _build_swift_mt),
     AuditCase("tn3270", _build_tn3270, ("tnz",)),
+    AuditCase("tn5250", _build_tn5250),
 ]
 
 
